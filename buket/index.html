@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>букет</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,300;1,400&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas.drag { cursor: grabbing; }
+  #cap {
+    position: fixed; left: 0; right: 0;
+    bottom: calc(4vh + env(safe-area-inset-bottom));
+    text-align: center; color: #f8e9ee;
+    font: italic 300 clamp(28px, 5vw, 44px)/1 'Cormorant Garamond', Georgia, serif;
+    letter-spacing: .07em;
+    text-shadow: 0 0 26px rgba(255, 150, 190, .4);
+    opacity: 0; transition: opacity 3s ease; pointer-events: none;
+  }
+  #hint {
+    position: fixed; left: 0; right: 0; top: calc(4vh + env(safe-area-inset-top));
+    text-align: center; color: #d9c4cc;
+    font: 400 12px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+    letter-spacing: .18em; text-transform: lowercase;
+    opacity: 0; transition: opacity 2s ease; pointer-events: none;
+  }
+  #cap.on { opacity: 1; }
+  #hint.on { opacity: .45; }
+  .err { position: fixed; inset: 0; display: grid; place-items: center; color: #aaa; font: 14px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div id="hint">потяни · коснись</div>
+<div id="cap">для тебя</div>
+
+<script>
+(() => {
+'use strict';
+
+const cvs = document.getElementById('c');
+const gl = cvs.getContext('webgl', { antialias: false, alpha: false, depth: true, powerPreference: 'high-performance' });
+if (!gl) {
+  document.body.insertAdjacentHTML('beforeend', '<div class="err">браузер не поддерживает WebGL</div>');
+  return;
+}
+
+const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
+const Q  = mobile ? 0.55 : 1;      // плотность точек
+const SZ = 1 / Math.sqrt(Q);       // компенсация размера
+
+/* ---------- случайность с зерном: букет всегда одинаковый ---------- */
+let sd = 51207;
+const R = () => {
+  sd = sd + 0x6D2B79F5 | 0;
+  let t = Math.imul(sd ^ sd >>> 15, 1 | sd);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+};
+const G = () => (R() + R() + R() - 1.5) * 1.15;
+const cnt = n => Math.max(3, Math.round(n * Q));
+// сколько точек нужно, чтобы закрыть площадь area точками размера size
+const dens = (area, size, cov) => cov * area / (size * size * 0.785);
+
+/* ---------- векторы ---------- */
+const norm  = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const mix   = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const add3  = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function frame(a) {
+  const up = Math.abs(a[1]) < 0.92 ? [0, 1, 0] : [1, 0, 0];
+  const t1 = norm(cross(up, a));
+  return [t1, cross(a, t1)];
+}
+const sph = (th, ph) => [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
+const ring = (t1, t2, ph) => add3(scale(t1, Math.cos(ph)), t2, Math.sin(ph));
+
+/* ---------- облако точек ---------- */
+const P = [], N = [], C = [], M = [];
+// kind: 0 — обычная, 1 — блёстка
+function add(p, n, c, s, kind) {
+  if (kind === undefined && R() < 0.02 && c[0] + c[1] + c[2] > 2.4) kind = 1;
+  P.push(p[0], p[1], p[2]);
+  N.push(n[0], n[1], n[2]);
+  C.push(clamp(c[0], 0, 1), clamp(c[1], 0, 1), clamp(c[2], 0, 1));
+  M.push(s * SZ, R(), kind || 0);
+}
+
+/* ---------- универсальный лепесток ----------
+   o — основание, A — ось цветка, O — наружу,
+   th0/th1 — наклон от оси и изгиб к кончику, cup — чашечка, pointed — острый кончик */
+function petal(o, A, O, L, Wd, th0, th1, cup, ruffle, n, col, size, pointed) {
+  const W = norm(cross(A, O));
+  const small = Math.abs(th1) < 1e-3;
+  for (let i = 0; i < n; i++) {
+    const v = R() * 2 - 1;
+    const u = pointed ? Math.pow(R(), 0.85) : Math.pow(R(), 0.8) * (1 - 0.25 * v * v);
+    const th = th0 + th1 * u;
+    const s1 = small ? u * Math.cos(th0) : (Math.sin(th) - Math.sin(th0)) / th1;
+    const s2 = small ? u * Math.sin(th0) : (Math.cos(th0) - Math.cos(th)) / th1;
+    const ct = Math.cos(th), st = Math.sin(th);
+    const Nn = [O[0] * ct - A[0] * st, O[1] * ct - A[1] * st, O[2] * ct - A[2] * st];
+    const hw = pointed
+      ? Wd * Math.pow(Math.sin(Math.PI * (0.04 + 0.96 * u)), 0.75)
+      : Wd * Math.sqrt(Math.max(0, Math.sin(Math.PI * (0.1 + 0.75 * u))));
+    let p = [o[0] + (A[0] * s1 + O[0] * s2) * L, o[1] + (A[1] * s1 + O[1] * s2) * L, o[2] + (A[2] * s1 + O[2] * s2) * L];
+    p = add3(p, W, v * hw);
+    p = add3(p, Nn, -cup * v * v * hw + ruffle * Math.sin(v * 11 + u * 9) * u * (0.3 + 0.7 * v * v));
+    add(p, Nn, col(u, v), size);
+  }
+}
+
+/* ---------- лилия: белая с коралловым сердцем и крапинками ---------- */
+const HEARTS = [[0.94, 0.38, 0.55], [0.97, 0.52, 0.6], [0.9, 0.3, 0.48], [0.98, 0.82, 0.86]];
+function lily(o, A, s, heart) {
+  const [t1, t2] = frame(A);
+  const off = R() * 6.283;
+  const col = (u, v) => {
+    const h = clamp(Math.pow(1 - Math.abs(v), 1.3) * (1 - 0.5 * u) * 1.1, 0, 1);
+    let c = mix([0.99, 0.97, 0.98], heart, h * 0.9);
+    if (u < 0.12) c = mix([0.78, 0.86, 0.5], c, u / 0.12);
+    if (u > 0.12 && u < 0.6 && Math.abs(v) < 0.65 && R() < 0.07) c = [0.6, 0.07, 0.27];
+    return scale(c, 0.93 + R() * 0.07);
+  };
+  for (let j = 0; j < 6; j++) {
+    const inner = j % 2 === 1;
+    const O = ring(t1, t2, off + j * 1.0472 + (R() - 0.5) * 0.12);
+    const L = s * (inner ? 0.19 : 0.21), Wd = s * (inner ? 0.045 : 0.036);
+    petal(add3(o, O, 0.008 * s), A, O, L, Wd, 0.5 + R() * 0.12, 1.55 + R() * 0.3, 0.25, 0.006 * s,
+          cnt(dens(L * Wd * 1.3, 0.009, 1.5)), col, 0.009, true);
+  }
+  // тычинки с оранжевыми пыльниками
+  for (let k = 0; k < 6; k++) {
+    const O = ring(t1, t2, off + k * 1.0472 + 0.5);
+    const dir = norm(add3(scale(A, 0.92), O, 0.42));
+    const Ls = 0.13 * s;
+    const pt = t => add3(add3(o, dir, t * Ls), O, t * t * 0.02 * s);
+    for (let i = 0; i < cnt(16); i++) add(pt(R() * 0.95), dir, [0.78, 0.86, 0.62], 0.0055);
+    const tip = pt(1), perp = norm(cross(dir, O));
+    for (let i = 0; i < cnt(14); i++) {
+      add(add3(add3(tip, perp, (R() - 0.5) * 0.03 * s), dir, (R() - 0.5) * 0.006), dir,
+          scale([0.8, 0.33, 0.1], 0.75 + R() * 0.35), 0.008);
+    }
+  }
+  const pd = norm(add3(A, t1, 0.08));
+  for (let i = 0; i < cnt(16); i++) add(add3(o, pd, R() * 0.15 * s), pd, [0.72, 0.82, 0.58], 0.006);
+  const st = add3(o, pd, 0.15 * s);
+  for (let i = 0; i < cnt(12); i++) add([st[0] + G() * 0.006 * s, st[1] + G() * 0.006 * s, st[2] + G() * 0.006 * s], pd, [0.62, 0.75, 0.5], 0.008);
+}
+
+/* ---------- роза: спираль лепестков ---------- */
+const ROSES = [[0.98, 0.76, 0.64], [0.96, 0.6, 0.66], [0.62, 0.08, 0.26], [0.99, 0.88, 0.8], [0.9, 0.45, 0.55]];
+function rose(o, A, s, col) {
+  const [t1, t2] = frame(A);
+  const light = mix(col, [1, 0.97, 0.95], 0.35);
+  const n = 20;
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1);
+    const O = ring(t1, t2, i * 2.39996 + R() * 0.25);
+    const L = s * (0.032 + 0.05 * k), Wd = s * (0.03 + 0.038 * k);
+    const th0 = 0.06 + 1.1 * Math.pow(k, 1.5);
+    const th1 = k < 0.55 ? -0.55 * (1 - k) : 1.1 * (k - 0.55);
+    const base = add3(add3(o, O, s * (0.002 + 0.03 * k)), A, -0.012 * s * k);
+    petal(base, A, O, L, Wd, th0, th1, 0.95 - 0.55 * k, 0.002 * s, cnt(dens(L * Wd * 1.4, 0.0095, 1.4)),
+      (u, v) => scale(mix(col, light, k * 0.4 + 0.25 * v * v * u), (0.55 + 0.45 * u) * (0.75 + 0.25 * k) * (0.95 + R() * 0.07)),
+      0.0095);
+  }
+  for (let i = 0; i < cnt(50); i++) {
+    const a = R() * 6.283, r = R() * 0.012 * s;
+    add(add3(add3(o, ring(t1, t2, a), r), A, 0.02 * s + R() * 0.01 * s), A, scale(col, 0.4), 0.0095);
+  }
+}
+
+/* ---------- бутон лилии ---------- */
+function bud(o, dir, s) {
+  const [t1, t2] = frame(dir);
+  const Ls = 0.17 * s;
+  for (let i = 0; i < cnt(dens(Ls * 0.03 * s * 4, 0.009, 1.4)); i++) {
+    const t = R(), a = R() * 6.283;
+    const r = 0.03 * s * Math.pow(Math.sin(Math.PI * Math.min(t * 1.05, 1)), 0.8) * (1 - 0.35 * t);
+    const rd = ring(t1, t2, a);
+    const c = mix([0.45, 0.62, 0.35], [0.96, 0.62, 0.74], sstep(0.3, 0.9, t));
+    add(add3(add3(o, dir, t * Ls), rd, r), rd, scale(c, 0.85 + 0.15 * Math.cos(a * 3)), 0.009);
+  }
+}
+
+/* ---------- длинный тёмный лист ---------- */
+function blade(o, dir) {
+  const Ls = 0.36 * (0.8 + R() * 0.4), Wd = 0.045 * (0.85 + R() * 0.3);
+  const [t1, t2] = frame(dir);
+  const tw = (R() - 0.5) * 0.9;
+  for (let i = 0; i < cnt(dens(Ls * Wd * 1.3, 0.011, 1.4)); i++) {
+    const t = R(), w = R() * 2 - 1;
+    const hw = Wd * Math.pow(Math.sin(Math.PI * (0.15 + 0.85 * t)), 0.6);
+    const c = [o[0] + dir[0] * t * Ls, o[1] + dir[1] * t * Ls - 0.25 * t * t * Ls, o[2] + dir[2] * t * Ls];
+    const ca = Math.cos(tw * t), sa = Math.sin(tw * t);
+    const wd = add3(scale(t1, ca), t2, sa), nd = add3(scale(t1, -sa), t2, ca);
+    const p = add3(add3(c, wd, w * hw), nd, Math.abs(w) * hw * 0.35);
+    add(p, nd, scale(Math.abs(w) < 0.08 ? [0.3, 0.5, 0.28] : [0.1, 0.3, 0.12], 0.85 + R() * 0.15), 0.011);
+  }
+}
+
+/* ========== собираем букет ========== */
+const C0 = [0, 0.16, 0], R0 = 0.66;
+const UP = [0, 1, 0];
+
+// тёмная зелень внутри, чтобы не было дыр
+for (let i = 0; i < cnt(5000); i++) {
+  const d = sph(Math.acos(1 - R() * (1 - Math.cos(1.5))), R() * 6.283);
+  add(add3(C0, d, R0 * (0.74 + R() * 0.18)), d, scale([0.05, 0.14, 0.06], 0.6 + R() * 0.6), 0.02);
+}
+for (let i = 0; i < cnt(1800); i++) {
+  const a = R() * 6.283, y = R() * 0.25, r = 0.42 + R() * (0.1 + y * 0.5);
+  add([Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(a), 0.5, Math.sin(a)], scale([0.05, 0.14, 0.06], 0.6 + R() * 0.5), 0.02);
+}
+
+// головки по спирали Фибоначчи; узор с периодом 7 — соседи разные
+const PATTERN = ['lily', 'rose', 'rose', 'lily', 'rose', 'lily', 'rose'];
+const NH = 30, maxT = 1.3;
+for (let i = 0; i < NH; i++) {
+  const z = 1 - (i + 0.5) / NH * (1 - Math.cos(maxT));
+  let d = sph(Math.acos(z), i * 2.39996 + R() * 0.3);
+  d = norm([d[0] + (R() - 0.5) * 0.1, d[1] + (R() - 0.5) * 0.1, d[2] + (R() - 0.5) * 0.1]);
+  if (PATTERN[i % 7] === 'lily') {
+    lily(add3(C0, d, R0 * 0.97), norm(mix(d, UP, 0.1)), 1.3 + R() * 0.25, HEARTS[Math.floor(R() * HEARTS.length)]);
+  } else {
+    rose(add3(C0, d, R0 * 0.9), norm(mix(d, UP, 0.2)), 1.6 + R() * 0.3, ROSES[Math.floor(R() * ROSES.length)]);
+  }
+}
+for (let i = 0; i < 6; i++) {
+  const d = sph(0.4 + R() * 0.8, i * 1.047 + R() * 0.5);
+  bud(add3(C0, d, R0 * 0.95), norm(mix(d, UP, 0.3)), 1.1 + R() * 0.3);
+}
+for (let k = 0; k < 12; k++) {
+  const d = sph(1.25 + R() * 0.2, k * 0.524 + R() * 0.3);
+  blade(add3(C0, d, R0 * 0.9), norm([d[0], 0.4, d[2]]));
+}
+
+/* ---------- обёртка: жемчужная снаружи, розовая калька внутри ---------- */
+const YT = -0.84, RB = 0.085;     // место перевязки
+function sheet(phi0, span, ytop, off, flare, n, base, edge, s0) {
+  const rt = 0.74;
+  for (let i = 0; i < n; i++) {
+    const v = R() * 2 - 1;
+    const s = s0 + (1 - s0) * Math.sqrt(R());
+    const ymax = ytop - 0.16 * Math.pow(Math.abs(v), 1.5);
+    const y = YT + s * (ymax - YT), sn = (y - YT) / (ytop - YT);
+    const ang = phi0 + v * span * 0.5;
+    let rho = RB + (rt - RB) * Math.pow(sn, 1.1) + off + flare * Math.pow(sn, 4);
+    rho += 0.012 * Math.sin(v * 6 + phi0 * 4) * sn + 0.005 * Math.sin(ang * 30) * (1 - sn);
+    let col = scale(base, 0.9 + R() * 0.08);
+    if (Math.abs(v) > 0.94) col = mix(col, edge, 0.55);
+    else if (ymax - y < 0.015) col = mix(col, edge, 0.4);
+    const c = Math.cos(ang), si = Math.sin(ang);
+    add([c * rho, y, si * rho], norm([c, -0.7, si]), col, 0.017, 0);
+  }
+}
+const PEARL = [1.0, 0.9, 0.91], PEARL_EDGE = [0.8, 0.6, 0.66], BLUSH = [0.97, 0.76, 0.81];
+for (let k = 0; k < 6; k++) sheet(k * 1.0472 + 0.4, 1.6, 0.28 + R() * 0.1, 0, 0.12, cnt(2200), BLUSH, [1, 0.9, 0.93], 0.6);
+for (let k = 0; k < 7; k++) sheet(k * 0.8976, 1.7, 0.12 + R() * 0.12, 0.02 + (k % 2) * 0.014, 0.1, cnt(4800), PEARL, PEARL_EDGE, 0);
+// юбочка ниже перевязки
+for (let i = 0; i < cnt(3200); i++) {
+  const a = R() * 6.283, t = R();
+  const y = YT - t * (0.24 - 0.03 * Math.sin(a * 7));
+  const rho = RB + 0.08 * Math.pow(t, 1.3) + 0.012 * Math.sin(a * 16) * t + 0.02;
+  add([Math.cos(a) * rho, y, Math.sin(a) * rho], norm([Math.cos(a), 0.4, Math.sin(a)]), scale(PEARL, 0.86 + R() * 0.1), 0.015, 0);
+}
+
+/* ---------- атласный бант цвета пыльной розы ---------- */
+const SATIN = [0.84, 0.48, 0.57], yR = YT + 0.03, rR = 0.125;
+for (let i = 0; i < cnt(1600); i++) {
+  const a = R() * 6.283, y = yR + (R() - 0.5) * 0.045;
+  add([Math.cos(a) * rR, y, Math.sin(a) * rR], [Math.cos(a), 0, Math.sin(a)], scale(SATIN, 0.82 + 0.25 * Math.sin(y * 200)), 0.009);
+}
+function ellip(c, rx, ry, rz, tilt, n, lobe) {
+  const ct = Math.cos(tilt), st = Math.sin(tilt);
+  for (let i = 0; i < n; i++) {
+    const u = R() * 2 - 1, a = R() * 6.283, q = Math.sqrt(1 - u * u);
+    let x = rx * q * Math.cos(a), y = ry * q * Math.sin(a), z = rz * u;
+    if (lobe) {
+      const k = lobe > 0 ? (x + rx) / (2 * rx) : (rx - x) / (2 * rx);
+      y *= 0.35 + 0.65 * Math.sin(Math.PI * 0.5 * Math.min(1, k * 1.3));
+    }
+    const nx = q * Math.cos(a) / rx, ny = q * Math.sin(a) / ry, nz = u / rz;
+    const p = [c[0] + x * ct - y * st, c[1] + x * st + y * ct, c[2] + z];
+    const nn = norm([nx * ct - ny * st, nx * st + ny * ct, nz]);
+    add(p, nn, scale(SATIN, 0.8 + 0.4 * Math.pow(Math.max(0, Math.sin(a * 2)), 3)), 0.009);
+  }
+}
+for (const side of [-1, 1]) ellip([side * 0.068, yR + 0.012, rR + 0.03], 0.066, 0.033, 0.02, side * 0.22, cnt(1300), side);
+ellip([0, yR, rR + 0.04], 0.022, 0.026, 0.02, 0, cnt(300), 0);
+for (const side of [-1, 1]) {           // короткие хвостики — не заходят на подпись
+  for (let i = 0; i < cnt(700); i++) {
+    const w = R() * 2 - 1;
+    const t = R() * (1 - 0.14 * (1 - Math.abs(w)));
+    const c = [side * (0.012 + 0.05 * t), yR - 0.02 - 0.2 * t, rR + 0.05 + 0.02 * t];
+    const tw = Math.sin(t * 3) * 0.6;
+    const wd = norm([Math.cos(tw) * 0.95, Math.cos(tw) * 0.3 * side, Math.sin(tw)]);
+    add(add3(c, wd, w * 0.015), [0, 0, 1], scale(SATIN, 0.8 + 0.25 * Math.sin(t * 9 + w)), 0.009);
+  }
+}
+
+/* ---------- перемешиваем: любая первая часть массива — равномерная выборка ---------- */
+const COUNT = P.length / 3;
+const perm = new Uint32Array(COUNT);
+for (let i = 0; i < COUNT; i++) perm[i] = i;
+for (let i = COUNT - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+const aP = new Float32Array(COUNT * 3), aN = new Float32Array(COUNT * 3), aC = new Float32Array(COUNT * 3),
+      aM = new Float32Array(COUNT * 3), aS = new Float32Array(COUNT * 3);
+for (let i = 0; i < COUNT; i++) {
+  const k = perm[i] * 3, o = i * 3;
+  aP[o] = P[k]; aP[o + 1] = P[k + 1]; aP[o + 2] = P[k + 2];
+  aN[o] = N[k]; aN[o + 1] = N[k + 1]; aN[o + 2] = N[k + 2];
+  aC[o] = C[k]; aC[o + 1] = C[k + 1]; aC[o + 2] = C[k + 2];
+  aM[o] = M[k]; aM[o + 1] = M[k + 1]; aM[o + 2] = M[k + 2];
+  // старт: спиральная галактика
+  let x, y, z;
+  if (R() < 0.16) {
+    const r = 0.4 * Math.cbrt(R()), u = R() * 2 - 1, a = R() * 6.283, q = Math.sqrt(1 - u * u);
+    x = r * q * Math.cos(a); y = r * u * 0.6; z = r * q * Math.sin(a);
+  } else {
+    const r = 0.3 + 2.3 * Math.pow(R(), 0.8), arm = Math.floor(R() * 2);
+    const a = arm * 3.1416 + r * 2.0 + G() * 0.25, rr = r + G() * 0.08;
+    x = Math.cos(a) * rr; z = Math.sin(a) * rr; y = G() * 0.04 * (1 + r * 0.4);
+  }
+  aS[o] = x; aS[o + 1] = y; aS[o + 2] = z;
+}
+P.length = N.length = C.length = M.length = 0;
+
+/* ========== WebGL ========== */
+const VS = `
+attribute vec3 aPos, aStart, aNor, aCol, aMisc;
+uniform float uProg, uTime, uYaw, uPitch, uAspect, uF, uCam, uCY, uPix, uBurst, uSizeK;
+varying vec3 vCol;
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+void main(){
+  float seed = aMisc.y;
+  float h = clamp((aPos.y + 1.15) / 2.2, 0.0, 1.0);
+  float e = clamp((uProg - (h * 0.5 + seed * 0.35)) / 0.6, 0.0, 1.0);
+  e = e * e * (3.0 - 2.0 * e);
+
+  vec3 s = aStart;
+  s.xz = rot(uTime * 0.35 / (0.5 + length(s.xz))) * s.xz;
+  s.yz = rot(0.42) * s.yz;
+  s.y -= 0.2;
+
+  vec3 p = mix(s, aPos, e);
+  p.xz = rot((1.0 - e) * (2.2 + seed * 1.5)) * p.xz;
+
+  float w = max(aPos.y + 0.1, 0.0) * e;
+  p.x += sin(uTime * 0.9 + aPos.y * 3.0 + aPos.z * 2.0) * 0.01 * w;
+  p.z += cos(uTime * 0.75 + aPos.x * 3.0) * 0.008 * w;
+
+  float b = uBurst * (0.55 + seed * 0.9);
+  vec3 d = normalize(aPos - vec3(0.0, -0.2, 0.0) + vec3(0.0001));
+  d.z *= 0.45;
+  p += d * b * 0.32 + vec3(sin(seed * 91.0), cos(seed * 57.0) * 0.8, sin(seed * 33.0) * 0.4) * b * 0.16;
+  p.xz = rot(b * 0.9) * p.xz;
+
+  vec3 n = aNor;
+  p.xz = rot(uYaw) * p.xz;    n.xz = rot(uYaw) * n.xz;
+  p.yz = rot(-uPitch) * p.yz; n.yz = rot(-uPitch) * n.yz;
+
+  vec3 v = p; v.y -= uCY; v.z -= uCam;
+  gl_Position = vec4(v.x * uF / uAspect, v.y * uF, v.z * -1.005 - 0.2005, -v.z);
+
+  vec3 L = normalize(vec3(-0.35, 0.6, 0.72));
+  float dl = abs(dot(normalize(n), L));
+  vec3 lit = aCol * (0.38 + 0.75 * dl);
+  float tw = 0.0;
+  if (aMisc.z > 0.5) {
+    tw = pow(0.5 + 0.5 * sin(uTime * 2.5 + seed * 120.0), 10.0);
+    lit += vec3(1.0, 0.92, 0.96) * tw * 0.8;
+  }
+  float fog = clamp((-v.z - uCam + 0.9) / 2.2, 0.0, 1.0);
+  lit *= 1.0 - 0.5 * fog;
+
+  vec3 st = mix(vec3(1.0, 0.68, 0.85), vec3(0.9, 0.88, 1.0), fract(seed * 7.3)) * (0.55 + 0.6 * fract(seed * 13.1));
+  vCol = mix(st, lit, smoothstep(0.3, 0.95, e));
+
+  float sz = aMisc.x * uSizeK * mix(0.55, 1.0, e) * (1.0 + b * 0.25) * (1.0 + tw * 0.6);
+  gl_PointSize = clamp(sz * uPix / -v.z, 1.0, 0.011 * uPix);
+}`;
+const FS = `
+precision mediump float;
+varying vec3 vCol;
+void main(){
+  vec2 c = gl_PointCoord - 0.5;
+  float r = dot(c, c);
+  if (r > 0.25) discard;
+  gl_FragColor = vec4(vCol * (1.03 - r * 0.4), 1.0);
+}`;
+const VS2 = `
+attribute vec3 aPos, aC; attribute vec2 aG;
+uniform float uAspect, uF, uCam, uCY, uPix;
+varying float vA; varying vec3 vC;
+void main(){
+  vec3 v = aPos; v.y -= uCY; v.z -= uCam;
+  gl_Position = vec4(v.x * uF / uAspect, v.y * uF, v.z * -1.005 - 0.2005, -v.z);
+  gl_PointSize = clamp(aG.x * uPix / -v.z, 1.0, 64.0);
+  vA = aG.y; vC = aC;
+}`;
+const FS2 = `
+precision mediump float;
+varying float vA; varying vec3 vC;
+void main(){
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  if (r > 1.0) discard;
+  float g = exp(-r * r * 7.0) + 0.8 * exp(-r * r * 45.0);
+  gl_FragColor = vec4(vC * g * vA, 1.0);
+}`;
+
+function program(vs, fs) {
+  const mk = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < nu; i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
+  return { p, u };
+}
+const prog = program(VS, FS), prog2 = program(VS2, FS2);
+
+function buf(data, usage) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW);
+  return b;
+}
+const attrs = [['aPos', aP], ['aStart', aS], ['aNor', aN], ['aCol', aC], ['aMisc', aM]]
+  .map(([n, d]) => [gl.getAttribLocation(prog.p, n), buf(d)]);
+
+/* падающие блёстки + далёкая пыль */
+const FF = mobile ? 22 : 36, DU = mobile ? 120 : 200;
+const motes = [];
+for (let i = 0; i < FF; i++) motes.push({
+  x: (R() - 0.5) * 3, y: -1.6 + R() * 3, z: (R() - 0.5) * 2.2,
+  vy: 0.05 + R() * 0.08, ph: R() * 6.283, sw: 0.05 + R() * 0.1, s: 0.03 + R() * 0.035,
+});
+const dust = [];
+for (let i = 0; i < DU; i++) {
+  const u = R() * 2 - 1, a = R() * 6.283, r = 5 + R() * 6, q = Math.sqrt(1 - u * u);
+  dust.push({ x: r * q * Math.cos(a), y: r * u, z: r * q * Math.sin(a), s: 0.02 + R() * 0.035, al: 0.1 + R() * 0.3, ph: R() * 6.283 });
+}
+const FD = new Float32Array((FF + DU) * 8);
+const fBuf = buf(FD, gl.DYNAMIC_DRAW);
+const f_aPos = gl.getAttribLocation(prog2.p, 'aPos'), f_aG = gl.getAttribLocation(prog2.p, 'aG'), f_aC = gl.getAttribLocation(prog2.p, 'aC');
+
+/* ========== экран, камера ========== */
+const F = 1 / Math.tan(0.6 / 2);
+let W = 0, H = 0, aspect = 1;
+let dprCap = 1.5;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+  W = cvs.width = Math.round(innerWidth * dpr);
+  H = cvs.height = Math.round(innerHeight * dpr);
+  aspect = W / H;
+  gl.viewport(0, 0, W, H);
+}
+addEventListener('resize', resize);
+resize();
+
+/* ========== управление ========== */
+let yaw = 0.5, pitch = 0.24, vYaw = 0, zoom = 1;
+const ptrs = new Map();
+let drag = null, pinch0 = 0, zoom0 = 1;
+const hint = document.getElementById('hint'), cap = document.getElementById('cap');
+let touched = false;
+
+cvs.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') ptrs.clear();
+  try { cvs.setPointerCapture(e.pointerId); } catch (_) {}
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) {
+    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+    cvs.classList.add('drag');
+  } else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = zoom;
+    if (drag) drag.moved = true;
+  }
+});
+cvs.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    zoom = clamp(zoom0 * pinch0 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 0.6, 1.8);
+    return;
+  }
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) drag.moved = true;
+  yaw += dx * 0.007;
+  pitch = clamp(pitch + dy * 0.004, -0.45, 0.75);
+  vYaw = dx * 0.4;
+});
+function up(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (drag && ptrs.size === 0) {
+    if (!drag.moved && performance.now() - drag.t < 400) burst();
+    drag = null;
+    cvs.classList.remove('drag');
+  }
+  if (!touched) { touched = true; hint.classList.remove('on'); }
+}
+cvs.addEventListener('pointerup', up);
+cvs.addEventListener('pointercancel', up);
+cvs.addEventListener('lostpointercapture', up);
+cvs.addEventListener('wheel', e => { e.preventDefault(); zoom = clamp(zoom * Math.exp(e.deltaY * 0.001), 0.6, 1.8); }, { passive: false });
+
+const ASSEMBLED = 0.6 + 4.8;
+let time = 0, burstT0 = -99;
+function burst() { if (time > ASSEMBLED && time - burstT0 > 3.3) burstT0 = time; }
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeInOut = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+function burstVal(bt) {
+  if (bt < 0 || bt > 3.2) return 0;
+  if (bt < 0.5) return easeOut(bt / 0.5);
+  if (bt < 1.0) return 1;
+  return 1 - easeInOut((bt - 1.0) / 2.2);
+}
+
+/* ========== автокачество: если кадр долгий — рисуем меньше точек ========== */
+let drawN = COUNT, sizeK = 1;
+let perfAcc = 0, perfFrames = 0, perfStage = 0;
+function adapt(dt) {
+  // следим всё время: если кадры стали долгими — упрощаем картинку по шагам
+  if (time < 1.2 || dt > 0.25) return;
+  perfAcc += dt; perfFrames++;
+  if (perfFrames < 40) return;
+  const avg = perfAcc / perfFrames;
+  perfAcc = 0; perfFrames = 0;
+  if (avg < 0.024) return;
+  if (perfStage === 0) { perfStage = 1; dprCap = 1; resize(); }
+  else if (drawN > COUNT * 0.3) { drawN = Math.floor(drawN * 0.72); sizeK = Math.sqrt(COUNT / drawN); }
+}
+
+/* ========== кадр ========== */
+let last = performance.now();
+const t0 = last;
+function loop(now) {
+  const rawDt = (now - last) / 1000, dt = Math.min(0.1, rawDt);
+  last = now;
+  time = (now - t0) / 1000;
+  adapt(rawDt);
+
+  if (!drag) {
+    yaw += (0.13 + vYaw * 0.02) * Math.min(dt, 0.05);
+    vYaw *= Math.pow(0.04, Math.min(dt, 0.05));
+  }
+  const prog01 = clamp((time - 0.6) / 4.8, 0, 1) * 1.45;
+  // букет целиком помещается над подписью
+  const camFit = Math.max(1.36 * F, 1.15 * F / aspect);
+  const cam = camFit * zoom, cy = -0.15, pix = H * F / 2;
+
+  if (time > 5.6) cap.classList.add('on');
+  if (!touched && time > 6.4) hint.classList.add('on');
+  if (!touched && time > 14) { touched = true; hint.classList.remove('on'); }
+
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  /* букет */
+  gl.useProgram(prog.p);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
+  for (const [loc, b] of attrs) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  }
+  const u = prog.u;
+  gl.uniform1f(u.uProg, prog01); gl.uniform1f(u.uTime, time);
+  gl.uniform1f(u.uYaw, yaw);     gl.uniform1f(u.uPitch, pitch);
+  gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uF, F);
+  gl.uniform1f(u.uCam, cam);     gl.uniform1f(u.uCY, cy);
+  gl.uniform1f(u.uPix, pix);     gl.uniform1f(u.uBurst, burstVal(time - burstT0));
+  gl.uniform1f(u.uSizeK, sizeK);
+  gl.drawArrays(gl.POINTS, 0, drawN);
+  for (const [loc] of attrs) gl.disableVertexAttribArray(loc);
+
+  /* блёстки и пыль */
+  const fin = sstep(4.2, 6.5, time);
+  let o = 0;
+  const sdt = Math.min(dt, 0.05);
+  for (const m of motes) {
+    m.y -= m.vy * sdt;
+    if (m.y < -1.7) { m.y = 1.4; m.x = (R() - 0.5) * 3; m.z = (R() - 0.5) * 2.2; }
+    const edge = sstep(-1.7, -1.3, m.y) * (1 - sstep(1.1, 1.4, m.y));
+    FD[o++] = m.x + Math.sin(time * 0.6 + m.ph) * m.sw;
+    FD[o++] = m.y;
+    FD[o++] = m.z + Math.cos(time * 0.5 + m.ph) * m.sw;
+    FD[o++] = m.s;
+    FD[o++] = fin * edge * (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.1 + m.ph * 3), 3));
+    FD[o++] = 1.0; FD[o++] = 0.78; FD[o++] = 0.86;
+  }
+  const c = Math.cos(time * 0.01), s = Math.sin(time * 0.01);
+  for (const d of dust) {
+    FD[o++] = d.x * c - d.z * s; FD[o++] = d.y; FD[o++] = d.x * s + d.z * c;
+    FD[o++] = d.s;
+    FD[o++] = d.al * (0.6 + 0.4 * Math.sin(time * 0.8 + d.ph));
+    FD[o++] = 0.95; FD[o++] = 0.85; FD[o++] = 0.95;
+  }
+  gl.useProgram(prog2.p);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+  gl.bindBuffer(gl.ARRAY_BUFFER, fBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, FD);
+  gl.enableVertexAttribArray(f_aPos); gl.vertexAttribPointer(f_aPos, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(f_aG);   gl.vertexAttribPointer(f_aG, 2, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(f_aC);   gl.vertexAttribPointer(f_aC, 3, gl.FLOAT, false, 32, 20);
+  const u2 = prog2.u;
+  gl.uniform1f(u2.uAspect, aspect); gl.uniform1f(u2.uF, F);
+  gl.uniform1f(u2.uCam, cam); gl.uniform1f(u2.uCY, cy); gl.uniform1f(u2.uPix, pix);
+  gl.drawArrays(gl.POINTS, 0, FF + DU);
+  gl.disableVertexAttribArray(f_aPos); gl.disableVertexAttribArray(f_aG); gl.disableVertexAttribArray(f_aC);
+
+  requestAnimationFrame(loop);
+}
+window.__buket = { get count() { return COUNT; }, get drawN() { return drawN; } };
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
