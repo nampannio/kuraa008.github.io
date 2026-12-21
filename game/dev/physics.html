@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>PHYS test</title>
+<style>body{margin:0;background:#2a2230;color:#fff;font:14px/1.4 system-ui,sans-serif;text-align:center}
+canvas{max-width:100vw;max-height:92vh;background:#fdf1dc}#hud{padding:6px}</style></head>
+<body><div id="hud"></div><canvas id="c" width="1600" height="900"></canvas>
+<script src="../js/physics.js"></script>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),hud=document.getElementById('hud');
+const world=new PHYS.World({width:1600,height:900});
+const solids=[
+ world.addSolid({x:200,y:680,w:300,h:30,kind:'solid'}),
+ world.addSolid({x:1100,y:680,w:300,h:30,kind:'solid'}),
+ world.addSolid({x:600,y:560,w:400,h:20,kind:'oneway'}),
+ world.addSolid({x:150,y:430,w:260,h:20,kind:'oneway'}),
+ world.addSolid({x:1190,y:430,w:260,h:20,kind:'oneway'}),
+ world.addSolid({x:700,y:840,w:200,h:60,kind:'bouncy',bounce:1500}),
+ world.addSolid({x:720,y:300,w:160,h:40,kind:'solid'}),
+];
+const cnt={land:0,hit:0,bounce:0};
+for(const k in cnt)world.on(k,()=>{cnt[k]++});
+const cols=['#ff6b8a','#ffb454','#7ad67a','#5ec8e8','#b48cff','#ff8ad8'];
+const bodies=[],ctrls=[];
+for(let i=0;i<6;i++){
+ const b=world.addBody({x:300+i*200,y:100,tag:i});bodies.push(b);
+ const c=new PHYS.Controller(b,world,{});ctrls.push(c);
+}
+const keys={},pressed={};
+addEventListener('keydown',e=>{if(!keys[e.code])pressed[e.code]=true;keys[e.code]=true;if(e.code=='Space'||e.code.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>{keys[e.code]=false});
+const botT=bodies.map(()=>({t:Math.random()*2,dir:0}));
+let last=performance.now();
+function frame(now){
+ const dt=Math.min((now-last)/1000,0.05);last=now;
+ const x=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+ const y=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
+ ctrls[0].update(dt,{x,y,jump:!!keys.Space,jumpPressed:!!pressed.Space,push:!!(pressed.ShiftLeft||pressed.ShiftRight)});
+ for(let i=1;i<6;i++){
+  const s=botT[i];s.t-=dt;
+  let jp=false,push=false;
+  if(s.t<=0){s.t=0.4+Math.random()*1.6;s.dir=[-1,0,1][Math.random()*3|0];const r=Math.random();if(r<0.6)jp=true;else if(r<0.7)push=true;}
+  ctrls[i].update(dt,{x:s.dir*0.8,y:0,jump:jp||bodies[i].vy<0&&Math.random()<0.5,jumpPressed:jp,push});
+ }
+ for(const k in pressed)pressed[k]=false;
+ world.step(dt);
+ draw();
+ requestAnimationFrame(frame);
+}
+function draw(){
+ ctx.clearRect(0,0,1600,900);
+ for(const s of solids){
+  ctx.fillStyle=s.kind=='solid'?'#8a6a4a':s.kind=='oneway'?'#6bb36b':'#ff5a7a';
+  ctx.fillRect(s.x,s.y,s.w,s.kind=='oneway'?10:s.h);
+ }
+ ctx.fillStyle='#5a4030';ctx.fillRect(0,896,1600,4);
+ bodies.forEach((b,i)=>{
+  ctx.fillStyle=cols[i];ctx.globalAlpha=.85;
+  ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,7);ctx.fill();ctx.globalAlpha=1;
+  ctx.lineWidth=b.pushing?6:3;ctx.strokeStyle=i==0?'#222':'#0006';ctx.stroke();
+  const f=ctrls[i].facing;ctx.fillStyle='#222';ctx.beginPath();ctx.arc(b.x+f*12,b.y-8,5,0,7);ctx.fill();
+  ctx.font='14px sans-serif';ctx.textAlign='center';ctx.fillText(i==0?'ТЫ '+ctrls[i].state:ctrls[i].state,b.x,b.y-b.r-6);
+  if(b.grounded){ctx.fillStyle='#0a0';ctx.fillRect(b.x-4,b.y+b.r-3,8,4);}
+ });
+ hud.textContent='Стрелки/WASD — бег, Пробел — прыжок (держи — выше), Shift — push, вниз+пробел — спрыгнуть с зелёной. | land '+cnt.land+'  hit '+cnt.hit+'  bounce '+cnt.bounce;
+}
+requestAnimationFrame(frame);
+</script></body></html>

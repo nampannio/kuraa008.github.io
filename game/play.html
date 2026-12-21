@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#D7263D">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Желейки — пульт</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/kitchen.css?v=3">
+  <link rel="stylesheet" href="css/pad.css?v=3">
+</head>
+<body class="gingham">
+
+  <!-- 1. Вход -->
+  <main id="v-login" class="view is-on">
+    <div class="login-inner">
+      <h1 class="logo" aria-label="Желейки">
+        <span aria-hidden="true" style="--c:#FF4F79;--r:-4deg;--i:0">Ж</span>
+        <span aria-hidden="true" style="--c:#FFB627;--r:3deg;--i:1">Е</span>
+        <span aria-hidden="true" style="--c:#8EDB4F;--r:-2deg;--i:2">Л</span>
+        <span aria-hidden="true" style="--c:#5BC0EB;--r:4deg;--i:3">Е</span>
+        <span aria-hidden="true" style="--c:#9B5DE5;--r:-3deg;--i:4">Й</span>
+        <span aria-hidden="true" style="--c:#FF7F32;--r:2deg;--i:5">К</span>
+        <span aria-hidden="true" style="--c:#2EC4B6;--r:-4deg;--i:6">И</span>
+      </h1>
+
+      <form id="login" class="recipe" autocomplete="off" novalidate>
+        <h2>Заходи к нам</h2>
+        <label class="field">
+          <span>Код комнаты</span>
+          <input id="in-room" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="ABCD" aria-describedby="room-help">
+          <small id="room-help">Четыре буквы — они написаны на большом экране</small>
+        </label>
+        <label class="field">
+          <span>Как тебя зовут</span>
+          <input id="in-name" type="text" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Например, Бусинка">
+        </label>
+        <p id="login-err" class="note" role="alert"></p>
+        <button id="go" class="magnet go" type="submit">Войти</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- подключение / ошибки -->
+  <main id="v-msg" class="view">
+    <div class="msg-inner">
+      <div id="blob" class="blob" aria-hidden="true"></div>
+      <p id="msg-text" class="tag" role="status">Подключаюсь…</p>
+      <button id="retry" class="magnet" type="button" hidden>Переподключиться</button>
+      <button id="msg-other" class="magnet sm" type="button" hidden>Другая комната</button>
+    </div>
+  </main>
+
+  <!-- 2. Гардероб -->
+  <main id="v-ward" class="view">
+    <header id="w-head">
+      <h2 class="tag">Гардероб</h2>
+      <span class="w-sub">Тапни по желе — оно затрясётся</span>
+    </header>
+    <section id="w-prev">
+      <canvas id="w-canvas" aria-label="Твоё желе"></canvas>
+    </section>
+    <section id="w-board" class="boards">
+      <div id="w-tabs" aria-label="Категории"></div>
+      <div id="w-grid" aria-label="Вещи"></div>
+      <div id="w-foot">
+        <button id="w-rand" class="magnet" type="button">Случайно</button>
+        <button id="w-done" class="magnet" type="button">Готово</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 3. Пульт -->
+  <main id="v-pad" class="view">
+    <header id="bar">
+      <div id="me-frame"><canvas id="me-portrait" width="56" height="56" aria-hidden="true"></canvas></div>
+      <div id="me-tag" class="tag"><span id="me-name"></span><small id="me-room"></small></div>
+      <button id="b-ward" class="magnet sm" type="button">Гардероб</button>
+      <span class="break" aria-hidden="true"></span>
+      <button id="b-ready" class="magnet ready" type="button" aria-pressed="false"><span class="check" aria-hidden="true"></span><span>Готов</span></button>
+      <button id="b-emote" class="magnet sm" type="button" aria-expanded="false" aria-controls="emotes">Эмоции</button>
+    </header>
+
+    <section id="vipbar" hidden>
+      <p id="vip-hint" class="hint" hidden>Ты управляешь меню: джойстик — выбор, Прыжок — ОК, Толчок — назад</p>
+      <div id="vip-lobby" class="vip-row" hidden>
+        <button id="b-start" class="magnet" type="button">Начать вечеринку</button>
+        <button id="b-set" class="magnet sm" type="button" aria-haspopup="dialog">Настройки партии</button>
+      </div>
+    </section>
+
+    <section id="play" class="boards">
+      <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
+      <div id="stick" aria-label="Джойстик">
+        <div id="stick-hint">Води пальцем здесь</div>
+        <div id="stick-base"></div>
+        <div id="stick-knob"></div>
+      </div>
+      <div id="btns">
+        <button id="b-push" class="magnet" type="button">Толчок</button>
+        <button id="b-jump" class="magnet" type="button">Прыжок</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- настройки партии (только главный) -->
+  <div id="sheet" hidden>
+    <div id="sheet-card" class="recipe" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <h2 id="sheet-title">Настройки партии</h2>
+      <div id="sheet-body"></div>
+      <button id="sheet-close" class="magnet" type="button">Закрыть</button>
+    </div>
+  </div>
+
+  <div id="conn" hidden role="status"></div>
+  <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/sfx.js?v=3"></script>
+  <script src="js/physics.js?v=3"></script>
+  <script src="js/wardrobe.js?v=3"></script>
+  <script src="js/jelly.js?v=3"></script>
+  <script src="js/net.js?v=3"></script>
+  <script src="js/pad.js?v=3"></script>
+</body>
+</html>

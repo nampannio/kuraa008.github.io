@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>net.js — тест</title>
+<style>
+  body{font:14px/1.4 system-ui,sans-serif;margin:16px;background:#fff7ef;color:#3a2a2a}
+  h1{font-size:18px;margin:0 0 12px}
+  fieldset{border:2px solid #e8cfc0;border-radius:10px;margin:0 0 12px;padding:10px 12px;background:#fff}
+  legend{font-weight:700;padding:0 6px}
+  button{font:inherit;padding:6px 12px;border-radius:8px;border:2px solid #3a2a2a;background:#ffd36b;cursor:pointer}
+  button:disabled{opacity:.4;cursor:default}
+  input{font:inherit;padding:5px 8px;border-radius:8px;border:2px solid #cdb;width:9em}
+  table{border-collapse:collapse;margin-top:8px;min-width:320px}
+  td,th{border-bottom:1px solid #eee;padding:3px 10px;text-align:left}
+  .on{color:#1a8f4a}.off{color:#b33}
+  #log{height:240px;overflow:auto;background:#2a2024;color:#e9ddd2;font:12px/1.35 Consolas,monospace;padding:8px;border-radius:8px;white-space:pre-wrap}
+  #hstat,#cstat{margin-left:8px;color:#7a5a4a}
+</style>
+</head>
+<body>
+<h1>net.js — проверка (открой в двух вкладках)</h1>
+
+<fieldset>
+  <legend>Хост (экран)</legend>
+  <button id="mk">Создать комнату</button>
+  <button id="bc" disabled>Разослать тест всем</button>
+  <button id="kk" disabled>Кикнуть последнего</button>
+  <span id="hstat"></span>
+  <div>Код: <b id="code">—</b> &nbsp; <a id="link" href="#" target="_blank"></a></div>
+  <table id="pl"><tr><th>Имя</th><th>pid</th><th>ping</th><th>статус</th><th>VIP</th></tr></table>
+</fieldset>
+
+<fieldset>
+  <legend>Клиент (телефон)</legend>
+  Код <input id="ccode" maxlength="4" placeholder="ABCD" style="text-transform:uppercase">
+  Имя <input id="cname" maxlength="20" placeholder="Гость">
+  <button id="join">Войти</button>
+  <button id="snd" disabled>Послать тест</button>
+  <button id="leave" disabled>Выйти</button>
+  <span id="cstat"></span>
+</fieldset>
+
+<div id="log"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="../js/net.js"></script>
+<script>
+(function(){
+  var $ = function(i){return document.getElementById(i)};
+  var logEl = $('log'), host = null, cl = null, n = 0;
+  function log(s){
+    var t = new Date().toTimeString().slice(0,8);
+    logEl.textContent += t + '  ' + s + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+  var q = new URLSearchParams(location.search).get('r');
+  if (q) $('ccode').value = q.toUpperCase();
+  $('cname').value = NET.loadProfile().name;
+
+  function renderPlayers(){
+    if (!host) return;
+    var vip = host.vip(), h = '<tr><th>Имя</th><th>pid</th><th>ping</th><th>статус</th><th>VIP</th></tr>';
+    host.players.forEach(function(p){
+      h += '<tr><td>'+esc(p.name)+'</td><td>'+esc(p.pid.slice(0,6))+'…</td><td>'+Math.round(p.ping)+' мс</td>'
+        + '<td class="'+(p.online?'on':'off')+'">'+(p.online?'online':'offline')+'</td><td>'+(vip===p?'★':'')+'</td></tr>';
+    });
+    $('pl').innerHTML = h;
+  }
+
+  $('mk').onclick = function(){
+    if (host) return;
+    $('mk').disabled = true;
+    host = NET.createHost({
+      maxPlayers: 8,
+      onOpen: function(code){
+        $('code').textContent = code;
+        var u = NET.joinUrl(code).replace('play.html', 'dev/net.html');
+        $('link').href = u; $('link').textContent = u;
+        $('ccode').value = code;
+        $('bc').disabled = false; $('kk').disabled = false;
+        log('[host] открыта ' + code);
+      },
+      onJoin: function(p, isNew){ log('[host] join ' + p.name + (isNew ? ' (новый)' : ' (вернулся)')); renderPlayers(); },
+      onLeave: function(p){ log('[host] leave ' + p.name); renderPlayers(); },
+      onMessage: function(p, m){ log('[host] от ' + p.name + ': ' + JSON.stringify(m)); host.send(p, {t:'toast', text:'эхо #' + (m.n||0)}); },
+      onStatus: function(t, ok){ $('hstat').textContent = t; log('[host status] ' + t + (ok?' ✓':'')); }
+    });
+    setInterval(renderPlayers, 1000);
+  };
+  $('bc').onclick = function(){ host.broadcast({t:'toast', text:'всем привет'}); log('[host] broadcast'); };
+  $('kk').onclick = function(){
+    var last = null; host.players.forEach(function(p){ last = p; });
+    if (last) { host.kick(last); log('[host] kick ' + last.name); renderPlayers(); }
+  };
+
+  $('join').onclick = function(){
+    if (cl) cl.close();
+    var prof = NET.loadProfile();
+    prof.name = $('cname').value;
+    NET.saveProfile(prof);
+    cl = NET.createClient({
+      code: $('ccode').value,
+      profile: prof,
+      onWelcome: function(m){ log('[client] welcome ' + JSON.stringify(m)); $('snd').disabled = false; $('leave').disabled = false; },
+      onMessage: function(m){ log('[client] ← ' + JSON.stringify(m)); },
+      onStatus: function(t, k){ $('cstat').textContent = t; log('[client status] ' + t + ' (' + k + ')'); },
+      onClose: function(r){ log('[client] closed: ' + r); $('snd').disabled = true; $('leave').disabled = true; cl = null; }
+    });
+  };
+  $('snd').onclick = function(){ if (cl) cl.send({t:'test', n:++n, hi:'привет'}); };
+  $('leave').onclick = function(){ if (cl) { cl.close(); cl = null; log('[client] вышел'); $('snd').disabled = true; $('leave').disabled = true; } };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Желейки</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/kitchen.css?v=3">
+  <link rel="stylesheet" href="css/host.css?v=3">
+</head>
+<body class="gingham" data-screen="title">
+
+  <canvas id="world" aria-label="Кухонный стол с желейками"></canvas>
+
+  <!-- дверца холодильника: меню или список гостей -->
+  <div id="door">
+    <nav id="menu" aria-label="Главное меню">
+      <button class="magnet" data-go="lobby" style="--c:#FF4F79">Начать</button>
+      <button class="magnet" data-go="settings" style="--c:#FFE14D">Настройки</button>
+      <button class="magnet" data-go="howto" style="--c:#8EDB4F">Как играть</button>
+    </nav>
+
+    <section id="guests" class="recipe" aria-live="polite">
+      <h2>Гости</h2>
+      <ul id="guest-list"></ul>
+      <p id="guest-foot"></p>
+    </section>
+  </div>
+
+  <!-- чек с QR-кодом -->
+  <aside id="join">
+    <div class="tag code-tag">Код <b id="code">····</b></div>
+    <div id="receipt">
+      <div id="qr"></div>
+      <p>Наведи камеру телефона на код</p>
+      <p class="addr" id="addr">Открываю комнату…</p>
+    </div>
+  </aside>
+
+  <!-- карточки поверх стола -->
+  <section id="card" class="recipe" hidden></section>
+
+  <div id="toast" class="tag" hidden></div>
+  <button id="sound-hint" class="tag" type="button">Кликни, чтобы включить звук</button>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script src="js/sfx.js?v=3"></script>
+  <script src="js/physics.js?v=3"></script>
+  <script src="js/wardrobe.js?v=3"></script>
+  <script src="js/jelly.js?v=3"></script>
+  <script src="js/net.js?v=3"></script>
+  <script src="js/host.js?v=3"></script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+# ЖЕЛЕЙКИ — техническая спецификация
+
+Чистый HTML/CSS/JS без сборки и без npm. Глобальные объекты в `window`. Работает на GitHub Pages.
+Связь — PeerJS 1.5.4 с CDN (`https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js`).
+Шрифты: `https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap`.
+Весь текст интерфейса — на русском.
+
+## Файлы и владельцы (чужие файлы НЕ трогать)
+| Файл | Владелец |
+|---|---|
+| `DESIGN.md`, `SPEC.md`, `PLAN.md`, `css/kitchen.css`, `index.html`, `css/host.css`, `js/host.js` | Ведущий (арт-директор) |
+| `js/physics.js`, `dev/physics.html` | Физик |
+| `js/jelly.js`, `js/wardrobe.js`, `dev/jelly.html` | Художник персонажей |
+| `js/net.js`, `dev/net.html` | Сетевик |
+| `play.html`, `css/pad.css`, `js/pad.js` | Пульт |
+| `js/sfx.js`, `dev/sfx.html` | Звуковик |
+
+Порядок подключения скриптов: peerjs → `sfx.js` → `physics.js` → `wardrobe.js` → `jelly.js` → `net.js` → `host.js`/`pad.js`.
+
+---
+
+## js/wardrobe.js → `window.WARDROBE`
+```js
+WARDROBE.flavors   // [{id:'strawberry', name:'Клубника', color:'#FF4F79'}, ...] 12 штук из DESIGN.md
+WARDROBE.categories // [{id:'flavor', name:'Вкус'}, {id:'shape', name:'Форма'}, {id:'eyes', name:'Глаза'},
+                    //  {id:'mouth', name:'Рот'}, {id:'hat', name:'Шапка'}, {id:'acc', name:'Аксессуар'},
+                    //  {id:'filling', name:'Начинка'}]
+WARDROBE.items      // { shape:[{id,name}], eyes:[...], mouth:[...], hat:[...], acc:[...], filling:[...] }
+                    // у hat/acc/filling первый пункт {id:'none', name:'Без …'}
+WARDROBE.defaultLook()  // {flavor,shape,eyes,mouth,hat,acc,filling}
+WARDROBE.randomLook()
+WARDROBE.validateLook(obj) // вернуть корректный look: неизвестные/отсутствующие поля -> по умолчанию
+```
+Всё бесплатно, никаких замков. Минимум: 5 форм, 8 глаз, 8 ртов, 12 шапок, 10 аксессуаров, 6 начинок.
+
+## js/jelly.js → `window.Jelly` (класс) и `window.JELLY` (помощники)
+```js
+const j = new Jelly(look, { r: 34 });   // r — радиус тела в px (как у физического тела)
+j.setLook(look)
+j.update(dt, { x, y, vx, vy, grounded, facing })  // каждый кадр: мягкое тело реагирует на движение
+j.squash(amount)          // 0..1 — шлёпнулся (приземление), сплющить
+j.poke(nx, ny, power)     // удар с направления (нормаль), power 0..1 — трясётся
+j.draw(ctx, { name, alpha, emote, ready, scale })
+   // рисует в точке, переданной в последнем update; name — бирка над головой,
+   // emote — текст в облачке ('Ура!' и т.п.) или null, ready — мятная галочка у бирки
+JELLY.drawPortrait(ctx, look, cx, cy, size, t)  // статичный портрет для иконок/гардероба; t — время для лёгкого дыхания
+JELLY.drawItemIcon(ctx, category, itemId, look, cx, cy, size) // иконка вещи для сетки гардероба
+```
+Мягкое тело: 16–20 точек по кругу на пружинах к центру и к соседям, инерция от ускорения тела.
+Рисует только в пределах r*1.6 вокруг центра (плюс бирка и облачко сверху).
+
+## js/physics.js → `window.PHYS`
+Мир в виртуальных единицах (поле 1600×900). Платформер вид сбоку; `topDown:true` — вид сверху без гравитации (на будущее).
+```js
+const world = new PHYS.World({ width:1600, height:900, gravity:2600, topDown:false, walls:true }); // walls: стены слева/справа и пол
+const s = world.addSolid({ x, y, w, h, kind:'solid'|'oneway'|'bouncy', bounce:1400, tag })  // AABB
+world.removeSolid(s)
+const b = world.addBody({ x, y, r:34, mass:1, restitution:0.2, tag })   // круг
+world.removeBody(b)
+world.step(dt)   // внутри фиксированные подшаги 1/120
+world.on('land',   (body, speed, solid) => {})   // приземление, speed — вертикальная скорость удара
+world.on('hit',    (a, b, impulse, nx, ny) => {}) // столкновение двух тел
+world.on('bounce', (body, solid) => {})           // батут
+// поля тела: x,y,vx,vy,r,mass,grounded,ground(solid|null)
+const c = new PHYS.Controller(body, world, { runSpeed:520, accel:4200, airAccel:2400, jumpSpeed:1050,
+          coyote:0.1, buffer:0.12, pushSpeed:900, pushCooldown:0.7 });
+c.update(dt, { x, y, jump, jumpPressed, push })  // ДО world.step; x,y -1..1; jump — держит; *Pressed/push — нажали в этом кадре
+c.facing   // -1 | 1
+c.state    // 'idle'|'run'|'jump'|'fall'|'push'
+c.onJump = () => {}; c.onPush = () => {}
+```
+Высота прыжка зависит от удержания. oneway — проходишь снизу, спрыгнуть вниз: джойстик вниз + прыжок.
+Толчок (push) — рывок по направлению джойстика (или взгляда), тела, в которые врезался во время рывка, отлетают сильнее.
+
+## js/sfx.js → `window.SFX`
+Только синтез WebAudio, без файлов.
+```js
+SFX.unlock()                 // вызвать на первом клике/касании
+SFX.play(name, { vol, pitch }) // pitch 1 = как есть
+SFX.volume = 0..1; SFX.muted = bool
+SFX.music(on)                // лёгкая кухонная мелодия по кругу (маримба/щипки), тихо
+```
+Звуки: `pop` вход игрока, `boing` прыжок, `splat` тяжёлое приземление, `bump` столкновение, `whoosh` толчок,
+`wobble` тряска, `blip` движение по меню, `select` выбор, `back` назад, `ready` готов, `unready`, `tick` отсчёт,
+`fanfare` все готовы, `emote` облачко, `cloth` смена одежды.
+
+## js/net.js → `window.NET`
+```js
+NET.PREFIX = 'zheleyki-v1-'
+NET.makeCode()          // 4 буквы без I/O
+NET.joinUrl(code)       // .../play.html?r=CODE рядом с текущей страницей
+NET.loadProfile()       // {pid,name,look} из localStorage 'zheleyki-profile' (pid создаётся, если нет)
+NET.saveProfile(p)
+
+const host = NET.createHost({ maxPlayers:8, onOpen(code){}, onJoin(p, isNew){}, onLeave(p){}, onMessage(p, msg){}, onStatus(text, ok){} })
+host.code; host.players  // Map pid -> {pid,name,look,online,joinedAt}
+host.send(p, msg); host.broadcast(msg); host.vip()  // первый по времени входа из онлайн
+host.kick(p)
+
+const cl = NET.createClient({ code, profile, onWelcome(msg){}, onMessage(msg){}, onStatus(text, kind){}, onClose(reason){} })
+   // kind: 'connecting'|'ok'|'lost'|'error'; reason: 'not-found'|'full'|'kicked'|'lost'
+cl.send(msg); cl.close()
+```
+Внутри net.js: `hello`/`welcome`, пинг каждые 2 с, нет ответа 6 с → игрок offline (onLeave), удаление через 60 с,
+переподключение с тем же pid возвращает того же игрока (onJoin(p,false)), клиент сам пробует переподключиться 3 раза.
+Имя: обрезать до 14 символов. look: прогонять через `WARDROBE.validateLook`, если он есть.
+
+## Протокол (JSON, поле `t`)
+Телефон → экран:
+- `hello {pid, name, look}` (делает net.js)
+- `look {look}` — сменил одежду
+- `in {x, y}` — джойстик, не чаще 30 раз/с, отпускание шлётся всегда
+- `btn {b:'jump'|'push', d:true|false}`
+- `emote {id}` — id из списка эмоций
+- `ready {v:true|false}`
+- `cmd {c:'start'}` | `cmd {c:'set', key, value}` — только от главного (VIP)
+Экран → телефон:
+- `welcome {pid, name}` (делает net.js)
+- `screen {s, vip, ready, settings}` — s: `'title'|'lobby'|'settings'|'howto'|'oven'`
+- `buzz {ms}` — вибрация
+- `toast {text}`
+
+Главный (VIP) управляет меню экрана своим пультом: джойстик вверх/вниз — выбор, «Прыжок» — ОК, «Толчок» — назад.
+Экран сам переводит его `in`/`btn` в навигацию, когда открыт не лобби-экран.
+
+Эмоции (id → текст в облачке): `hi` «Привет!», `lol` «Ха-ха», `oops` «Ой», `go` «Погнали!», `hmm` «Хм…», `love` «Обожаю», `boo` «Фу», `wait` «Ждите!».
+
+Настройки (`settings`): `{ rounds:3|5|7, bots:'auto'|0..7, botLevel:'easy'|'normal'|'hard', shake:true, sfx:0..1, music:true }`.

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SFX — тест звуков</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #fff4ec; color: #3a2430; margin: 0; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #ffffffaa;
+         border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; }
+  .bar label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  button { border: 0; border-radius: 12px; padding: 10px 14px; font-size: 15px; cursor: pointer;
+           background: #ffd3c2; color: #3a2430; box-shadow: 0 3px 0 #e8a58c; transition: transform .05s; }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #e8a58c; }
+  button.on { background: #b8f0c8; box-shadow: 0 3px 0 #77c48f; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .grid button { width: 100%; }
+  .grid small { display: block; font-weight: 400; opacity: .6; font-size: 11px; margin-top: 3px; }
+  #status { font-size: 13px; opacity: .7; margin-left: auto; }
+</style>
+</head>
+<body>
+<h1>SFX — тест звуков «ЖЕЛЕЙКИ»</h1>
+
+<div class="bar">
+  <button id="unlock">Включить звук</button>
+  <label>Громкость
+    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.7">
+    <span id="volVal">0.70</span>
+  </label>
+  <label><input id="mute" type="checkbox"> Без звука (muted)</label>
+  <button id="music">Музыка: выкл</button>
+  <label>Высота (pitch)
+    <input id="pitch" type="range" min="0.5" max="2" step="0.01" value="1">
+    <span id="pitchVal">1.00</span>
+  </label>
+  <span id="status">не разблокировано</span>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script src="../js/sfx.js"></script>
+<script>
+  (function () {
+    var NAMES = {
+      pop: 'вход игрока', boing: 'прыжок', splat: 'приземление', bump: 'столкновение',
+      whoosh: 'толчок', wobble: 'тряска', blip: 'меню', select: 'выбор', back: 'назад',
+      ready: 'готов', unready: 'не готов', tick: 'отсчёт', fanfare: 'все готовы',
+      emote: 'эмоция', cloth: 'одежда'
+    };
+    var status = document.getElementById('status');
+    var musicBtn = document.getElementById('music');
+    var musicOn = false;
+    var pitch = 1;
+
+    function setStatus(t) { status.textContent = t; }
+
+    // Кнопка разблокировки — жест пользователя
+    document.getElementById('unlock').addEventListener('click', function () {
+      SFX.unlock();
+      setStatus('звук разблокирован');
+    });
+
+    var vol = document.getElementById('vol');
+    var volVal = document.getElementById('volVal');
+    vol.addEventListener('input', function () {
+      SFX.volume = parseFloat(vol.value);
+      volVal.textContent = SFX.volume.toFixed(2);
+    });
+    SFX.volume = parseFloat(vol.value);
+
+    document.getElementById('mute').addEventListener('change', function (e) {
+      SFX.muted = e.target.checked;
+      setStatus(SFX.muted ? 'muted' : 'звук включён');
+    });
+
+    var pitchInp = document.getElementById('pitch');
+    var pitchVal = document.getElementById('pitchVal');
+    pitchInp.addEventListener('input', function () {
+      pitch = parseFloat(pitchInp.value);
+      pitchVal.textContent = pitch.toFixed(2);
+    });
+
+    musicBtn.addEventListener('click', function () {
+      SFX.unlock();
+      musicOn = !musicOn;
+      SFX.music(musicOn);
+      musicBtn.textContent = 'Музыка: ' + (musicOn ? 'вкл' : 'выкл');
+      musicBtn.classList.toggle('on', musicOn);
+    });
+
+    var grid = document.getElementById('grid');
+    SFX.names.forEach(function (name) {
+      var b = document.createElement('button');
+      b.innerHTML = name + '<small>' + (NAMES[name] || '') + '</small>';
+      b.addEventListener('click', function () {
+        SFX.unlock();
+        SFX.play(name, { pitch: pitch });
+      });
+      grid.appendChild(b);
+    });
+  })();
+</script>
+</body>
+</html>

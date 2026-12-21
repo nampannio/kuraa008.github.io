@@ -1,0 +1,192 @@
+/* ЖЕЛЕЙКИ — большой экран */
+
+html, body { overflow: hidden; }
+
+#world {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- дверца холодильника ---------- */
+/* размер в виртуальных единицах; JS ставит left/top и масштаб */
+#door {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 320px;
+  height: 400px;
+  transform-origin: 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#menu {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  padding: 0 12px;
+}
+#menu .magnet { font-size: 26px; padding: 18px 10px 20px; }
+
+#guests {
+  display: none;
+  padding: 16px 16px 16px 50px;
+  font-size: 17px;
+  line-height: 35px;
+  max-height: 400px;
+  overflow: hidden;
+}
+#guests h2 { font-size: 24px; line-height: 35px; margin: 0; }
+#guest-list { list-style: none; }
+#guest-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 35px;
+  white-space: nowrap;
+}
+#guest-list canvas { width: 34px; height: 34px; flex: none; }
+#guest-list .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#guest-list .off { opacity: 0.45; }
+#guest-list .vip { font-family: var(--f-display); font-size: 13px; color: var(--cloth); }
+#guest-list .check { transform: scale(0.75); }
+#guest-list .wait { width: 26px; text-align: center; color: #8B7F96; }
+#guest-foot { color: #5D4E6D; }
+
+body[data-screen="lobby"] #menu,
+body[data-screen="oven"] #menu { display: none; }
+body[data-screen="lobby"] #guests,
+body[data-screen="oven"] #guests { display: block; }
+
+/* ---------- чек с QR ---------- */
+#join {
+  position: fixed;
+  top: 2.2vh;
+  right: 2vw;
+  width: clamp(180px, 17vw, 280px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.code-tag {
+  position: relative;
+  z-index: 2;
+  margin-bottom: -10px;
+  font-size: clamp(16px, 1.3vw, 20px);
+  transform: rotate(-4deg);
+}
+.code-tag b {
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: 1.7em;
+  letter-spacing: 0.06em;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
+#receipt {
+  width: 100%;
+  padding: 22px 14px 26px;
+  background: var(--paper);
+  border: var(--ink);
+  border-bottom: 0;
+  text-align: center;
+  font-size: clamp(14px, 1.15vw, 18px);
+  line-height: 1.25;
+  transform: rotate(1.5deg);
+  /* зубчатый край снизу, как у чека */
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 20px 10px repeat-x;
+  mask: linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 20px 10px repeat-x;
+}
+#qr { width: 100%; aspect-ratio: 1; margin-bottom: 10px; }
+#qr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+#receipt .addr { margin-top: 6px; color: #5D4E6D; word-break: break-all; }
+#receipt .bad { color: var(--cloth); }
+
+/* ---------- карточка поверх стола ---------- */
+#card {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  width: min(640px, 70vw);
+  max-height: 80vh;
+  overflow: auto;
+  transform: translate(-50%, -50%) rotate(-0.8deg);
+  font-size: clamp(17px, 1.5vw, 22px);
+  line-height: 35px;
+  padding-top: 22px;
+  animation: drop-in 0.35s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+#card h2 { font-size: clamp(26px, 2.4vw, 36px); line-height: 1.1; margin-bottom: 12px; }
+#card ol { padding-left: 1.2em; }
+#card li { margin-bottom: 0; }
+#card .muted { color: #5D4E6D; }
+#card .actions { margin-top: 20px; display: flex; gap: 16px; flex-wrap: wrap; }
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 0 10px;
+  min-height: 35px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.set-row .val {
+  font-family: var(--f-display);
+  font-size: 0.85em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-row .val::before,
+.set-row .val::after { color: #8B7F96; font-family: var(--f-hand); }
+.set-row.is-on { background: var(--butter); outline: var(--ink); }
+.set-row.is-on .val::before { content: "‹"; color: var(--plum); }
+.set-row.is-on .val::after { content: "›"; color: var(--plum); }
+.set-row:focus-visible { outline: 4px dashed var(--plum); }
+
+@keyframes drop-in {
+  from { transform: translate(-50%, -80%) rotate(-6deg); opacity: 0; }
+  to { transform: translate(-50%, -50%) rotate(-0.8deg); opacity: 1; }
+}
+
+/* ---------- всплывающая бирка ---------- */
+#toast {
+  position: fixed;
+  top: 3vh;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  font-size: clamp(17px, 1.5vw, 22px);
+  animation: toast-in 0.3s cubic-bezier(0.3, 1.6, 0.6, 1);
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from { transform: translate(-50%, -140%) rotate(-8deg); }
+  to { transform: translateX(-50%) rotate(-2deg); }
+}
+
+#sound-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 2.5vh;
+  translate: -50% 0;
+  font-size: 16px;
+  transform: rotate(2deg);
+}
+#sound-hint[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #card, #toast { animation: none; }
+}

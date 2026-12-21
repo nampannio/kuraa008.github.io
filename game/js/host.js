@@ -1,0 +1,850 @@
+// ЖЕЛЕЙКИ — большой экран: кухонный стол, меню на холодильнике, лобби
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const VW = 1600, VH = 900;
+  const TABLE_Y = 820;
+
+  const canvas = $('world');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1, S = 1, OX = 0, OY = 0;
+
+  // ---------------- настройки ----------------
+  const SETTINGS_KEY = 'zheleyki-host-settings';
+  const DEFAULTS = { rounds: 5, bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true };
+  let settings = { ...DEFAULTS };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
+
+  const SETTING_ROWS = [
+    { key: 'rounds', label: 'Раундов в партии', values: [3, 5, 7] },
+    { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
+    { key: 'botLevel', label: 'Боты играют', values: ['easy', 'normal', 'hard'] },
+    { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
+    { key: 'music', label: 'Мелодия', values: [true, false] },
+    { key: 'shake', label: 'Тряска экрана', values: [true, false] },
+  ];
+
+  function showValue(key, v) {
+    if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
+    if (key === 'botLevel') return { easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
+    if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
+    if (key === 'music' || key === 'shake') return v ? 'вкл' : 'выкл';
+    return String(v);
+  }
+
+  function setSetting(key, value) {
+    const row = SETTING_ROWS.find((r) => r.key === key);
+    if (!row) return;
+    if (key === 'sfx') {                       // громкость — любое число 0..1 (ползунок на телефоне)
+      value = Math.round(clamp(+value || 0, 0, 1) * 20) / 20;
+    } else if (!row.values.some((v) => v === value)) return;
+    settings[key] = value;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+    applySound();
+    if (screen === 'settings') renderCard();
+    sendScreenAll();
+  }
+
+  // ---------------- звук ----------------
+  const sfx = window.SFX || { play() {}, unlock() {}, music() {}, volume: 0, muted: true };
+  let soundOn = false;
+
+  function play(name, opts) { try { sfx.play(name, opts); } catch (e) {} }
+
+  function applySound() {
+    sfx.volume = settings.sfx;
+    sfx.muted = settings.sfx === 0;
+    if (soundOn) sfx.music(!!settings.music);
+  }
+
+  function unlockSound() {
+    if (soundOn) return;
+    soundOn = true;
+    try { sfx.unlock(); } catch (e) {}
+    applySound();
+    $('sound-hint').hidden = true;
+  }
+  $('sound-hint').addEventListener('click', unlockSound);
+  window.addEventListener('pointerdown', unlockSound);
+
+  // ---------------- мир ----------------
+  const hasPhys = !!window.PHYS;
+  const world = hasPhys ? new PHYS.World({ width: VW, height: VH, gravity: 2600, topDown: false, walls: true }) : null;
+
+  const PROPS = {
+    table: { x: -40, y: TABLE_Y, w: VW + 80, h: 200, kind: 'solid' },
+    fridge: { x: 30, y: 250, w: 370, h: TABLE_Y - 250, kind: 'solid' },
+    board: { x: 420, y: 440, w: 820, h: 26, kind: 'oneway' },
+    plate: { x: 1270, y: 794, w: 180, h: 26, kind: 'bouncy', bounce: 1500 },
+    spoon: { x: 1290, y: 600, w: 180, h: 16, kind: 'oneway' },
+    jar: { x: 1478, y: 650, w: 100, h: TABLE_Y - 650, kind: 'solid' },
+  };
+  if (world) for (const k in PROPS) PROPS[k].solid = world.addSolid({ ...PROPS[k], tag: k });
+
+  // дверца холодильника (место для HTML-меню), в виртуальных координатах
+  const DOOR = { x: 55, y: 400, w: 320, h: 400 };
+
+  // буквы-желе
+  const WORD = 'ЖЕЛЕЙКИ';
+  const LETTER_COLORS = ['#FF4F79', '#FFB627', '#8EDB4F', '#4D6BFE', '#9B5DE5', '#FF7F32', '#2EC4B6'];
+  const LW = 96, LH = 128, LGAP = 20;
+  const lx0 = PROPS.board.x + (PROPS.board.w - (WORD.length * LW + (WORD.length - 1) * LGAP)) / 2;
+  const letters = [...WORD].map((ch, i) => {
+    const L = {
+      ch, i,
+      x: lx0 + i * (LW + LGAP), y: PROPS.board.y - LH, w: LW, h: LH,
+      color: LETTER_COLORS[i],
+      drop: -700 - i * 140, dropV: 0, landed: false,   // анимация падения при загрузке
+      sy: 1, vy: 0, sk: 0, vsk: 0,                     // пружины тряски
+    };
+    if (world) L.solid = world.addSolid({ x: L.x, y: L.y, w: L.w, h: L.h, kind: 'solid', tag: L });
+    return L;
+  });
+
+  function wobbleLetter(L, power, dir) {
+    L.vy -= 9 * power;
+    L.vsk += (dir || (Math.random() - 0.5)) * 4 * power;
+  }
+
+  // ---------------- желейки на столе ----------------
+  const actors = new Map(); // key -> actor
+  let shake = 0;
+
+  function addActor(key, { look, name, demo, player }) {
+    if (!world || !window.Jelly) return null;
+    const x = 520 + Math.random() * 700;
+    const body = world.addBody({ x, y: -80 - Math.random() * 120, r: 34, mass: 1, restitution: 0.2, tag: null });
+    const ctrl = new PHYS.Controller(body, world, {
+      runSpeed: 520, accel: 4200, airAccel: 2400, jumpSpeed: 1050, coyote: 0.1, buffer: 0.12, pushSpeed: 900, pushCooldown: 0.7,
+    });
+    const a = {
+      key, name, demo: !!demo, player: player || null,
+      body, ctrl,
+      jelly: new Jelly(look, { r: 34 }),
+      inp: { x: 0, y: 0, jump: false, jumpPressed: false, push: false },
+      ready: false, offline: false,
+      emote: null, emoteT: 0,
+      nav: { x: 0, y: 0 },
+      ai: { t: 0, dir: 1 },
+    };
+    body.tag = a;
+    ctrl.onJump = () => play('boing', { vol: 0.5, pitch: 0.9 + Math.random() * 0.2 });
+    ctrl.onPush = () => play('whoosh', { vol: 0.6 });
+    actors.set(key, a);
+    return a;
+  }
+
+  function removeActor(key) {
+    const a = actors.get(key);
+    if (!a) return;
+    world.removeBody(a.body);
+    actors.delete(key);
+  }
+
+  // пока за столом пусто — бегают две демо-желейки
+  function syncDemos() {
+    const real = [...actors.values()].some((a) => !a.demo);
+    const demos = [...actors.values()].filter((a) => a.demo);
+    if (real) { demos.forEach((d) => removeActor(d.key)); return; }
+    if (demos.length === 0 && window.WARDROBE) {
+      addActor('demo1', { look: WARDROBE.randomLook(), name: '', demo: true });
+      addActor('demo2', { look: WARDROBE.randomLook(), name: '', demo: true });
+    }
+  }
+
+  function demoThink(a, dt) {
+    const ai = a.ai;
+    ai.t -= dt;
+    a.inp.jumpPressed = false;
+    if (ai.t <= 0) {
+      ai.t = 0.6 + Math.random() * 1.6;
+      ai.dir = Math.random() < 0.25 ? 0 : (Math.random() < 0.5 ? -1 : 1);
+      if (Math.random() < 0.55) { a.inp.jumpPressed = true; ai.hold = 0.1 + Math.random() * 0.3; }
+    }
+    ai.hold = Math.max(0, (ai.hold || 0) - dt);
+    a.inp.jump = ai.hold > 0;
+    if (a.body.x < 450) ai.dir = 1;
+    if (a.body.x > 1440) ai.dir = -1;
+    a.inp.x = ai.dir * 0.7;
+    a.inp.y = 0;
+  }
+
+  if (world) {
+    world.on('land', (body, speed, solid) => {
+      const a = body.tag;
+      if (a && a.jelly) {
+        a.jelly.squash(Math.min(1, speed / 1400));
+        if (speed > 1150) {
+          play('splat', { vol: 0.5 });
+          if (settings.shake) shake = Math.min(14, shake + speed / 160);
+          if (a.player) buzz(a, 60);
+        } else if (speed > 450) play('bump', { vol: 0.25, pitch: 1.2 });
+      }
+      if (solid && solid.tag && solid.tag.ch) wobbleLetter(solid.tag, Math.min(1, speed / 1200));
+    });
+    world.on('hit', (b1, b2, impulse, nx, ny) => {
+      const p = Math.min(1, impulse / 900);
+      if (b1.tag && b1.tag.jelly) b1.tag.jelly.poke(-nx, -ny, p);
+      if (b2.tag && b2.tag.jelly) b2.tag.jelly.poke(nx, ny, p);
+      if (impulse > 350) {
+        play('bump', { vol: Math.min(0.7, impulse / 1400) });
+        if (b1.tag) buzz(b1.tag, 40);
+        if (b2.tag) buzz(b2.tag, 40);
+      }
+    });
+    world.on('bounce', (body) => {
+      play('boing', { vol: 0.6, pitch: 0.7 });
+      if (body.tag && body.tag.jelly) body.tag.jelly.squash(0.7);
+      plateWob = 1;
+    });
+  }
+  let plateWob = 0;
+
+  // ---------------- связь ----------------
+  let host = null;
+  let lastVip = null;
+  let allReadyShown = false;
+  const EMOTES = { hi: 'Привет!', lol: 'Ха-ха', oops: 'Ой', go: 'Погнали!', hmm: 'Хм…', love: 'Обожаю', boo: 'Фу', wait: 'Ждите!' };
+
+  function startNet() {
+    if (!window.NET || !window.Peer) {
+      $('addr').innerHTML = '<span class="bad">Не загрузилась связь. Проверь интернет и обнови страницу.</span>';
+      return;
+    }
+    host = NET.createHost({
+      maxPlayers: 8,
+      onOpen: showJoin,
+      onJoin, onLeave, onMessage,
+      onStatus(text, ok) {
+        if (!ok) $('addr').innerHTML = '<span class="bad"></span>', $('addr').firstChild.textContent = text;
+        else if (host && host.code) showJoin(host.code);
+      },
+    });
+  }
+
+  function showJoin(code) {
+    $('code').textContent = code;
+    const url = NET.joinUrl(code);
+    $('addr').textContent = 'или открой ' + url.replace(/^https?:\/\//, '').replace(/play\.html\?r=.*$/, '') + ' и введи код';
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      $('qr').innerHTML = '<img alt="QR-код для входа" src="' + qr.createDataURL(8, 0) + '">';
+    } catch (e) { $('qr').hidden = true; }
+  }
+
+  function buzz(a, ms) {
+    if (a && a.player && host) host.send(a.player, { t: 'buzz', ms });
+  }
+
+  function onJoin(p, isNew) {
+    let a = actors.get(p.pid);
+    if (!a) {
+      a = addActor(p.pid, { look: p.look, name: p.name, player: p });
+      if (!a) return;
+      play('pop', { vol: 0.7 });
+      toast(p.name + ' за столом');
+    } else {
+      a.player = p;
+      a.name = p.name;
+      a.offline = false;
+      if (p.look) a.jelly.setLook(p.look);
+      play('pop', { vol: 0.4, pitch: 1.3 });
+    }
+    syncDemos();
+    sendScreenAll();
+    renderGuests();
+  }
+
+  function onLeave(p) {
+    const a = actors.get(p.pid);
+    if (a) {
+      a.offline = true;
+      a.inp = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
+    }
+    sendScreenAll();
+    renderGuests();
+  }
+
+  function onMessage(p, msg) {
+    const a = actors.get(p.pid);
+    if (!a) return;
+    const isVip = host.vip() === p;
+    const menuMode = isVip && screen !== 'lobby';
+
+    switch (msg.t) {
+      case 'in': {
+        const x = clamp(+msg.x || 0, -1, 1), y = clamp(+msg.y || 0, -1, 1);
+        if (menuMode) {
+          if (y < -0.6 && a.nav.y > -0.3) menuNav('up');
+          if (y > 0.6 && a.nav.y < 0.3) menuNav('down');
+          if (x < -0.6 && a.nav.x > -0.3) menuNav('left');
+          if (x > 0.6 && a.nav.x < 0.3) menuNav('right');
+          a.nav.x = x; a.nav.y = y;
+          a.inp.x = a.inp.y = 0;
+        } else {
+          a.inp.x = x; a.inp.y = y;
+        }
+        break;
+      }
+      case 'btn': {
+        const d = !!msg.d;
+        if (menuMode) {
+          if (d && msg.b === 'jump') menuNav('ok');
+          if (d && msg.b === 'push') menuNav('back');
+          break;
+        }
+        if (msg.b === 'jump') { if (d && !a.inp.jump) a.inp.jumpPressed = true; a.inp.jump = d; }
+        if (msg.b === 'push' && d) a.inp.push = true;
+        break;
+      }
+      case 'look': {
+        const look = window.WARDROBE ? WARDROBE.validateLook(msg.look) : msg.look;
+        p.look = look;
+        a.jelly.setLook(look);
+        a.jelly.poke(0, -1, 0.6);
+        play('cloth', { vol: 0.5 });
+        renderGuests();
+        break;
+      }
+      case 'emote':
+        if (EMOTES[msg.id]) {
+          a.emote = EMOTES[msg.id];
+          a.emoteT = 2.6;
+          play('emote', { vol: 0.5 });
+        }
+        break;
+      case 'ready':
+        a.ready = !!msg.v;
+        play(a.ready ? 'ready' : 'unready', { vol: 0.6 });
+        if (a.ready) a.jelly.squash(0.5);
+        renderGuests();
+        sendScreen(p);
+        checkAllReady();
+        break;
+      case 'cmd':
+        if (!isVip) break;
+        if (msg.c === 'start') startParty();
+        else if (msg.c === 'set') setSetting(String(msg.key), msg.value);
+        break;
+    }
+  }
+
+  function realPlayers() {
+    return [...actors.values()].filter((a) => a.player && !a.offline);
+  }
+
+  function checkAllReady() {
+    const list = realPlayers();
+    const all = list.length > 0 && list.every((a) => a.ready);
+    if (all && !allReadyShown && screen === 'lobby') {
+      allReadyShown = true;
+      play('fanfare', { vol: 0.7 });
+      const v = host.vip();
+      toast('Все готовы! ' + (v ? v.name + ' жмёт «Начать вечеринку»' : ''));
+    }
+    if (!all) allReadyShown = false;
+  }
+
+  function sendScreen(p) {
+    if (!host || !p.online) return;
+    const a = actors.get(p.pid);
+    host.send(p, { t: 'screen', s: screen, vip: host.vip() === p, ready: !!(a && a.ready), settings });
+  }
+
+  function sendScreenAll() {
+    if (!host) return;
+    for (const p of host.players.values()) sendScreen(p);
+    const v = host.vip();
+    if (v !== lastVip) {
+      lastVip = v;
+      renderGuests();
+      if (v && actors.size > 1) toast(v.name + ' теперь главный');
+    }
+  }
+
+  // ---------------- экраны ----------------
+  let screen = 'title';
+  let back = 'title';
+  let menuIndex = 0;
+  let setIndex = 0;
+
+  function go(s) {
+    if (s === 'settings' || s === 'howto') back = screen === 'lobby' ? 'lobby' : 'title';
+    screen = s;
+    document.body.dataset.screen = s;
+    if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
+    renderMenu();
+    renderCard();
+    sendScreenAll();
+  }
+
+  function startParty() {
+    const list = realPlayers();
+    if (screen !== 'lobby' || !list.length) return;
+    const waiting = list.filter((a) => !a.ready).map((a) => a.name);
+    if (waiting.length) {
+      toast('Ждём: ' + waiting.join(', '));
+      play('back', { vol: 0.5 });
+      return;
+    }
+    play('select');
+    go('oven');
+  }
+
+  function menuNav(dir) {
+    if (screen === 'title') {
+      const items = $('menu').children;
+      if (dir === 'up' || dir === 'left') menuIndex = (menuIndex + items.length - 1) % items.length;
+      if (dir === 'down' || dir === 'right') menuIndex = (menuIndex + 1) % items.length;
+      if (dir === 'ok') { play('select'); items[menuIndex].click(); return; }
+      if (dir !== 'back') play('blip');
+      renderMenu();
+    } else if (screen === 'settings') {
+      const n = SETTING_ROWS.length + 1;  // + «Готово»
+      if (dir === 'up') { setIndex = (setIndex + n - 1) % n; play('blip'); }
+      if (dir === 'down') { setIndex = (setIndex + 1) % n; play('blip'); }
+      if (setIndex < SETTING_ROWS.length && (dir === 'left' || dir === 'right' || dir === 'ok')) {
+        cycleSetting(SETTING_ROWS[setIndex], dir === 'left' ? -1 : 1);
+        return;
+      }
+      if ((dir === 'ok' && setIndex === SETTING_ROWS.length) || dir === 'back') { play('back'); go(back); return; }
+      renderCard();
+    } else if (screen === 'howto' || screen === 'oven') {
+      if (dir === 'ok' || dir === 'back') { play('back'); go(screen === 'oven' ? 'lobby' : back); }
+    } else if (screen === 'lobby') {
+      if (dir === 'back') { play('back'); go('title'); }
+    }
+  }
+
+  function cycleSetting(row, step) {
+    let i = row.values.findIndex((v) => v === settings[row.key]);
+    if (i < 0) {   // значение не из списка (громкость с ползунка) — берём ближайшее
+      i = 0;
+      row.values.forEach((v, k) => { if (Math.abs(v - settings[row.key]) < Math.abs(row.values[i] - settings[row.key])) i = k; });
+    }
+    const next = row.values[(i + step + row.values.length) % row.values.length];
+    play('blip', { pitch: step > 0 ? 1.15 : 0.9 });
+    setSetting(row.key, next);
+  }
+
+  $('menu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (!b) return;
+    menuIndex = [...$('menu').children].indexOf(b);
+    if (e.isTrusted) play('select');
+    go(b.dataset.go);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    unlockSound();
+    const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
+    const dir = map[e.key];
+    if (!dir) return;
+    if (dir === 'ok' && document.activeElement && document.activeElement.matches('button') && screen === 'title') return; // кнопка нажмётся сама
+    e.preventDefault();
+    if (screen === 'lobby' && dir === 'ok') { startParty(); return; }
+    menuNav(dir);
+  });
+
+  function renderMenu() {
+    [...$('menu').children].forEach((b, i) => b.classList.toggle('is-on', i === menuIndex && screen === 'title'));
+  }
+
+  function renderCard() {
+    const card = $('card');
+    if (screen === 'settings') {
+      card.hidden = false;
+      card.innerHTML = '<h2>Настройки</h2><div id="set-rows"></div><div class="actions"></div>';
+      const rows = card.querySelector('#set-rows');
+      SETTING_ROWS.forEach((row, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'set-row' + (i === setIndex ? ' is-on' : '');
+        b.innerHTML = '<span></span><span class="val"></span>';
+        b.firstChild.textContent = row.label;
+        b.lastChild.textContent = showValue(row.key, settings[row.key]);
+        b.addEventListener('click', () => { setIndex = i; cycleSetting(row, 1); });
+        rows.appendChild(b);
+      });
+      const done = document.createElement('button');
+      done.type = 'button';
+      done.className = 'magnet' + (setIndex === SETTING_ROWS.length ? ' is-on' : '');
+      done.style.setProperty('--c', '#8EDB4F');
+      done.textContent = 'Готово';
+      done.addEventListener('click', () => { play('back'); go(back); });
+      card.querySelector('.actions').appendChild(done);
+    } else if (screen === 'howto') {
+      card.hidden = false;
+      card.innerHTML =
+        '<h2>Как играть</h2>' +
+        '<ol>' +
+          '<li>Наведи камеру телефона на QR-код справа. Или открой адрес с чека и введи код.</li>' +
+          '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
+          '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
+          '<li>Нажми «Готов». Когда готовы все, главный начинает вечеринку.</li>' +
+        '</ol>' +
+        '<p class="muted">Главный — тот, кто зашёл первым. Он управляет этим меню со своего телефона.</p>' +
+        '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
+      card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
+    } else if (screen === 'oven') {
+      card.hidden = false;
+      const n = settings.bots;
+      const lvl = { easy: 'слабые', normal: 'обычные', hard: 'сильные' }[settings.botLevel];
+      const bots = n === 'auto' ? 'боты добавятся сами (' + lvl + ')'
+        : n === 0 ? 'без ботов'
+        : n + (n === 1 ? ' бот' : n < 5 ? ' бота' : ' ботов') + ' (' + lvl + ')';
+      card.innerHTML =
+        '<h2>Мини-игры ещё в духовке</h2>' +
+        '<p>Партия соберётся так: ' + settings.rounds + ' раундов, ' + bots + '.</p>' +
+        '<p class="muted">Первые игры скоро достанем из духовки. А пока можно толкаться за столом.</p>' +
+        '<div class="actions"><button type="button" class="magnet is-on" style="--c:#FFE14D">Назад к столу</button></div>';
+      card.querySelector('.magnet').addEventListener('click', () => { play('back'); go('lobby'); });
+    } else {
+      card.hidden = true;
+      card.innerHTML = '';
+    }
+  }
+
+  // список гостей на дверце
+  function renderGuests() {
+    const ul = $('guest-list');
+    ul.innerHTML = '';
+    const v = host && host.vip();
+    const list = [...actors.values()].filter((a) => a.player);
+    for (const a of list) {
+      const li = document.createElement('li');
+      if (a.offline) li.className = 'off';
+      const c = document.createElement('canvas');
+      c.width = c.height = 68;
+      const pc = c.getContext('2d');
+      pc.scale(2, 2);
+      try { JELLY.drawPortrait(pc, a.player.look, 17, 19, 30, 0); } catch (e) {}
+      const name = document.createElement('span');
+      name.className = 'gname';
+      name.textContent = a.name;
+      li.append(c, name);
+      if (a.player === v) {
+        const vip = document.createElement('span');
+        vip.className = 'vip';
+        vip.textContent = 'главный';
+        li.append(vip);
+      }
+      const st = document.createElement('span');
+      if (a.ready && !a.offline) st.className = 'check';
+      else { st.className = 'wait'; st.textContent = a.offline ? 'нет' : '…'; }
+      li.append(st);
+      ul.appendChild(li);
+    }
+    const on = list.filter((a) => !a.offline);
+    const ready = on.filter((a) => a.ready).length;
+    $('guest-foot').textContent = !list.length
+      ? 'Пока никого. Наведите камеры на QR-код.'
+      : ready === on.length ? 'Все готовы' : 'Готовы ' + ready + ' из ' + on.length;
+  }
+
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $('toast');
+    t.hidden = false;
+    t.textContent = text;
+    t.style.animation = 'none';
+    void t.offsetWidth;
+    t.style.animation = '';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+    if (host) host.broadcast({ t: 'toast', text });   // то же сообщение — на телефоны
+  }
+
+  // ---------------- цикл ----------------
+  let time = 0;
+
+  function update(dt) {
+    time += dt;
+
+    // буквы падают при загрузке
+    for (const L of letters) {
+      if (!L.landed) {
+        L.dropV += 3200 * dt;
+        L.drop += L.dropV * dt;
+        if (L.drop >= 0) {
+          L.drop = 0;
+          L.landed = true;
+          wobbleLetter(L, 1, (L.i % 2 ? 1 : -1));
+          play('splat', { vol: 0.35, pitch: 0.8 + L.i * 0.06 });
+          if (settings.shake) shake = Math.min(10, shake + 5);
+        }
+      }
+      // пружины: сплющивание и перекос
+      L.vy += (-(L.sy - 1) * 260 - L.vy * 9) * dt;
+      L.sy += L.vy * dt;
+      L.vsk += (-L.sk * 220 - L.vsk * 8) * dt;
+      L.sk += L.vsk * dt;
+    }
+
+    if (world) {
+      for (const a of actors.values()) {
+        if (a.demo) demoThink(a, dt);
+        const frozen = a.offline || (host && a.player && host.vip() === a.player && screen !== 'lobby');
+        const inp = frozen ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.inp;
+        a.ctrl.update(dt, inp);
+        a.inp.jumpPressed = false;
+        a.inp.push = false;
+      }
+      world.step(dt);
+
+      for (const a of actors.values()) {
+        const b = a.body;
+        // упал за край — возвращаем сверху
+        if (b.y > VH + 200 || b.x < -200 || b.x > VW + 200) { b.x = 800; b.y = -60; b.vx = b.vy = 0; }
+        a.jelly.update(dt, { x: b.x, y: b.y, vx: b.vx, vy: b.vy, grounded: b.grounded, facing: a.ctrl.facing });
+        if (a.emoteT > 0) { a.emoteT -= dt; if (a.emoteT <= 0) a.emote = null; }
+      }
+
+      // давно ушедших (net удалил из списка) убираем со стола
+      if (host) {
+        for (const a of [...actors.values()]) {
+          if (a.player && !host.players.has(a.key)) { removeActor(a.key); renderGuests(); syncDemos(); }
+        }
+      }
+    }
+
+    plateWob = Math.max(0, plateWob - dt * 2.5);
+    shake = Math.max(0, shake - dt * 30);
+  }
+
+  // ---------------- рисование ----------------
+  const INK = '#2B1A3D';
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
+  }
+
+  function inked(fill, lw) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = lw || 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+
+  function drawTable() {
+    const y = TABLE_Y;
+    ctx.fillStyle = '#C98B55';
+    ctx.fillRect(-3000, y, VW + 6000, 3000);
+    // торец столешницы
+    ctx.fillStyle = '#8A5A33';
+    ctx.fillRect(-3000, y + 26, VW + 6000, 3000);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-3000, y); ctx.lineTo(VW + 3000, y);
+    ctx.moveTo(-3000, y + 26); ctx.lineTo(VW + 3000, y + 26);
+    ctx.stroke();
+    // волокна дерева
+    ctx.strokeStyle = 'rgba(43,26,61,0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 9; i++) {
+      const x = -60 + i * 210;
+      ctx.moveTo(x, y + 9 + (i % 3) * 5);
+      ctx.bezierCurveTo(x + 50, y + 4, x + 90, y + 18, x + 150, y + 11 + (i % 2) * 4);
+    }
+    ctx.stroke();
+  }
+
+  function drawFridge() {
+    const f = PROPS.fridge;
+    // ножки
+    ctx.fillStyle = INK;
+    ctx.fillRect(f.x + 26, TABLE_Y - 6, 26, 6);
+    ctx.fillRect(f.x + f.w - 52, TABLE_Y - 6, 26, 6);
+    rr(f.x, f.y, f.w, f.h - 6, [34, 34, 10, 10]);
+    inked('#CFE8F7');
+    // дверцы
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y + 128); ctx.lineTo(f.x + f.w, f.y + 128);
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    // ручки
+    rr(f.x + f.w - 30, f.y + 34, 12, 64, 6); inked('#F4F1F8');
+    rr(f.x + f.w - 30, f.y + 160, 12, 110, 6); inked('#F4F1F8');
+    // блик
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    rr(f.x + 16, f.y + 18, 10, 70, 5); ctx.fill();
+    // магнитик-клубничка на морозилке
+    ctx.fillStyle = '#FF4F79';
+    ctx.beginPath(); ctx.arc(f.x + 60, f.y + 70, 15, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.fillStyle = '#8EDB4F';
+    ctx.beginPath(); ctx.ellipse(f.x + 60, f.y + 54, 9, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  function drawBoard() {
+    const b = PROPS.board;
+    rr(b.x, b.y, b.w, b.h, 8);
+    inked('#E2B07A');
+    // ручка доски с дыркой
+    rr(b.x + b.w - 6, b.y + 4, 46, b.h - 8, 9);
+    inked('#E2B07A');
+    ctx.fillStyle = '#C98B55';
+    ctx.beginPath(); ctx.arc(b.x + b.w + 24, b.y + b.h / 2, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(43,26,61,0.2)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(b.x + 20, b.y + 9); ctx.lineTo(b.x + 300, b.y + 9);
+    ctx.moveTo(b.x + 420, b.y + 16); ctx.lineTo(b.x + 760, b.y + 16);
+    ctx.stroke();
+  }
+
+  function drawPlate() {
+    const p = PROPS.plate;
+    const sq = Math.sin(time * 40) * plateWob * 5;
+    ctx.beginPath();
+    ctx.ellipse(p.x + p.w / 2, p.y + 16 + sq * 0.3, p.w / 2 + 6, 14 - sq * 0.4, 0, 0, Math.PI * 2);
+    inked('#FFFFFF');
+    ctx.beginPath();
+    ctx.ellipse(p.x + p.w / 2, p.y + 12 + sq, p.w / 2 - 28, 7, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#4D6BFE';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  function drawSpoon() {
+    const s = PROPS.spoon;
+    rr(s.x + 40, s.y + 4, s.w - 40, 9, 5);
+    inked('#D9DCE6');
+    ctx.beginPath();
+    ctx.ellipse(s.x + 30, s.y + 8, 34, 13, 0, 0, Math.PI * 2);
+    inked('#D9DCE6');
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath(); ctx.ellipse(s.x + 22, s.y + 4, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawJar() {
+    const j = PROPS.jar;
+    rr(j.x, j.y + 14, j.w, j.h - 14, [18, 18, 10, 10]);
+    inked('rgba(255,111,145,0.85)');
+    rr(j.x - 6, j.y, j.w + 12, 22, 6);
+    inked('#FFE14D');
+    // этикетка
+    rr(j.x + 12, j.y + 60, j.w - 24, 54, 4);
+    inked('#FFFFFF', 2.5);
+    ctx.fillStyle = INK;
+    ctx.font = '22px Pangolin, cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('джем', j.x + j.w / 2, j.y + 94);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    rr(j.x + 10, j.y + 30, 8, 24, 4); ctx.fill();
+  }
+
+  function drawLetter(L) {
+    const x = L.x + L.w / 2, base = L.y + L.h + L.drop;
+    ctx.save();
+    ctx.translate(x, base);
+    ctx.transform(1, 0, L.sk * 0.25, 1, 0, 0);
+    ctx.scale(1 + (1 - L.sy) * 0.6, L.sy);
+    // тело-кубик
+    rr(-L.w / 2, -L.h, L.w, L.h, 22);
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = L.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(43,26,61,0.18)';
+    rr(-L.w / 2 + 3, -22, L.w - 6, 19, [0, 0, 18, 18]);
+    ctx.fill();
+    rr(-L.w / 2, -L.h, L.w, L.h, 22);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // блик
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.ellipse(-L.w / 2 + 20, -L.h + 24, 9, 14, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    // буква
+    ctx.fillStyle = INK;
+    ctx.font = '76px "Dela Gothic One", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(L.ch, 2, -L.h / 2 + 4);
+    ctx.restore();
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function draw() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const sx = shake ? (Math.random() - 0.5) * shake : 0;
+    const sy = shake ? (Math.random() - 0.5) * shake : 0;
+    ctx.setTransform(DPR * S, 0, 0, DPR * S, DPR * (OX + sx), DPR * (OY + sy));
+
+    drawTable();
+    drawFridge();
+    drawJar();
+    drawSpoon();
+    drawPlate();
+    drawBoard();
+    letters.forEach(drawLetter);
+
+    const list = [...actors.values()].sort((a, b) => (b.offline - a.offline));
+    for (const a of list) {
+      try {
+        a.jelly.draw(ctx, {
+          name: a.demo ? '' : a.name,
+          alpha: a.offline ? 0.4 : 1,
+          emote: a.emote,
+          ready: a.ready && !a.offline,
+          scale: 1,
+        });
+      } catch (e) { /* художник ещё рисует */ }
+    }
+  }
+
+  let last = performance.now();
+  function loop(t) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function resize() {
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    S = Math.min(W / VW, H / VH);
+    OX = (W - VW * S) / 2;
+    OY = (H - VH * S) / 2;
+    // дверца холодильника
+    const door = $('door');
+    door.style.left = (OX + DOOR.x * S) + 'px';
+    door.style.top = (OY + DOOR.y * S) + 'px';
+    door.style.width = DOOR.w + 'px';
+    door.style.height = DOOR.h + 'px';
+    door.style.transform = 'scale(' + S + ')';
+  }
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  // ---------------- старт ----------------
+  window.addEventListener('resize', resize);
+  resize();
+  settings.sfx = typeof settings.sfx === 'number' ? clamp(settings.sfx, 0, 1) : DEFAULTS.sfx;
+  applySound();
+  syncDemos();
+  renderMenu();
+  renderGuests();
+  startNet();
+  requestAnimationFrame(loop);
+  if (document.fonts) document.fonts.load('76px "Dela Gothic One"');
+
+  // для отладки
+  window.__zh = { actors, world, letters, get screen() { return screen; }, go, settings, get host() { return host; } };
+})();

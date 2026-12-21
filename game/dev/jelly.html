@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Желейки — витрина персонажей</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap">
+<link rel="stylesheet" href="../css/kitchen.css">
+<style>
+  body { min-height: 100%; padding: 28px 20px 80px; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 26px; margin-bottom: 22px; }
+  header h1 { font-size: 44px; background: var(--paper); border: var(--ink); border-radius: 8px; padding: 6px 18px 10px; box-shadow: 6px 6px 0 var(--plum); transform: rotate(-1.5deg); }
+  header .tag { font-size: 18px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 16px; margin-left: auto; }
+  .magnet { font-size: 19px; padding: 12px 22px 14px; }
+
+  .table {
+    position: relative; border: var(--ink); border-radius: 10px; overflow: hidden;
+    box-shadow: 8px 8px 0 var(--plum); background: rgba(255,255,255,0.35);
+  }
+  #stage { display: block; width: 100%; height: 470px; cursor: pointer; touch-action: manipulation; }
+  .hint { position: absolute; left: 14px; top: 10px; font-size: 17px; background: var(--paper); border: 2px solid var(--plum); border-radius: 6px; padding: 2px 10px; transform: rotate(-1deg); pointer-events: none; }
+  .fps { position: absolute; right: 12px; top: 10px; font-size: 15px; background: var(--butter); border: 2px solid var(--plum); border-radius: 6px; padding: 1px 8px; pointer-events: none; }
+
+  h2.section { font-size: 30px; margin: 40px 0 16px; display: inline-block; background: var(--butter); border: var(--ink); border-radius: 6px 14px 14px 6px; padding: 6px 18px 8px; box-shadow: 5px 5px 0 var(--plum); transform: rotate(-1deg); }
+
+  .crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px; }
+  .crew button { background: var(--paper); border: var(--ink); border-radius: 10px 16px 12px 18px; box-shadow: 5px 5px 0 var(--plum); padding: 6px 4px 8px; text-align: center; transition: transform .08s, box-shadow .08s; }
+  .crew button:nth-child(2n) { transform: rotate(1deg); }
+  .crew button:nth-child(2n+1) { transform: rotate(-1deg); }
+  .crew button.is-on { background: var(--butter); transform: translateY(-4px) rotate(0); box-shadow: 5px 9px 0 var(--plum); }
+  .crew canvas { display: block; width: 120px; height: 120px; margin: 0 auto; }
+  .crew span { font-size: 18px; }
+
+  .dress { display: grid; grid-template-columns: 300px 1fr; gap: 30px; align-items: start; }
+  @media (max-width: 860px) { .dress { grid-template-columns: 1fr; } }
+  .mirror { position: sticky; top: 16px; text-align: center; }
+  .mirror canvas { display: block; width: 260px; max-width: 100%; height: auto; aspect-ratio: 1; margin: 0 auto; }
+  @media (max-width: 520px) { .recipe { padding: 20px 14px 20px 48px; } header h1 { font-size: 32px; } body { padding: 18px 12px 60px; } }
+  .mirror .magnet { margin-top: 8px; }
+  .cats { display: flex; flex-direction: column; gap: 30px; }
+  .recipe h2 { font-size: 26px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
+  .item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border: 2px solid transparent; border-radius: 10px; background: transparent; }
+  .item canvas { width: 64px; height: 64px; display: block; }
+  .item span { font-size: 15px; line-height: 1.1; text-align: center; }
+  .item:hover { border-color: var(--plum); background: rgba(255,233,168,0.5); }
+  .item.is-on { border: 3px solid var(--plum); background: var(--butter); box-shadow: 3px 3px 0 var(--plum); }
+</style>
+</head>
+<body class="gingham">
+<div class="wrap">
+  <header>
+    <h1>Желейки на столе</h1>
+    <span class="tag">витрина персонажей</span>
+    <div class="btns">
+      <button class="magnet" id="shuffle" style="--c: var(--mint)">Перемешать образы</button>
+      <button class="magnet" id="jumpAll" style="--c: var(--butter)">Все прыгают</button>
+      <button class="magnet" id="shake" style="--c: #FF9FB4">Встряхнуть стол</button>
+    </div>
+  </header>
+
+  <div class="table">
+    <canvas id="stage"></canvas>
+    <div class="hint">Ткни в желейку</div>
+    <div class="fps" id="fps">60 к/с</div>
+  </div>
+
+  <h2 class="section">Кто за столом</h2>
+  <div class="crew" id="crew"></div>
+
+  <h2 class="section">Гардероб</h2>
+  <div class="dress">
+    <div class="mirror recipe">
+      <canvas id="mirror"></canvas>
+      <div id="mirrorName" style="font-size:22px"></div>
+      <button class="magnet" id="randomOne" style="--c: var(--butter)">Случайно</button>
+    </div>
+    <div class="cats" id="cats"></div>
+  </div>
+</div>
+
+<script src="../js/wardrobe.js"></script>
+<script src="../js/jelly.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DPR = Math.min(2, window.devicePixelRatio || 1);
+  var NAMES = ['Пончик', 'Зефирка', 'Бублик', 'Мармеладка', 'Кексик', 'Тефтелька', 'Ватрушка', 'Пудинг'];
+  var EMOTES = ['Привет!', 'Ха-ха', 'Ой', 'Погнали!', 'Хм…', 'Обожаю', 'Фу', 'Ждите!'];
+
+  /* ---------- сцена ---------- */
+  var stage = document.getElementById('stage'), ctx = stage.getContext('2d');
+  var W = 0, H = 0, R = 34, floorY = 0, boards = [];
+  function resize() {
+    var rect = stage.getBoundingClientRect();
+    W = rect.width; H = rect.height;
+    stage.width = Math.round(W * DPR); stage.height = Math.round(H * DPR);
+    R = Math.max(24, Math.min(34, W / 34));
+    floorY = H - 40;
+    boards = [
+      { x: W * 0.14, w: Math.max(170, W * 0.2), y: H - 190 },
+      { x: W * 0.58, w: Math.max(180, W * 0.23), y: H - 255 }
+    ];
+    bodies.forEach(function (b) { b.r = R; b.j.r = R; });
+  }
+
+  var bodies = [];
+  for (var i = 0; i < 8; i++) {
+    bodies.push({
+      x: 0, y: 0, vx: 0, vy: 0, r: R, grounded: false, facing: 1,
+      dir: 0, think: Math.random() * 2, name: NAMES[i], ready: Math.random() < 0.5,
+      emote: null, emoteT: 0, j: new Jelly(WARDROBE.randomLook(), { r: R })
+    });
+  }
+  bodies[0].j.setLook(WARDROBE.defaultLook());
+  resize();
+  bodies.forEach(function (b, k) { b.x = W * (0.08 + 0.84 * k / 7); b.y = 40 + Math.random() * 120; });
+  window.addEventListener('resize', function () { resize(); drawMirror(true); });
+
+  function support(b) {
+    if (b.y + b.r >= floorY - 0.5) return floorY;
+    for (var k = 0; k < boards.length; k++) {
+      var p = boards[k];
+      if (b.x > p.x && b.x < p.x + p.w && Math.abs(b.y + b.r - p.y) < 1.5) return p.y;
+    }
+    return null;
+  }
+
+  function step(dt) {
+    var G = 2300, k, b;
+    for (k = 0; k < bodies.length; k++) {
+      b = bodies[k];
+      b.think -= dt;
+      if (b.think <= 0) {
+        b.think = 0.5 + Math.random() * 1.8;
+        b.dir = [-1, 0, 1, 1, -1][Math.floor(Math.random() * 5)];
+        if (b.grounded && Math.random() < 0.55) jump(b, 750 + Math.random() * 450);
+      }
+      if (b.emoteT > 0) { b.emoteT -= dt; if (b.emoteT <= 0) b.emote = null; }
+      else if (Math.random() < dt * 0.05) { b.emote = EMOTES[Math.floor(Math.random() * EMOTES.length)]; b.emoteT = 1.8; }
+
+      var target = b.dir * 230;
+      b.vx += (target - b.vx) * Math.min(1, dt * (b.grounded ? 7 : 1.5));
+      if (Math.abs(b.vx) > 25) b.facing = b.vx < 0 ? -1 : 1;
+      var oldBottom = b.y + b.r;
+      b.vy += G * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < b.r) { b.x = b.r; if (b.vx < 0) { if (b.vx < -150) b.j.poke(1, 0, Math.min(1, -b.vx / 700)); b.vx *= -0.4; b.dir = 1; } }
+      if (b.x > W - b.r) { b.x = W - b.r; if (b.vx > 0) { if (b.vx > 150) b.j.poke(-1, 0, Math.min(1, b.vx / 700)); b.vx *= -0.4; b.dir = -1; } }
+      b.grounded = false;
+      if (b.y + b.r >= floorY) { b.y = floorY - b.r; if (b.vy > 0) b.vy = 0; b.grounded = true; }
+      else if (b.vy >= 0) {
+        for (var q = 0; q < boards.length; q++) {
+          var p = boards[q];
+          if (b.x > p.x && b.x < p.x + p.w && oldBottom <= p.y + 0.5 && b.y + b.r >= p.y) {
+            b.y = p.y - b.r; b.vy = 0; b.grounded = true;
+          }
+        }
+      }
+      if (b.y < -300) b.y = -300;
+    }
+    // столкновения желеек
+    for (k = 0; k < bodies.length; k++) for (var m = k + 1; m < bodies.length; m++) {
+      var a = bodies[k], c = bodies[m];
+      var dx = c.x - a.x, dy = c.y - a.y, d2 = dx * dx + dy * dy, rr = a.r + c.r * 0.95;
+      if (d2 > rr * rr || d2 < 1e-6) continue;
+      var d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = rr - d;
+      a.x -= nx * pen / 2; c.x += nx * pen / 2;
+      if (!a.grounded) a.y -= ny * pen / 2;
+      if (!c.grounded) c.y += ny * pen / 2;
+      var rv = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny;
+      if (rv < 0) {
+        var imp = -rv * 0.9;
+        a.vx -= nx * imp; a.vy -= ny * imp * 0.5; c.vx += nx * imp; c.vy += ny * imp * 0.5;
+        if (-rv > 110) {
+          var pw = Math.min(1, -rv / 650);
+          a.j.poke(-nx, -ny, pw); c.j.poke(nx, ny, pw);
+        }
+      }
+    }
+    for (k = 0; k < bodies.length; k++) {
+      b = bodies[k];
+      b.j.update(dt, { x: b.x, y: b.y, vx: b.vx, vy: b.vy, grounded: b.grounded, facing: b.facing });
+    }
+  }
+
+  function jump(b, v) { b.vy = -v; b.grounded = false; }
+
+  /* ---------- рисование сцены ---------- */
+  function drawBoard(p) {
+    var h = 22;
+    ctx.fillStyle = 'rgba(43,26,61,0.18)';
+    ctx.fillRect(p.x + 8, p.y + 8, p.w, h);
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(p.x, p.y, p.w, h, 10) : ctx.rect(p.x, p.y, p.w, h);
+    ctx.fillStyle = '#C98B55'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#2B1A3D'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p.x + 14, p.y + 8); ctx.lineTo(p.x + p.w * 0.6, p.y + 8);
+    ctx.moveTo(p.x + p.w * 0.3, p.y + 15); ctx.lineTo(p.x + p.w - 30, p.y + 15);
+    ctx.strokeStyle = '#8A5A33'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x + p.w - 16, p.y + h / 2, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#2B1A3D'; ctx.stroke();
+  }
+  function drawFloor() {
+    ctx.fillStyle = '#C98B55'; ctx.fillRect(0, floorY, W, H - floorY);
+    ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(W, floorY);
+    ctx.lineWidth = 3; ctx.strokeStyle = '#2B1A3D'; ctx.stroke();
+    ctx.beginPath();
+    for (var x = 30; x < W; x += 140) { ctx.moveTo(x, floorY + 14); ctx.lineTo(x + 70, floorY + 14); ctx.moveTo(x + 50, floorY + 27); ctx.lineTo(x + 110, floorY + 27); }
+    ctx.strokeStyle = '#8A5A33'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  var last = performance.now(), acc = 0, fpsT = 0, frames = 0, fpsEl = document.getElementById('fps');
+  var ORDER = bodies.slice();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    frames++; fpsT += dt;
+    if (fpsT > 0.5) { fpsEl.textContent = Math.round(frames / fpsT) + ' к/с'; frames = 0; fpsT = 0; }
+    step(dt);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    boards.forEach(drawBoard);
+    drawFloor();
+    ORDER.sort(function (a, b) { return a.y - b.y; });
+    for (var k = 0; k < ORDER.length; k++) {
+      var b = ORDER[k];
+      b.j.draw(ctx, { name: b.name, ready: b.ready, emote: b.emote, scale: 1, alpha: 1 });
+    }
+    drawCrew(now / 1000);
+    drawMirror(false, now / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  stage.addEventListener('pointerdown', function (ev) {
+    var rect = stage.getBoundingClientRect(), mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    var best = null, bd = 1e9;
+    bodies.forEach(function (b) { var d = (b.x - mx) * (b.x - mx) + (b.y - my) * (b.y - my); if (d < bd) { bd = d; best = b; } });
+    if (!best) return;
+    var dx = best.x - mx, dy = best.y - my, d = Math.sqrt(dx * dx + dy * dy) || 1;
+    var nx = dx / d, ny = dy / d;
+    best.j.poke(nx, ny, 1);
+    best.vx += nx * 520;
+    if (best.grounded) jump(best, 520);
+    best.emote = 'Ой'; best.emoteT = 1.2;
+  });
+
+  document.getElementById('shuffle').addEventListener('click', function () {
+    bodies.forEach(function (b, k) { b.j.setLook(WARDROBE.randomLook()); b.ready = Math.random() < 0.5; });
+    buildCrew(); renderIcons(); drawMirror(true);
+  });
+  document.getElementById('jumpAll').addEventListener('click', function () {
+    bodies.forEach(function (b) { if (b.grounded) jump(b, 900 + Math.random() * 300); });
+  });
+  document.getElementById('shake').addEventListener('click', function () {
+    bodies.forEach(function (b) { b.j.poke(Math.random() * 2 - 1, 1, 0.8); if (b.grounded) jump(b, 300 + Math.random() * 200); b.vx += (Math.random() * 2 - 1) * 300; });
+  });
+
+  /* ---------- состав ---------- */
+  var crewEl = document.getElementById('crew'), crewCanvases = [], selected = 0;
+  function buildCrew() {
+    crewEl.innerHTML = ''; crewCanvases = [];
+    bodies.forEach(function (b, k) {
+      var btn = document.createElement('button');
+      if (k === selected) btn.className = 'is-on';
+      var cv = document.createElement('canvas'); cv.width = 120 * DPR; cv.height = 120 * DPR;
+      var sp = document.createElement('span'); sp.textContent = b.name;
+      btn.appendChild(cv); btn.appendChild(sp);
+      btn.addEventListener('click', function () { selected = k; buildCrew(); renderIcons(); drawMirror(true); });
+      crewEl.appendChild(btn); crewCanvases.push(cv);
+    });
+  }
+  function drawCrew(t) {
+    for (var k = 0; k < crewCanvases.length; k++) {
+      var c = crewCanvases[k].getContext('2d');
+      c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, 120, 120);
+      JELLY.drawPortrait(c, bodies[k].j.look, 60, 62, 112, t + k * 0.7);
+    }
+  }
+
+  /* ---------- примерочная ---------- */
+  var mirror = document.getElementById('mirror'), mctx = mirror.getContext('2d');
+  mirror.width = 260 * DPR; mirror.height = 260 * DPR;
+  var mirrorJelly = new Jelly(bodies[0].j.look, { r: 58 }), mirrorT = 0, mirrorLast = 0;
+  function drawMirror(changed, t) {
+    var b = bodies[selected];
+    if (changed) {
+      mirrorJelly.setLook(b.j.look);
+      document.getElementById('mirrorName').textContent = b.name;
+    }
+    t = t || mirrorLast;
+    var dt = mirrorLast ? Math.min(0.05, t - mirrorLast) : 0.016; mirrorLast = t;
+    mirrorJelly.update(dt, { x: 130, y: 232 - 58, vx: 0, vy: 0, grounded: true, facing: Math.sin(t * 0.7) > 0 ? 1 : -1 });
+    mctx.setTransform(DPR, 0, 0, DPR, 0, 0); mctx.clearRect(0, 0, 260, 260);
+    mirrorJelly.draw(mctx, { name: b.name, ready: b.ready });
+  }
+  mirror.addEventListener('pointerdown', function () { mirrorJelly.poke(Math.random() < 0.5 ? -1 : 1, 0.3, 0.9); });
+  document.getElementById('randomOne').addEventListener('click', function () {
+    bodies[selected].j.setLook(WARDROBE.randomLook()); renderIcons(); drawMirror(true);
+  });
+
+  var catsEl = document.getElementById('cats'), iconCells = [];
+  function buildCats() {
+    WARDROBE.categories.forEach(function (cat) {
+      var card = document.createElement('div'); card.className = 'recipe';
+      var h = document.createElement('h2'); h.textContent = cat.name; card.appendChild(h);
+      var grid = document.createElement('div'); grid.className = 'grid'; card.appendChild(grid);
+      var list = cat.id === 'flavor' ? WARDROBE.flavors : WARDROBE.items[cat.id];
+      list.forEach(function (it) {
+        var btn = document.createElement('button'); btn.className = 'item';
+        var cv = document.createElement('canvas'); cv.width = 64 * DPR; cv.height = 64 * DPR;
+        var sp = document.createElement('span'); sp.textContent = it.name;
+        btn.appendChild(cv); btn.appendChild(sp);
+        btn.addEventListener('click', function () {
+          var j = bodies[selected].j, look = Object.assign({}, j.look);
+          look[cat.id] = it.id; j.setLook(look);
+          renderIcons(); drawMirror(true);
+        });
+        grid.appendChild(btn);
+        iconCells.push({ cat: cat.id, id: it.id, cv: cv, btn: btn });
+      });
+      catsEl.appendChild(card);
+    });
+  }
+  function renderIcons() {
+    var look = bodies[selected].j.look;
+    iconCells.forEach(function (cell) {
+      var c = cell.cv.getContext('2d');
+      c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, 64, 64);
+      JELLY.drawItemIcon(c, cell.cat, cell.id, look, 32, 32, 64);
+      cell.btn.classList.toggle('is-on', look[cell.cat] === cell.id);
+    });
+  }
+
+  buildCrew(); buildCats(); renderIcons(); drawMirror(true);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { renderIcons(); });
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
