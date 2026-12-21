@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=6">
-  <link rel="stylesheet" href="css/pad.css?v=6">
+  <link rel="stylesheet" href="css/kitchen.css?v=9">
+  <link rel="stylesheet" href="css/pad.css?v=9">
 </head>
 <body class="gingham">
 
@@ -103,8 +103,25 @@
       </div>
     </section>
 
+    <section id="ginfo" hidden aria-live="polite">
+      <p id="g-title"></p>
+      <p id="g-goal"></p>
+    </section>
+
     <section id="play" class="boards">
       <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
+      <div id="watch" hidden>
+        <strong id="watch-big" class="tag">Смотри на экран</strong>
+        <span id="watch-sub"></span>
+      </div>
+      <div id="result" hidden role="status" aria-live="polite">
+        <div id="r-card">
+          <strong id="r-big"></strong>
+          <span id="r-pts"></span>
+          <span id="r-total"></span>
+        </div>
+      </div>
+      <div id="mash-hint" class="tag" hidden>Жми по очереди!</div>
       <div id="stick" role="group" aria-label="Джойстик">
         <div id="stick-plate"></div>
         <canvas id="stick-cv" aria-hidden="true"></canvas>
@@ -130,11 +147,11 @@
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=6"></script>
-  <script src="js/physics.js?v=6"></script>
-  <script src="js/wardrobe.js?v=6"></script>
-  <script src="js/jelly.js?v=6"></script>
-  <script src="js/net.js?v=6"></script>
-  <script src="js/pad.js?v=6"></script>
+  <script src="js/sfx.js?v=9"></script>
+  <script src="js/physics.js?v=9"></script>
+  <script src="js/wardrobe.js?v=9"></script>
+  <script src="js/jelly.js?v=9"></script>
+  <script src="js/net.js?v=9"></script>
+  <script src="js/pad.js?v=9"></script>
 </body>
 </html>

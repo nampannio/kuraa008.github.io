@@ -55,7 +55,7 @@
   function applySound() {
     sfx.volume = settings.sfx;
     sfx.muted = settings.sfx === 0;
-    if (soundOn) sfx.music(!!settings.music);
+    if (soundOn) try { sfx.music(!!settings.music, musicTrack); } catch (e) {}
   }
 
   function unlockSound() {
@@ -261,6 +261,29 @@
   }
   let plateWob = 0;
 
+  // ---------------- партия из мини-игр ----------------
+  let lastPad = { layout: 'move', phase: 'off' };
+  const party = window.ZH && ZH.Party ? new ZH.Party({
+    sfx: (n, o) => play(n, o),
+    buzz: (pid, ms) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, { t: 'buzz', ms }); },
+    shake: (n) => { if (settings.shake) shake = Math.min(16, shake + n); },
+    pad: (spec) => {
+      lastPad = spec;
+      if (host) host.broadcast(Object.assign({ t: 'pad' }, spec));
+      musicFor(spec.phase);
+    },
+    sendTo: (pid, msg) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, msg); },
+    onEnd: () => { go('lobby'); for (const a of actors.values()) { a.ready = false; } renderGuests(); },
+  }) : null;
+
+  let musicTrack = 'menu';
+  function musicFor(phase) {
+    const track = phase === 'final' ? 'final' : (phase === 'intro' || phase === 'play' || phase === 'results') ? 'game' : 'menu';
+    if (track === musicTrack) return;
+    musicTrack = track;
+    if (soundOn && settings.music) try { sfx.music(true, track); } catch (e) {}
+  }
+
   // ---------------- связь ----------------
   let host = null;
   let lastVip = null;
@@ -316,10 +339,17 @@
     syncDemos();
     sendScreenAll();
     renderGuests();
+    if (party && party.active) {
+      party.setOnline(p.pid, true);
+      // в партии он уже есть — вернуть его схему; новенький пока смотрит
+      const inParty = party.findPlayer(p.pid);
+      host.send(p, Object.assign({ t: 'pad' }, inParty ? lastPad : { layout: 'none', title: 'Идёт партия', phase: lastPad.phase }));
+    }
   }
 
   function onLeave(p) {
     const a = actors.get(p.pid);
+    if (party && party.active) party.setOnline(p.pid, false);
     if (a) {
       a.offline = true;
       a.inp = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
@@ -332,7 +362,12 @@
     const a = actors.get(p.pid);
     if (!a) return;
     const isVip = host.vip() === p;
-    const menuMode = isVip && screen !== 'lobby';
+    const menuMode = isVip && screen !== 'lobby' && screen !== 'game';
+
+    if (screen === 'game' && party && party.active && (msg.t === 'in' || msg.t === 'btn')) {
+      party.input(p.pid, msg);
+      return;
+    }
 
     switch (msg.t) {
       case 'in': {
@@ -424,7 +459,7 @@
   function sendScreen(p) {
     if (!host || !p.online) return;
     const a = actors.get(p.pid);
-    host.send(p, { t: 'screen', s: screen, vip: host.vip() === p, ready: !!(a && a.ready), settings });
+    host.send(p, { t: 'screen', s: screen, vip: host.vip() === p, ready: !!(a && a.ready), settings, games: gameList() });
   }
 
   function sendScreenAll() {
@@ -443,9 +478,15 @@
   let back = 'title';
   let menuIndex = 0;
   let setIndex = 0;
+  let bookIndex = 0;
+
+  function gameList() {
+    return window.ZH && ZH.games ? ZH.games.map((g) => ({ id: g.id, name: g.name })) : [];
+  }
 
   function go(s) {
-    if (s === 'settings' || s === 'howto') back = screen === 'lobby' ? 'lobby' : 'title';
+    if (s === 'settings' || s === 'howto' || s === 'games') back = screen === 'lobby' ? 'lobby' : 'title';
+    if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
     screen = s;
     document.body.dataset.screen = s;
     if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
@@ -464,7 +505,18 @@
       return;
     }
     play('select');
-    go('oven');
+    launchParty(null);
+  }
+
+  // запуск партии: games — null (случайные) или [id] (одна игра из книги)
+  function launchParty(games) {
+    const list = realPlayers();
+    if (!party || !window.ZH || !ZH.games.length) { go('oven'); return; }
+    if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
+    const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games });
+    if (!ok) { toast('Эта игра ещё в духовке'); return; }
+    go('game');
   }
 
   function menuNav(dir) {
@@ -487,8 +539,20 @@
       renderCard();
     } else if (screen === 'howto' || screen === 'oven') {
       if (dir === 'ok' || dir === 'back') { play('back'); go(screen === 'oven' ? 'lobby' : back); }
+    } else if (screen === 'games') {
+      const n = ZH.games.length, cols = 5;
+      if (dir === 'back') { play('back'); go(back); return; }
+      if (dir === 'ok') { play('select'); launchParty([ZH.games[bookIndex].id]); return; }
+      if (dir === 'left') bookIndex = (bookIndex + n - 1) % n;
+      if (dir === 'right') bookIndex = (bookIndex + 1) % n;
+      if (dir === 'up') bookIndex = Math.max(0, bookIndex - cols);
+      if (dir === 'down') bookIndex = Math.min(n - 1, bookIndex + cols);
+      play('blip');
+      renderCard();
     } else if (screen === 'lobby') {
       if (dir === 'back') { play('back'); go('title'); }
+    } else if (screen === 'game') {
+      if (dir === 'back') { play('back'); go('lobby'); toast('Партию остановили'); }
     }
   }
 
@@ -528,6 +592,7 @@
 
   function renderCard() {
     const card = $('card');
+    card.classList.remove('book');
     if (screen === 'settings') {
       card.hidden = false;
       card.innerHTML = '<h2>Настройки</h2><div id="set-rows"></div><div class="actions"></div>';
@@ -557,11 +622,32 @@
           '<li>Наведи камеру телефона на QR-код справа. Или открой адрес с чека и введи код.</li>' +
           '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
           '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
-          '<li>Нажми «Готов». Когда готовы все, главный начинает вечеринку.</li>' +
+          '<li>Нажми «Готов». Когда готовы все, главный начинает вечеринку из нескольких мини-игр.</li>' +
+          '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
+          '<li>Мышкой можно схватить любое желе на столе и бросить.</li>' +
         '</ol>' +
         '<p class="muted">Главный — тот, кто зашёл первым. Он управляет этим меню со своего телефона.</p>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
       card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
+    } else if (screen === 'games') {
+      card.hidden = false;
+      card.classList.add('book');
+      const LAYOUT = { move: 'джойстик и две кнопки', run: 'джойстик и прыжок', stick: 'только джойстик', tap: 'одна кнопка', mash: 'две кнопки по очереди' };
+      card.innerHTML = '<h2>Книга мини-игр</h2><p class="muted">Выбери игру — сыграем один раунд. Боты добавятся сами.</p><div class="book-grid"></div>' +
+        '<div class="actions"><button type="button" class="magnet" style="--c:#8EDB4F">Назад</button></div>';
+      const grid = card.querySelector('.book-grid');
+      ZH.games.forEach((g, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'book-item' + (i === bookIndex ? ' is-on' : '');
+        b.innerHTML = '<b></b><span></span><i></i>';
+        b.children[0].textContent = g.name;
+        b.children[1].textContent = g.goal || '';
+        b.children[2].textContent = LAYOUT[(g.pad && g.pad.layout) || 'move'] || '';
+        b.addEventListener('click', () => { bookIndex = i; play('select'); launchParty([g.id]); });
+        grid.appendChild(b);
+      });
+      card.querySelector('.actions .magnet').addEventListener('click', () => { play('back'); go(back); });
     } else if (screen === 'oven') {
       card.hidden = false;
       const n = settings.bots;
@@ -636,6 +722,12 @@
 
   function update(dt) {
     time += dt;
+    if (party && party.active) {
+      party.update(dt);
+      shake = Math.max(0, shake - dt * 30);
+      return;
+    }
+    updateGrab(dt);
 
     // буквы падают при загрузке
     for (const L of letters) {
@@ -663,6 +755,7 @@
         if (a.demo) demoThink(a, dt);
         const frozen = a.offline || (host && a.player && host.vip() === a.player && screen !== 'lobby');
         const inp = frozen ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.inp;
+        if (a.grabbed) { a.body.gravityScale = 0; a.inp.jumpPressed = false; a.inp.push = false; continue; }
         a.ctrl.update(dt, inp);
         a.inp.jumpPressed = false;
         a.inp.push = false;
@@ -673,9 +766,10 @@
         const b = a.body;
         // упал за край — возвращаем сверху
         if (b.y > VH + 200 || b.x < -200 || b.x > VW + 200) { b.x = 800; b.y = -60; b.vx = b.vy = 0; }
-        a.jelly.update(dt, { x: b.x, y: b.y, vx: b.vx, vy: b.vy, grounded: b.grounded, facing: a.ctrl.facing });
+        const q = world.lerp ? world.lerp(b) : b;   // плавно между подшагами физики
+        a.jelly.update(dt, { x: q.x, y: q.y, vx: b.vx, vy: b.vy, grounded: b.grounded, facing: a.ctrl.facing });
         if (a.emoteT > 0) { a.emoteT -= dt; if (a.emoteT <= 0) a.emote = null; }
-        if (a.jelly.lookAt) lookAround(a, dt);
+        if (a.jelly.lookAt && !a.grabbed) lookAround(a, dt);
       }
 
       // вишня: укатилась — возвращаем на доску; вращение по скорости
@@ -698,6 +792,85 @@
     jarLid.open = Math.max(0, jarLid.open - dt * 1.6);
     if (fx) fx.update(dt);
   }
+
+  // ---------------- мышка: схватить желе (или вишню) и бросить ----------------
+  const grab = { on: false, who: null, body: null, ox: 0, oy: 0, x: 0, y: 0, hist: [] };
+
+  function toWorld(e) { return { x: (e.clientX - OX) / S, y: (e.clientY - OY) / S }; }
+
+  function pickAt(p) {
+    let best = null, bd = 1e9;
+    for (const a of actors.values()) {
+      const b = a.body, d = Math.hypot(b.x - p.x, b.y - p.y);
+      if (d < b.r * 1.35 && d < bd) { bd = d; best = { who: a, body: b }; }
+    }
+    if (!best && ball) {
+      const b = ball.body, d = Math.hypot(b.x - p.x, b.y - p.y);
+      if (d < BALL_R * 1.8) best = { who: ball, body: b };
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (party && party.active) return;
+    const p = toWorld(e);
+    const hit = pickAt(p);
+    if (!hit) return;
+    unlockSound();
+    Object.assign(grab, { on: true, who: hit.who, body: hit.body, ox: hit.body.x - p.x, oy: hit.body.y - p.y, x: p.x, y: p.y, hist: [{ x: p.x, y: p.y, t: performance.now() }] });
+    hit.who.grabbed = true;
+    if (hit.who.jelly) { hit.who.jelly.poke(0, -1, 0.7); hit.who.emote = pickOne(['Эй!', 'Куда?!', 'Ой-ой', 'Пусти!']); hit.who.emoteT = 1.4; }
+    play('grab', { vol: 0.6 }); play('wobble', { vol: 0.4, pitch: 1.3 });
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    const p = toWorld(e);
+    if (grab.on) {
+      grab.x = p.x; grab.y = p.y;
+      const now = performance.now();
+      grab.hist.push({ x: p.x, y: p.y, t: now });
+      while (grab.hist.length > 2 && now - grab.hist[0].t > 90) grab.hist.shift();
+    } else if (!(party && party.active) && e.target === canvas) {
+      document.body.style.cursor = pickAt(p) ? 'grab' : '';
+    }
+  });
+
+  function release() {
+    if (!grab.on) return;
+    const h = grab.hist, b = grab.body;
+    let vx = 0, vy = 0;
+    if (h.length > 1) {
+      const a = h[0], z = h[h.length - 1], dtm = Math.max(16, z.t - a.t) / 1000;
+      vx = (z.x - a.x) / dtm; vy = (z.y - a.y) / dtm;
+    }
+    const sp = Math.hypot(vx, vy), max = 2600;
+    if (sp > max) { vx *= max / sp; vy *= max / sp; }
+    b.vx = vx; b.vy = vy; b.gravityScale = 1;
+    grab.who.grabbed = false;
+    if (sp > 500) { play('throw', { vol: 0.6 }); play('whoosh', { vol: 0.5 }); }
+    if (grab.who.jelly) grab.who.jelly.poke(-Math.sign(vx) || 0, -1, Math.min(1, sp / 2000));
+    grab.on = false; grab.who = null; grab.body = null;
+    document.body.style.cursor = '';
+  }
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+
+  // тянем тело к курсору пружиной (физика остаётся живой: толкается, бьётся)
+  function updateGrab(dt) {
+    if (!grab.on || !grab.body) return;
+    const b = grab.body;
+    const tx = grab.x + grab.ox * 0.6, ty = grab.y + grab.oy * 0.6;
+    let vx = (tx - b.x) * 16, vy = (ty - b.y) * 16;
+    const sp = Math.hypot(vx, vy);
+    if (sp > 3000) { vx *= 3000 / sp; vy *= 3000 / sp; }
+    b.vx = vx; b.vy = vy;
+    b.gravityScale = 0;
+    if (grab.who.jelly && grab.who.jelly.lookAt) grab.who.jelly.lookAt(grab.x, grab.y + 200);
+  }
+
+  function pickOne(a) { return a[(Math.random() * a.length) | 0]; }
 
   // желе смотрит на соседа или на вишню, иногда — в сторону
   function lookAround(a, dt) {
@@ -865,8 +1038,9 @@
   function drawBall() {
     if (!ball) return;
     const b = ball.body;
+    const q = world.lerp ? world.lerp(b) : b;
     ctx.save();
-    ctx.translate(b.x, b.y);
+    ctx.translate(q.x, q.y);
     // тень-клякса
     ctx.fillStyle = SHADOW;
     ctx.beginPath(); ctx.arc(7, 7, BALL_R, 0, Math.PI * 2); ctx.fill();
@@ -932,6 +1106,8 @@
     const sy = shake ? (Math.random() - 0.5) * shake : 0;
     ctx.setTransform(DPR * S, 0, 0, DPR * S, DPR * (OX + sx), DPR * (OY + sy));
 
+    if (party && party.active) { party.draw(ctx); return; }
+
     drawTable();
     drawFridge();
     drawJar();
@@ -966,9 +1142,10 @@
   }
 
   function resize() {
-    DPR = window.devicePixelRatio || 1;
     W = window.innerWidth;
     H = window.innerHeight;
+    // на 4K-телевизоре холст не больше ~2560 px по ширине — иначе падает FPS
+    DPR = Math.min(window.devicePixelRatio || 1, 2, 2560 / Math.max(1, W));
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     S = Math.min(W / VW, H / VH);
@@ -998,5 +1175,5 @@
   if (document.fonts) document.fonts.load('76px "Dela Gothic One"');
 
   // для отладки
-  window.__zh = { actors, world, letters, get screen() { return screen; }, go, settings, get host() { return host; } };
+  window.__zh = { actors, world, letters, get screen() { return screen; }, go, settings, get host() { return host; }, get party() { return party; } };
 })();

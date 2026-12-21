@@ -156,3 +156,51 @@ fx.burst(kind, x, y, { n, power, color, colors, dir, angle, radius, flat, scale 
 fx.update(dt); fx.draw(ctx);     // ctx уже в мировых координатах
 fx.count; fx.clear();            // не больше FX.MAX = 600 частиц, при переполнении старые заменяются
 ```
+
+---
+
+## Мини-игры (js/party.js → `ZH`, игры в js/games/*.js)
+Файлы: `js/party.js` (Ведущий) — партия, общий API, заставки; `js/games/<id>.js` — одна игра = один файл;
+`js/games/list.js` — список файлов игр (добавить строку `'<id>'`). Порядок: … `fx.js` → `party.js` → `games/list.js` → `net.js` → `host.js`.
+Проверка одной игры без телефона: `dev/game.html?game=<id>` (клавиатура: стрелки/WASD, Пробел/J = A, Shift/K = B; боты; «я тоже бот»).
+Образец игры: `js/games/sumo.js`.
+
+```js
+ZH.registerGame({
+  id: 'sumo', name: 'Тарелка-сумо',
+  goal: 'Одна-две фразы: что сделать, чтобы победить',     // крупно на заставке
+  controls: 'Чем управлять',                               // мелко на заставке
+  pad: { layout: 'move', a: 'Прыжок', b: 'Толчок' },       // схема пульта на телефоне (см. ниже) и подписи кнопок
+  time: 60,              // секунд; по таймеру раунд кончается (game.timeUp(), потом итог по очкам)
+  elimination: true,     // игра на выбывание: когда остался 1 — раунд кончается сам
+  showScores: true,      // показать полоску очков игроков внизу экрана
+  noTimer: false,
+  create(G) { return { start(){}, update(dt){}, draw(ctx){}, bot(p, dt){}, idle(dt){}, timeUp(){} }; },
+});
+```
+Схемы пульта `pad.layout`: `'move'` джойстик + A + B · `'run'` джойстик + A · `'stick'` только джойстик ·
+`'tap'` одна большая кнопка A · `'mash'` две большие кнопки рядом: левая = B, правая = A (жать по очереди).
+A = кнопка `jump` протокола, B = `push`.
+
+Игрок `p` (в `G.players`): `id, name, look, color, bot, offline, inp, score, out, outAt, body, ctrl, jelly, data, stun`.
+`p.inp = { x, y (-1..1), a, b (держит), aPressed, bPressed (нажал в этом кадре), aTaps, bTaps (счётчики нажатий) }`.
+`p.data` — место для своих полей игры. `p.stun > 0` — оглушён (ввод не идёт в контроллер).
+Боты и ушедшие игроки: `bot(p, dt)` выставляет `p.inp.x/y/a/b` (нажатия party посчитает сама). `G.level` 0..1 — сила ботов.
+
+`G` (API для игры):
+- `G.world(opts)` — PHYS.World (+ готовые реакции: шлепки, звёзды, тряска). `opts.floorY` — пол для частиц. `G.w` — мир.
+- `G.spawn(p, x, y, ctrlOpts|false, {r, mass, spawnAnim})` — тело r=48 + PHYS.Controller + Jelly. `G.despawn(p)`.
+- `G.step(dt)` — контроллеры → физика → желе (плавно, с интерполяцией). Вызывать в `update`.
+- `G.place(p, x, y, {grounded, facing, r})` — желе без физики: просто поставить в точку (свой код движения).
+- `G.drawJellies(ctx, {skipOut, name})`, `G.drawJelly(ctx, p, {alpha, emote, scale, name})`.
+- `G.eliminate(p, {fx, remove})` — выбыл. `G.addScore(p, n, x, y)` — очки и всплывающее «+n». `G.popup(text, x, y, color)`.
+- `G.finish(order?)` — конец раунда; `order` — от лучшего к худшему (игрок или массив-ничья). Без него — по очкам, потом по выбыванию.
+- `G.status(text)` — плашка под таймером. `G.sfx(name, {vol,pitch})`, `G.burst(kind, x, y, opts)`, `G.shake(n)`, `G.buzz(p, ms)`.
+- `G.time` (с начала игры), `G.left` (осталось), `G.frozen` (true на заставке/итогах), `G.alive()`, `G.humans()`.
+- Рисовалки `G.draw`: `table(ctx, y)`, `slab(ctx,x,y,w,h,fill,r)`, `panel(ctx,x,y,w,h,{fill,r})`, `text(ctx,s,x,y,{size,font:'hand',color,align,outline})`,
+  `wrap(ctx,s,x,y,maxW,lh,opts)`, `portrait(ctx,look,cx,cy,size,t)`, `rr(ctx,x,y,w,h,r)`. Цвета `G.INK, G.PAPER, G.BUTTER, G.MINT, G.CLOTH, G.WOOD`.
+Мир 1600×900; фон-скатерть рисует страница (CSS), игра рисует всё остальное. Шрифты: "Dela Gothic One", Pangolin.
+Партия сама рисует заставку, таймер, «Раунд N из M», итоги раунда, банки с очками и пьедестал. Очки за места: 5, 3, 2, 1.
+
+Протокол во время партии (экран → телефон): `screen {s:'game', …}`, `pad {layout, a, b, title, goal, phase}` —
+phase: `'intro'|'play'|'results'|'final'|'off'`; layout `'none'` — просто смотреть. `result {place, points, total, of, final?}`.

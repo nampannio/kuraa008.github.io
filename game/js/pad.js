@@ -54,7 +54,11 @@
     offline: false,
     settings: { rounds: 5, bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true },
     cat: '',
-    wardBuilt: false
+    wardBuilt: false,
+    pad: null,      // схема пульта от экрана во время мини-игры (null — лобби)
+    result: null,   // итог раунда/партии
+    sad: false,
+    layoutKey: ''
   };
 
   const VIEWS = { login: 'v-login', msg: 'v-msg', ward: 'v-ward', pad: 'v-pad' };
@@ -255,6 +259,8 @@
     if (!msg || typeof msg !== 'object') return;
     switch (msg.t) {
       case 'screen': applyScreen(msg); break;
+      case 'pad': applyPad(msg); break;
+      case 'result': applyResult(msg); break;
       case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); liveBuzz(); break;
       case 'toast': if (msg.text) toast(msg.text); break;
       default: break;
@@ -262,7 +268,10 @@
   }
 
   function applyScreen(msg) {
-    if ('s' in msg) S.screen = msg.s;
+    if ('s' in msg) {
+      S.screen = msg.s;
+      if (S.screen !== 'game') { S.pad = null; setResult(null); }
+    }
     if ('vip' in msg) S.vip = !!msg.vip;
     if ('ready' in msg) S.ready = !!msg.ready;
     if (msg.settings && typeof msg.settings === 'object') Object.assign(S.settings, msg.settings);
@@ -563,7 +572,7 @@
   M.ctx = M.cv.getContext('2d');
 
   function liveLook() {
-    return S.offline ? Object.assign({}, S.look, { eyes: 'sleepy', mouth: 'flat' }) : S.look;
+    return (S.offline || S.sad) ? Object.assign({}, S.look, { eyes: 'sleepy', mouth: 'flat' }) : S.look;
   }
   function syncLive() {
     if (!M.jelly) return;
@@ -711,6 +720,77 @@
   }
 
   /* ---------- пульт: интерфейс ---------- */
+  const LAYOUTS = { move: 1, run: 1, stick: 1, tap: 1, mash: 1, none: 1 };
+  const PHASES = { intro: 1, play: 1, results: 1, final: 1 };
+
+  function inGame() { return S.screen === 'game' || !!S.pad; }
+
+  function applyPad(msg) {
+    const phase = msg.phase || 'play';
+    if (phase === 'off' || !PHASES[phase]) {
+      S.pad = null;
+      if (S.screen === 'game') S.screen = 'lobby';
+      setResult(null);
+      renderPad();
+      return;
+    }
+    const prev = S.pad;
+    S.pad = {
+      layout: LAYOUTS[msg.layout] ? msg.layout : 'move',
+      a: String(msg.a || '').slice(0, 14),
+      b: String(msg.b || '').slice(0, 14),
+      title: String(msg.title || '').slice(0, 40),
+      goal: String(msg.goal || '').slice(0, 140),
+      phase: phase
+    };
+    if (!prev || prev.phase !== phase) setResult(null); // результат приходит после pad своей фазы
+    renderPad();
+  }
+
+  function plural(n, one, few, many) {
+    const m = Math.abs(n) % 100;
+    const d = m % 10;
+    if (m > 10 && m < 20) return many;
+    if (d === 1) return one;
+    if (d >= 2 && d <= 4) return few;
+    return many;
+  }
+
+  function applyResult(msg) {
+    const place = Math.max(1, Math.round(Number(msg.place) || 1));
+    const of = Math.max(1, Math.round(Number(msg.of) || 1));
+    const total = Math.round(Number(msg.total) || 0);
+    const points = Math.round(Number(msg.points) || 0);
+    const fin = !!msg.final;
+    const win = place === 1 && of > 1;
+    const sad = of > 2 && place > Math.ceil(of / 2);
+    const r = { place: place, of: of, total: total, points: points, final: fin, mood: win ? 'win' : (sad ? 'sad' : 'ok') };
+    if (fin) {
+      r.big = win ? 'Ты победил!' : place + ' место в вечеринке';
+      r.pts = '';
+      r.sub = 'Всего ' + total + ' ' + plural(total, 'очко', 'очка', 'очков');
+    } else {
+      r.big = place + ' место';
+      r.pts = points > 0 ? '+' + points + ' ' + plural(points, 'очко', 'очка', 'очков') : 'без очков';
+      r.sub = 'Всего: ' + total;
+    }
+    setResult(r);
+    renderPad();
+    vib(win ? [40, 40, 80] : 25);
+    sfx(win ? 'fanfare' : (sad ? 'wobble' : 'blip'), { vol: 0.5 });
+    if (win || r.mood === 'ok') liveCheer(); else liveBuzz();
+  }
+
+  let cheerTimer = 0;
+  function setResult(r) {
+    S.result = r;
+    const sad = !!(r && r.mood === 'sad');
+    clearInterval(cheerTimer);
+    cheerTimer = 0;
+    if (r && r.mood === 'win') cheerTimer = setInterval(() => { if (S.result) liveCheer(); else { clearInterval(cheerTimer); cheerTimer = 0; } }, 1800);
+    if (sad !== S.sad) { S.sad = sad; syncLive(); }
+  }
+
   function renderPad() {
     $('me-name').textContent = S.profile.name || '';
     $('me-room').textContent = S.code ? 'Код ' + S.code : '';
@@ -718,12 +798,81 @@
     rb.classList.toggle('is-on', S.ready);
     rb.setAttribute('aria-pressed', S.ready ? 'true' : 'false');
     const lobby = S.screen === 'lobby';
-    const hint = S.vip && !!S.screen && !lobby;
-    const vipLobby = S.vip && lobby;
+    const game = inGame();
+    const hint = S.vip && !!S.screen && !lobby && !game;
+    const vipLobby = S.vip && lobby && !game;
     $('vip-hint').hidden = !hint;
     $('vip-lobby').hidden = !vipLobby;
     $('vipbar').hidden = !(hint || vipLobby);
     if (!vipLobby) closeSheet(true);
+    renderGame(game);
+  }
+
+  /* схема пульта под текущую мини-игру */
+  function renderGame(game) {
+    const v = $('v-pad');
+    const p = S.pad || { layout: 'move', a: '', b: '', title: '', goal: '', phase: '' };
+    const layout = game ? p.layout : 'move';
+    const res = game ? S.result : null;
+    v.dataset.mode = game ? 'game' : 'lobby';
+    v.dataset.layout = layout;
+    v.dataset.phase = game ? p.phase : '';
+    v.classList.toggle('has-result', !!res);
+
+    $('b-jump').textContent = (game && p.a) || 'Прыжок';
+    $('b-push').textContent = (game && p.b) || 'Толчок';
+
+    const gi = $('ginfo');
+    gi.hidden = !(game && S.pad && !res && (p.title || p.goal));
+    gi.dataset.phase = p.phase;
+    $('g-title').textContent = p.title;
+    $('g-goal').textContent = p.goal;
+    $('g-goal').hidden = !p.goal;
+
+    const none = game && !res && layout === 'none';
+    $('watch').hidden = !none;
+    $('watch-sub').textContent = (S.pad && p.phase === 'results') ? 'Считаем очки…' : (p.phase === 'final' ? 'Подводим итоги…' : 'Тут жать ничего не нужно');
+    $('mash-hint').hidden = !(game && !res && layout === 'mash');
+
+    const rs = $('result');
+    rs.hidden = !res;
+    if (res) {
+      rs.dataset.mood = res.mood;
+      $('r-big').textContent = res.big;
+      $('r-pts').textContent = res.pts;
+      $('r-pts').hidden = !res.pts;
+      $('r-total').textContent = res.sub;
+      // анимация появления заново
+      const card = $('r-card');
+      if (S.layoutKey.indexOf('res:') !== 0 || S.layoutKey !== 'res:' + res.big + res.sub) {
+        card.style.animation = 'none';
+        void card.offsetWidth;
+        card.style.animation = '';
+      }
+    }
+
+    const key = res ? 'res:' + res.big + res.sub : (game ? layout + '|' + p.phase + '|' + p.title : 'lobby');
+    if (key !== S.layoutKey) {
+      const prevLayoutOnly = S.layoutKey.split('|')[0];
+      const was = S.layoutKey;
+      S.layoutKey = key;
+      if (was !== '' && (layout !== prevLayoutOnly || game)) {
+        if (S.view === 'pad') { releaseInput(); switchAnim(); }
+      }
+    }
+  }
+
+  let switchTimer = 0;
+  function switchAnim() {
+    if (REDUCED) return;
+    const pl = $('play');
+    pl.classList.remove('is-switch');
+    void pl.offsetWidth;
+    pl.classList.add('is-switch');
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => pl.classList.remove('is-switch'), 700);
+    vib(18);
+    sfx('blip', { vol: 0.5 });
   }
 
   function toggleReady() {
@@ -1116,9 +1265,10 @@
     const t = e.target;
     return !(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'));
   }
+  function noControls() { return inGame() && (S.result || (S.pad && S.pad.layout === 'none')); }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeSheet(false); closeEmotes(); return; }
-    if (!keyActive(e) || e.repeat) return;
+    if (!keyActive(e) || e.repeat || noControls()) return;
     const d = KEY_DIR[e.code];
     const b = KEY_BTN[e.code];
     if (d) { e.preventDefault(); KEYS.add(d); keysToStick(); }
@@ -1258,4 +1408,8 @@
   }
 
   init();
+
+  /* отладка без телефона: __padShow() открывает пульт, __padMsg({t:'pad',…}) имитирует сообщение от экрана */
+  window.__padShow = function () { if (!S.profile.name) S.profile.name = 'Тест'; S.code = S.code || 'TEST'; showView('pad'); };
+  window.__padMsg = function (m) { onMessage(m); };
 })();

@@ -28,10 +28,11 @@ html, body { overflow: hidden; }
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 22px;
+  gap: 16px;
   padding: 0 12px;
 }
-#menu .magnet { font-size: 26px; padding: 18px 10px 20px; }
+#menu .magnet { font-size: 25px; padding: 14px 10px 16px; }
+#menu .magnet[data-go="games"] { color: #FFF8E7; }
 
 #guests {
   display: none;
@@ -65,6 +66,29 @@ body[data-screen="oven"] #guests { display: block; animation: note-stick 0.45s c
 body[data-screen="title"] #menu .magnet { animation: magnet-snap 0.4s cubic-bezier(0.3, 1.6, 0.6, 1) backwards; }
 body[data-screen="title"] #menu .magnet:nth-child(2) { animation-delay: 0.06s; }
 body[data-screen="title"] #menu .magnet:nth-child(3) { animation-delay: 0.12s; }
+body[data-screen="title"] #menu .magnet:nth-child(4) { animation-delay: 0.18s; }
+
+/* во время партии — только холст */
+body[data-screen="game"] #door,
+body[data-screen="game"] #join,
+body[data-screen="game"] #card,
+body[data-screen="game"] #sound-hint { display: none !important; }
+
+/* книга мини-игр */
+#card.book { width: min(92vw, 1180px); max-width: none; }
+.book-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 6px; }
+.book-item {
+  font: inherit; text-align: left; cursor: pointer;
+  background: #FFF; border: var(--ink); border-radius: 14px;
+  padding: 10px 12px 12px; box-shadow: 5px 5px 0 var(--plum);
+  display: flex; flex-direction: column; gap: 4px; min-height: 132px;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.book-item b { font-family: var(--f-display); font-weight: 400; font-size: 19px; line-height: 1.1; }
+.book-item span { font-size: 15px; line-height: 1.2; color: #5D4E6D; }
+.book-item i { font-style: normal; font-size: 14px; color: var(--cloth); margin-top: auto; }
+.book-item.is-on, .book-item:hover { transform: translate(-3px, -3px) rotate(-1deg); box-shadow: 8px 8px 0 var(--plum); background: var(--butter); }
+.book-item:focus-visible { outline: 4px solid var(--mint); outline-offset: 3px; }
 
 /* записку с гостями прилепляют к дверце: прилетает чуть повёрнутой и прижимается */
 @keyframes note-stick {

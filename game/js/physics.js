@@ -95,11 +95,23 @@
     }
   };
 
+  // доля текущего подшага 0..1 — для отрисовки между подшагами без рывков
+  World.prototype.alpha = function () { return Math.max(0, Math.min(1, this._acc / STEP)); };
+  // сглаженная позиция тела для рисования: {x, y}
+  World.prototype.lerp = function (b) {
+    if (b.px == null) return { x: b.x, y: b.y };
+    var dx = b.x - b.px, dy = b.y - b.py;
+    if (dx * dx + dy * dy > 200 * 200) return { x: b.x, y: b.y };   // телепорт — без размазывания
+    var a = this.alpha();
+    return { x: b.px + dx * a, y: b.py + dy * a };
+  };
+
   World.prototype._sub = function (h) {
     var i, b, bodies = this.bodies;
     this.time += h;
     for (i = 0; i < bodies.length; i++) {
       b = bodies[i];
+      b.px = b.x; b.py = b.y;   // для плавной отрисовки между подшагами
       b.grounded = false; b.ground = null; b.groundBody = null;
       if (b._landCd > 0) b._landCd -= h;
       if (b.dropTimer > 0) { b.dropTimer -= h; if (b.dropTimer <= 0) b.dropSolid = null; }

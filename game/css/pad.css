@@ -860,6 +860,149 @@ canvas:focus-visible {
   .blob { margin-top: 10px; }
 }
 
+/* ---------- пульт во время мини-игры ---------- */
+#ginfo[hidden], #watch[hidden], #result[hidden], #mash-hint[hidden] { display: none !important; }
+
+/* лобби-кнопки прячутся, остаются желе, бирка и маленькие «Эмоции» */
+#v-pad[data-mode="game"] #b-ready,
+#v-pad[data-mode="game"] #b-ward,
+#v-pad[data-mode="game"] #vipbar { display: none !important; }
+#v-pad[data-mode="game"] #bar {
+  grid-template-areas: "me tag emote";
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-bottom: 8px;
+}
+#v-pad[data-mode="game"] #b-emote { min-height: 44px; font-size: 15px; padding: 4px 12px; }
+#v-pad[data-mode="game"][data-layout="none"] #me-frame { width: 112px; height: 112px; }
+
+/* название игры и цель над управлением */
+#ginfo {
+  flex: 0 0 auto;
+  margin: 0 max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+  padding: 6px 12px 8px;
+  text-align: center;
+  background: var(--butter);
+  border: var(--ink);
+  border-radius: 6px;
+  box-shadow: 4px 4px 0 var(--plum);
+  transform: rotate(-0.7deg);
+}
+#g-title { font-family: "Dela Gothic One", sans-serif; font-size: 17px; line-height: 1.15; }
+#g-goal { margin-top: 2px; font-size: 15px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ginfo[data-phase="intro"] { padding: 12px 16px 14px; animation: g-pop 0.5s cubic-bezier(.2, 1.6, .4, 1); }
+#ginfo[data-phase="intro"] #g-title { font-size: 28px; }
+#ginfo[data-phase="intro"] #g-goal { margin-top: 6px; font-size: 21px; line-height: 1.2; white-space: normal; }
+#ginfo[data-phase="play"] #g-goal { font-size: 14px; opacity: 0.85; }
+#ginfo[data-phase="results"] #g-goal, #ginfo[data-phase="final"] #g-goal { display: none; }
+@keyframes g-pop {
+  0% { transform: scale(0.7) rotate(4deg); opacity: 0; }
+  100% { transform: scale(1) rotate(-0.7deg); opacity: 1; }
+}
+
+/* схемы управления */
+#v-pad[data-layout="run"] #b-push { display: none; }
+#v-pad[data-layout="stick"] #btns,
+#v-pad[data-layout="tap"] #stick,
+#v-pad[data-layout="mash"] #stick,
+#v-pad[data-layout="none"] #stick,
+#v-pad[data-layout="none"] #btns,
+#v-pad.has-result #stick,
+#v-pad.has-result #btns { display: none; }
+#v-pad[data-layout="stick"] #stick { flex: 1 1 0; }
+#v-pad[data-layout="tap"] #b-push, #v-pad[data-layout="tap"] #b-push { display: none; }
+#v-pad[data-layout="tap"] #btns,
+#v-pad[data-layout="mash"] #btns { flex: 1 1 0; max-width: none; }
+#v-pad[data-layout="tap"] #b-jump { flex-grow: 1; font-size: clamp(34px, 11vw, 64px); border-radius: 44px 34px 48px 30px; }
+#v-pad[data-layout="mash"] #btns { flex-direction: row; gap: 16px; }
+#v-pad[data-layout="mash"] #btns .magnet { flex-grow: 1; font-size: clamp(28px, 8vw, 52px); }
+#v-pad[data-layout="mash"] #b-push { --rot: -1.5deg; }
+#v-pad[data-layout="mash"] #b-jump { --rot: 1.5deg; }
+#v-pad[data-layout="tap"] #btns .magnet,
+#v-pad[data-layout="mash"] #btns .magnet { min-height: 0; box-shadow: 0 10px 0 var(--plum); }
+#v-pad[data-layout="tap"] #btns .magnet:active, #v-pad[data-layout="tap"] #btns .magnet.is-pressed,
+#v-pad[data-layout="mash"] #btns .magnet:active, #v-pad[data-layout="mash"] #btns .magnet.is-pressed {
+  transform: rotate(var(--rot)) translateY(10px) scale(1.02, 0.97);
+  box-shadow: 0 0 0 var(--plum);
+}
+#v-pad[data-layout="stick"] #stick-hint { display: none; }
+#mash-hint {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  z-index: 3;
+  padding: 4px 12px 6px 28px;
+  font-size: 16px;
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-2deg);
+}
+
+/* смена схемы: управление «выпрыгивает» */
+#play.is-switch > #stick, #play.is-switch > #btns, #play.is-switch > #watch { animation: sw-in 0.5s cubic-bezier(.2, 1.7, .4, 1) both; }
+#play.is-switch #b-jump { animation: sw-btn 0.5s 0.06s cubic-bezier(.2, 1.7, .4, 1) both; }
+#play.is-switch #b-push { animation: sw-btn 0.5s 0s cubic-bezier(.2, 1.7, .4, 1) both; }
+@keyframes sw-in { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes sw-btn { 0% { transform: scale(0.6) rotate(-6deg); opacity: 0; } 100% { transform: scale(1) rotate(var(--rot, 0deg)); opacity: 1; } }
+
+/* «Смотри на экран» */
+#watch {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+#watch-big { padding: 14px 22px 16px 38px; font-size: clamp(24px, 7vw, 40px); line-height: 1.1; animation: watch-bob 2.4s ease-in-out infinite; }
+#watch-sub { max-width: 280px; font-size: 19px; line-height: 1.2; }
+@keyframes watch-bob { 0%, 100% { transform: rotate(-2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(-6px); } }
+
+/* результат */
+#result { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-width: 0; }
+#r-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 360px);
+  padding: 18px 18px 22px;
+  text-align: center;
+  background: var(--butter);
+  border: var(--ink);
+  border-radius: 8px;
+  box-shadow: 8px 8px 0 var(--plum);
+  transform: rotate(-1.2deg);
+  animation: r-pop 0.6s cubic-bezier(.2, 1.7, .4, 1) both;
+}
+#r-big { font-family: "Dela Gothic One", sans-serif; font-size: clamp(36px, 12vw, 58px); line-height: 1.05; }
+#r-pts { font-family: "Dela Gothic One", sans-serif; font-size: clamp(22px, 7vw, 30px); color: var(--cloth); }
+#r-total { font-size: 21px; line-height: 1.2; }
+#result[data-mood="win"] #r-card { background: #FFE14D; }
+#result[data-mood="win"] #r-big { animation: watch-bob 1.2s ease-in-out infinite; }
+#result[data-mood="sad"] #r-card { background: #DCE6F2; }
+#result[data-mood="sad"] #r-pts { color: var(--plum); }
+@keyframes r-pop { 0% { transform: scale(0.4) rotate(8deg); opacity: 0; } 100% { transform: scale(1) rotate(-1.2deg); opacity: 1; } }
+
+@media (orientation: landscape) and (max-height: 540px) {
+  #v-pad[data-mode="game"] #bar { grid-template-areas: "l me r"; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  #v-pad[data-mode="game"][data-layout="none"] #me-frame { width: 96px; height: 76px; }
+  #v-pad[data-mode="game"] #b-emote { min-height: 40px; }
+  #ginfo { margin-bottom: 6px; padding: 4px 12px 6px; }
+  #g-title { font-size: 15px; }
+  #g-goal { font-size: 13px; }
+  #ginfo[data-phase="intro"] { padding: 6px 14px 8px; }
+  #ginfo[data-phase="intro"] #g-title { font-size: 20px; }
+  #ginfo[data-phase="intro"] #g-goal { margin-top: 2px; font-size: 16px; }
+  #v-pad[data-layout="tap"] #btns, #v-pad[data-layout="mash"] #btns { max-width: none; }
+  #v-pad[data-layout="tap"] #b-jump { font-size: clamp(30px, 9vh, 52px); }
+  #v-pad[data-layout="mash"] #btns .magnet { font-size: clamp(24px, 8vh, 44px); }
+  #v-pad[data-layout="run"] #btns { max-width: 260px; }
+  #r-card { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px 16px; padding: 10px 18px 14px; }
+  #r-big { font-size: 40px; flex-basis: 100%; }
+  #watch { flex-direction: row; gap: 20px; }
+  #mash-hint { font-size: 14px; top: 2px; }
+}
+
 @media (max-width: 340px) {
   #me-name { font-size: 19px; }
   #me-frame { width: 80px; height: 80px; }
@@ -873,6 +1016,7 @@ canvas:focus-visible {
   .blob, .blob::after, .bub { animation: none !important; }
   .magnet.is-spring { animation: none; }
   #w-grid .cell { animation: none !important; }
+  #ginfo, #watch-big, #r-card, #r-big, #play.is-switch > *, #play.is-switch #b-jump, #play.is-switch #b-push { animation: none !important; }
   #toast.is-in { animation: none; }
   .cat, .cell, .opt, .bubble, #stick-hint, #stick-plate { transition: none; }
 }
