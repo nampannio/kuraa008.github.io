@@ -13,10 +13,29 @@ ZH.registerGame({
     const plate = { cx: 800, y: 560, w: 1000, minW: 360, h: 34 };
     let solid = null;
     let bubbles = [];
+    let sinking = [];          // упавшие в джем: тонут с пузырями, а не исчезают мгновенно
+    let steam = [];            // пар над кастрюлей
+    let dripT = 0;             // капли с тающего края тарелки
+    let duelSaid = false, duelT = 0;
+    const OOPS = ['Ой-ой!', 'Мама!', 'Держусь!', 'Ай!'];
 
     function rebuild() {
       if (solid) G.w.removeSolid(solid);
       solid = G.w.addSolid({ x: plate.cx - plate.w / 2, y: plate.y, w: plate.w, h: plate.h, kind: 'solid', tag: 'plate' });
+    }
+
+    function tickDecor(dt) {
+      for (const b of bubbles) { b.t += dt; if (b.t > 3) { b.t = 0; b.x = G.rand(0, 1600); } }
+      for (const s of steam) { s.t += dt; if (s.t > 4) { s.t = 0; s.x = G.rand(0, 1600); } }
+      for (const s of sinking) s.t += dt;
+      sinking = sinking.filter((s) => s.t < 1.6);
+    }
+
+    // желе у самого края тарелки — пугается
+    function nearEdge(p) {
+      const b = p.body;
+      if (!b || !b.grounded) return false;
+      return Math.abs(b.x - plate.cx) > plate.w / 2 - 46;
     }
 
     return {
@@ -29,7 +48,10 @@ ZH.registerGame({
           G.spawn(p, x, plate.y - 140 - (i % 2) * 40, { pushSpeed: 1050, pushCooldown: 0.8 });
         });
         for (let i = 0; i < 14; i++) bubbles.push({ x: G.rand(0, 1600), r: G.rand(8, 22), t: G.rand(0, 3) });
+        for (let i = 0; i < 7; i++) steam.push({ x: G.rand(0, 1600), t: G.rand(0, 4), w: G.rand(0.7, 1.3) });
       },
+
+      idle(dt) { G.step(dt); tickDecor(dt); },
 
       update(dt) {
         // тарелка сжимается после 12 секунд
@@ -37,16 +59,33 @@ ZH.registerGame({
           const nw = Math.max(plate.minW, plate.w - 14 * dt);
           if ((plate.w | 0) !== (nw | 0)) { plate.w = nw; rebuild(); }
           if (G.time > 12 && G.time < 12.1) G.status('Тарелка тает!');
+          // с тающих краёв капает в джем
+          dripT -= dt;
+          if (dripT <= 0) {
+            dripT = 0.35;
+            const side = Math.random() < 0.5 ? -1 : 1;
+            G.burst('drops', plate.cx + side * (plate.w / 2 + 6), plate.y + plate.h, { color: '#D9DCE6', n: 2, power: 0.25 });
+          }
         }
+        if (G.time > 15 && G.statusText === 'Тарелка тает!') G.status('');   // надпись не висит до конца раунда
         G.step(dt);
         for (const p of G.players) {
           if (!p.out && p.body && p.body.y > JAM_Y + 10) {
             G.burst('drops', p.body.x, JAM_Y, { color: '#D7263D', n: 16, power: 1 });
             G.burst('ring', p.body.x, JAM_Y, { color: '#FF6F91', radius: 90 });
+            G.popup('Буль!', p.body.x, JAM_Y - 70, '#D7263D');
+            sinking.push({ p, x: p.body.x, t: 0 });
             G.eliminate(p, { fx: false });
           }
         }
-        for (const b of bubbles) { b.t += dt; if (b.t > 3) { b.t = 0; b.x = G.rand(0, 1600); } }
+        // остались двое — объявляем финальную схватку (один раз)
+        if (!duelSaid && G.players.length > 2 && G.alive().length === 2) {
+          duelSaid = true;
+          G.status('Финальная схватка!');
+          G.sfx('whistle', { vol: 0.5 });
+        }
+        if (duelSaid && G.statusText === 'Финальная схватка!' && (duelT += dt) > 2.5) G.status('');
+        tickDecor(dt);
       },
 
       // боты: идут к ближайшему сопернику, толкают вплотную, не подходят к краю
@@ -89,9 +128,44 @@ ZH.registerGame({
         ctx.lineTo(2000, 1200); ctx.lineTo(-400, 1200); ctx.closePath(); ctx.fill();
         ctx.lineWidth = 4; ctx.strokeStyle = G.INK; ctx.stroke();
         for (const b of bubbles) {
-          const k = Math.sin(Math.min(1, b.t / 3) * Math.PI);
+          const k = Math.sin(Math.min(1, Math.max(0, b.t / 3)) * Math.PI);
+          if (k <= 0.01) continue;
           ctx.beginPath(); ctx.arc(b.x, JAM_Y + 30 - k * 20, b.r * k, 0, Math.PI * 2);
           ctx.fillStyle = '#FF6F91'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
+        }
+        // пар над кипящим джемом
+        ctx.lineCap = 'round';
+        for (const s of steam) {
+          const k = s.t / 4;
+          ctx.globalAlpha = Math.max(0, Math.sin(Math.min(1, Math.max(0, k)) * Math.PI)) * 0.45;
+          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 10 * s.w;
+          ctx.beginPath();
+          for (let i = 0; i <= 6; i++) {
+            const yy = JAM_Y - 10 - k * 160 - i * 14;
+            const xx = s.x + Math.sin(i * 0.9 + G.time * 2 + s.x) * 12 * s.w;
+            if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+          }
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        // упавшие тонут: желе уходит в джем, сверху — пузыри
+        for (const s of sinking) {
+          if (!s.p.jelly) continue;
+          const k = Math.min(1, s.t / 1.2);
+          ctx.save();
+          ctx.beginPath(); ctx.rect(s.x - 200, JAM_Y - 400, 400, 400 + Math.sin(s.x * 0.02 + G.time * 3) * 7); ctx.clip();
+          ctx.translate(s.x - s.p.jelly.x, JAM_Y - 10 + k * 110 - s.p.jelly.y);
+          G.drawJelly(ctx, s.p, { name: false, alpha: 1 });
+          ctx.restore();
+          if (s.t > 0.3) {
+            const q = (s.t - 0.3) / 1.3;
+            for (let i = 0; i < 3; i++) {
+              const r = (6 + i * 3) * Math.sin(Math.min(1, q * 1.5 + i * 0.2) * Math.PI);
+              if (r <= 0) continue;
+              ctx.beginPath(); ctx.arc(s.x + (i - 1) * 24, JAM_Y - 6 - i * 4, r, 0, Math.PI * 2);
+              ctx.fillStyle = '#FF6F91'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
+            }
+          }
         }
         // ножка и тарелка
         D.slab(ctx, plate.cx - 40, plate.y + plate.h, 80, JAM_Y - plate.y - plate.h + 10, '#D9DCE6', 6);
@@ -101,7 +175,13 @@ ZH.registerGame({
         ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = G.INK; ctx.stroke();
         ctx.beginPath(); ctx.ellipse(plate.cx, plate.y + plate.h / 2 - 3, plate.w / 2 - 40, plate.h / 2 - 6, 0, 0, Math.PI * 2);
         ctx.strokeStyle = '#4D6BFE'; ctx.lineWidth = 3; ctx.stroke();
-        G.drawJellies(ctx, { skipOut: true });
+        // у края — испуганная реплика над головой
+        for (const p of G.players) {
+          if (p.out || !p.jelly) continue;
+          let emote = null;
+          if (G.time > 1 && nearEdge(p)) emote = OOPS[G.players.indexOf(p) % OOPS.length];
+          G.drawJelly(ctx, p, { emote });
+        }
       },
     };
   },

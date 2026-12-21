@@ -350,7 +350,7 @@
       party.setOnline(p.pid, true);
       // в партии он уже есть — вернуть его схему; новенький пока смотрит
       const inParty = party.findPlayer(p.pid);
-      host.send(p, Object.assign({ t: 'pad' }, inParty ? lastPad : { layout: 'none', title: 'Идёт партия', phase: lastPad.phase }));
+      host.send(p, Object.assign({ t: 'pad' }, inParty ? lastPad : { layout: 'none', title: 'Идёт партия', phase: lastPad.phase }));      if (paused) sendPause();
     }
   }
 
@@ -371,6 +371,19 @@
     const isVip = host.vip() === p;
     const menuMode = isVip && screen !== 'lobby' && screen !== 'game';
 
+    if (paused && (msg.t === 'in' || msg.t === 'btn')) {
+      // на паузе джойстик главного листает меню паузы
+      if (!isVip) return;
+      if (msg.t === 'in') stickNav(a, msg.x, msg.y, pauseNav);
+      else btnNav(a, msg.b, msg.d, pauseNav);
+      return;
+    }
+    if (screen === 'game' && party && party.active && msg.t === 'cmd' && (msg.c === 'pause' || msg.c === 'resume' || msg.c === 'pact')) {
+      if (msg.c === 'pause') setPaused(true);
+      else if (msg.c === 'resume') setPaused(false);
+      else if (isVip) pauseAction(String(msg.id || ''));
+      return;
+    }
     if (screen === 'game' && party && party.active && (msg.t === 'in' || msg.t === 'btn')) {
       party.input(p.pid, msg);
       return;
@@ -384,11 +397,7 @@
       case 'in': {
         const x = clamp(+msg.x || 0, -1, 1), y = clamp(+msg.y || 0, -1, 1);
         if (menuMode) {
-          if (y < -0.6 && a.nav.y > -0.3) menuNav('up');
-          if (y > 0.6 && a.nav.y < 0.3) menuNav('down');
-          if (x < -0.6 && a.nav.x > -0.3) menuNav('left');
-          if (x > 0.6 && a.nav.x < 0.3) menuNav('right');
-          a.nav.x = x; a.nav.y = y;
+          stickNav(a, x, y, menuNav);
           a.inp.x = a.inp.y = 0;
         } else {
           a.inp.x = x; a.inp.y = y;
@@ -397,11 +406,8 @@
       }
       case 'btn': {
         const d = !!msg.d;
-        if (menuMode) {
-          if (d && msg.b === 'jump') menuNav('ok');
-          if (d && msg.b === 'push') menuNav('back');
-          break;
-        }
+        if (menuMode) { btnNav(a, msg.b, d, menuNav); break; }
+        if (a.nav.btn) a.nav.btn[msg.b === 'jump' ? 'jump' : 'push'] = d;
         if (msg.b === 'jump') { if (d && !a.inp.jump) a.inp.jumpPressed = true; a.inp.jump = d; }
         if (msg.b === 'push' && d) a.inp.push = true;
         break;
@@ -441,6 +447,43 @@
         else if (msg.c === 'set') setSetting(String(msg.key), msg.value);
         break;
     }
+  }
+
+  /* меню с джойстика: только основное направление, один шаг на одно отклонение.
+     Дрожание пальца, диагональ и повторные пакеты больше не листают и не переключают настройки. */
+  function stickNav(a, x, y, fn) {
+    x = clamp(+x || 0, -1, 1); y = clamp(+y || 0, -1, 1);
+    const nav = a.nav;
+    const ax = Math.abs(x), ay = Math.abs(y);
+    if (nav.dir) {
+      // направление держится, пока стик не вернулся почти в центр по своей оси
+      const held = (nav.dir === 'up' && y < -0.35) || (nav.dir === 'down' && y > 0.35) ||
+        (nav.dir === 'left' && x < -0.35) || (nav.dir === 'right' && x > 0.35);
+      if (held) return;
+      nav.dir = null;
+    }
+    let dir = null;
+    if (ay >= 0.7 && ay > ax * 1.4) dir = y < 0 ? 'up' : 'down';
+    else if (ax >= 0.7 && ax > ay * 1.4) dir = x < 0 ? 'left' : 'right';
+    if (!dir) return;
+    nav.dir = dir;
+    const now = performance.now();
+    if (now - (nav.at || 0) < 140) return;
+    nav.at = now;
+    fn(dir);
+  }
+  // кнопки в меню: срабатывают на нажатие один раз, повтор «нажато» без отпускания — игнор
+  function btnNav(a, b, d, fn) {
+    const nav = a.nav;
+    nav.btn = nav.btn || {};
+    const key = b === 'jump' ? 'jump' : 'push';
+    const was = !!nav.btn[key];
+    nav.btn[key] = !!d;
+    if (!d || was) return;
+    const now = performance.now();
+    if (now - (nav.btnAt || 0) < 220) return;
+    nav.btnAt = now;
+    fn(key === 'jump' ? 'ok' : 'back');
   }
 
   function celebrate(a) {
@@ -504,7 +547,7 @@
     if (!inGame) {
       if (!actors.has('kb2')) lines.push('Второй игрок за этой же клавиатурой — нажми <kbd>правый Shift</kbd>');
       lines.push('<kbd>Enter</kbd> — начать вечеринку');
-    }
+    } else lines.push('<kbd>Esc</kbd> — пауза, <kbd>N</kbd> — пропустить');
     el.innerHTML = lines.join('<br>');
   }
 
@@ -586,6 +629,7 @@
     if (!host) return;
     for (const p of host.players.values()) sendScreen(p);
     const v = host.vip();
+    if (v !== lastVip && paused) sendPause();
     if (v !== lastVip) {
       lastVip = v;
       renderGuests();
@@ -614,6 +658,7 @@
   function go(s) {
     if (s === 'settings' || s === 'howto' || s === 'games') back = screen === 'lobby' ? 'lobby' : 'title';
     if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
+    if (s !== 'game' && paused) { paused = false; renderPause(); sendPause(); }
     screen = s;
     document.body.dataset.screen = s;
     if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
@@ -650,6 +695,126 @@
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
+
+  // ---------------- пауза во время партии ----------------
+  let paused = false, pauseIndex = 0, pauseView = 'main';
+  const PAUSE_SET = ['sfx', 'music', 'shake', 'botLevel'];
+
+  function pauseItems() {
+    if (pauseView === 'settings') {
+      return [
+        ...PAUSE_SET.map((k) => {
+          const row = SETTING_ROWS.find((r) => r.key === k);
+          return { id: 'set:' + k, label: row ? row.label : k, val: showValue(k, settings[k]) };
+        }),
+        { id: 'back', label: 'Назад' },
+      ];
+    }
+    const items = [{ id: 'resume', label: 'Продолжить' }, { id: 'settings', label: 'Настройки' }];
+    if (party && (party.phase === 'play' || party.phase === 'intro')) items.push({ id: 'skip', label: 'Закончить эту игру' });
+    items.push({ id: 'lobby', label: 'Выйти в лобби' }, { id: 'title', label: 'Главное меню' });
+    return items;
+  }
+
+  function sendPause() {
+    if (!host) return;
+    const v = host.vip();
+    for (const p of host.players.values()) {
+      if (!p.online) continue;
+      const isVip = p === v;
+      host.send(p, {
+        t: 'pause', on: paused, vip: isVip, view: pauseView,
+        items: !paused ? [] : isVip ? pauseItems() : [{ id: 'resume', label: 'Продолжить' }],
+      });
+    }
+  }
+
+  function setPaused(on) {
+    if (on && (!party || !party.active || screen !== 'game')) return;
+    if (paused === on) return;
+    paused = on;
+    pauseView = 'main';
+    pauseIndex = 0;
+    for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
+    held.clear();
+    if (party) party.clearInputs();
+    play(on ? 'whistle' : 'select', { vol: 0.6 });
+    renderPause();
+    sendPause();
+  }
+
+  function pauseAction(id) {
+    if (!paused) return;
+    if (id === 'resume') { setPaused(false); return; }
+    if (id === 'settings') { pauseView = 'settings'; pauseIndex = 0; play('blip'); }
+    else if (id === 'back') { pauseView = 'main'; pauseIndex = 1; play('back'); }
+    else if (id.startsWith('set:')) {
+      const row = SETTING_ROWS.find((r) => r.key === id.slice(4));
+      if (row) cycleSetting(row, 1);
+      if (row && row.key === 'botLevel' && party) party.level = { easy: 0.35, normal: 0.65, hard: 0.92 }[settings.botLevel] || party.level;
+    } else if (id === 'skip') { setPaused(false); if (party) party.skipRound(); return; }
+    else if (id === 'lobby') { setPaused(false); go('lobby'); toast('Партию остановили'); return; }
+    else if (id === 'title') { setPaused(false); go('title'); return; }
+    renderPause();
+    sendPause();
+  }
+
+  function pauseNav(dir) {
+    const items = pauseItems(), n = items.length;
+    if (dir === 'up') { pauseIndex = (pauseIndex + n - 1) % n; play('blip'); }
+    else if (dir === 'down') { pauseIndex = (pauseIndex + 1) % n; play('blip'); }
+    else if ((dir === 'left' || dir === 'right') && pauseView === 'settings' && items[pauseIndex].id.startsWith('set:')) {
+      const row = SETTING_ROWS.find((r) => r.key === items[pauseIndex].id.slice(4));
+      if (row) cycleSetting(row, dir === 'left' ? -1 : 1);
+      if (row && row.key === 'botLevel' && party) party.level = { easy: 0.35, normal: 0.65, hard: 0.92 }[settings.botLevel] || party.level;
+      sendPause();
+    } else if (dir === 'ok') { pauseAction(items[Math.min(pauseIndex, n - 1)].id); return; }
+    else if (dir === 'back') { if (pauseView === 'settings') pauseAction('back'); else setPaused(false); return; }
+    renderPause();
+  }
+
+  function renderPause() {
+    const box = $('pause');
+    box.hidden = !paused;
+    document.body.classList.toggle('is-paused', paused);
+    if (!paused) return;
+    const items = pauseItems();
+    pauseIndex = Math.min(pauseIndex, items.length - 1);
+    box.innerHTML = '<h2></h2><p class="muted"></p><div class="pause-list"></div>';
+    box.querySelector('h2').textContent = pauseView === 'settings' ? 'Настройки' : 'Пауза';
+    box.querySelector('.muted').textContent = pauseView === 'settings'
+      ? 'Меняются сразу, игра ждёт'
+      : (party && party.def ? 'Раунд ' + party.round + ' из ' + party.rounds + ': ' + party.def.name : 'Игра ждёт');
+    const list = box.querySelector('.pause-list');
+    items.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = (it.val != null ? 'set-row' : 'magnet') + (i === pauseIndex ? ' is-on' : '');
+      if (it.val != null) {
+        b.innerHTML = '<span></span><span class="val"></span>';
+        b.firstChild.textContent = it.label;
+        b.lastChild.textContent = it.val;
+      } else {
+        b.textContent = it.label;
+        b.style.setProperty('--c', it.id === 'resume' ? '#8EDB4F' : it.id === 'lobby' || it.id === 'title' ? '#FF6F91' : '#FFD23F');
+      }
+      b.addEventListener('click', () => { pauseIndex = i; pauseAction(it.id); });
+      list.appendChild(b);
+    });
+    box.insertAdjacentHTML('beforeend', '<p class="pause-keys">Esc — продолжить, стрелки и Enter — выбрать</p>');
+  }
+  $('b-pause').addEventListener('click', () => { unlockSound(); setPaused(!paused); $('b-pause').blur(); });
+
+  // «Пропустить» с монитора: мышкой или клавишей N — к следующему этапу партии
+  let skipAt = 0;
+  function skipStep() {
+    if (screen !== 'game' || !party || !party.active || paused) return;
+    const now = performance.now();
+    if (now - skipAt < 400) return;   // двойной клик не перескакивает через два этапа
+    skipAt = now;
+    if (party.skip()) play('select', { vol: 0.6, pitch: 1.2 });
+  }
+  $('b-skip').addEventListener('click', () => { unlockSound(); skipStep(); $('b-skip').blur(); });
 
   function menuNav(dir) {
     if (screen === 'title') {
@@ -690,7 +855,7 @@
     } else if (screen === 'lobby') {
       if (dir === 'back') { play('back'); go('title'); }
     } else if (screen === 'game') {
-      if (dir === 'back') { play('back'); go('lobby'); toast('Партию остановили'); }
+      if (dir === 'back') setPaused(true);
     }
   }
 
@@ -715,6 +880,19 @@
 
   window.addEventListener('keydown', (e) => {
     unlockSound();
+    if (screen === 'game' && !paused && e.code === 'KeyN' && !e.repeat) { e.preventDefault(); skipStep(); return; }
+    if (screen === 'game' && (e.code === 'Escape' || e.code === 'KeyP')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (paused) pauseNav('back'); else setPaused(true);
+      return;
+    }
+    if (paused) {
+      const pm = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', Backspace: 'back' };
+      const d = pm[e.code];
+      if (d) { e.preventDefault(); if (!e.repeat || d !== 'ok') pauseNav(d); }
+      return;
+    }
     if (!e.repeat && kbKey(e, true)) { e.preventDefault(); return; }
     if (e.repeat && kbOwner(e.code) && (screen === 'lobby' || screen === 'game')) { e.preventDefault(); return; }
     const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
@@ -853,6 +1031,7 @@
     const ready = on.filter((a) => a.ready).length;
     $('guest-foot').textContent = !list.length
       ? 'Пока никого. Наведите камеры на QR-код.'
+      : !on.length ? 'Все отошли — ждём, пока вернутся'
       : ready === on.length ? 'Все готовы' : 'Готовы ' + ready + ' из ' + on.length;
   }
 
@@ -875,7 +1054,7 @@
   function update(dt) {
     time += dt;
     if (party && party.active) {
-      party.update(dt);
+      if (!paused) party.update(dt);
       shake = Math.max(0, shake - dt * 30);
       return;
     }

@@ -260,6 +260,7 @@ ZH.registerGame({
 
       update(dt) {
         frame++;
+        for (const p of G.players) p.inp.bPressed = false;   // «Толчка» в этой игре нет (на клавиатуре Shift давал рывок)
         // подсказки и ливни
         if (statusT > 0) { statusT -= dt; if (statusT <= 0) G.status(''); }
         if (stormIdx < STORMS.length && G.time >= STORMS[stormIdx]) {

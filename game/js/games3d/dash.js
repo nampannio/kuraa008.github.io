@@ -588,6 +588,8 @@
       const tmpV = new V3();
       const bodies = [];
 
+      // всплывашка в кадре и ниже таймера/строки статуса (она ещё поднимается на ~66)
+      function popAt(text, pr, color) { G.popup(text, clamp(pr.x, 80, 1520), clamp(pr.y, 190, 800), color); }
       function camNear(x) { return Math.abs(x - cam.c.x) < 26; }
       function prog(p) {
         const d = p.data;
@@ -608,7 +610,7 @@
         d.J.spawn();
         fx.burst('drops', { x: b.x, y: cp.y + 0.3, z: b.z }, { color: p.color, n: 16, power: 0.9 });
         G.sfx('slurp', { vol: 0.4, pitch: 1.2 });
-        if (why) { const pr = G.three.project(tmpV.set(b.x, cp.y + 3, b.z)); G.popup(why, pr.x, pr.y, '#4D6BFE'); }
+        if (why) { const pr = G.three.project(tmpV.set(b.x, cp.y + 3, b.z)); popAt(why, pr, '#4D6BFE'); }
       }
 
       function knock(p, k, src) {
@@ -622,7 +624,7 @@
         G.buzz(p, 90);
         if (k.hot) {
           fx.burst('dust', { x: b.x, y: b.y - 0.6, z: b.z }, { n: 10, power: 0.9, color: '#9E9E9E' });
-          const pr = G.three.project(tmpV.set(b.x, b.y + 2.4, b.z)); G.popup('Горячо!', pr.x, pr.y, '#D7263D');
+          const pr = G.three.project(tmpV.set(b.x, b.y + 2.4, b.z)); popAt('Горячо!', pr, '#D7263D');
         }
         if (src !== 'dash') cam.trauma = Math.min(1, cam.trauma + 0.25);
       }
@@ -674,10 +676,14 @@
         const d = p.data;
         d.cp = i;
         const cp = cps[i];
-        if (cp.t < 0) { cp.t = 0; cp.flag.material.color.copy(K.color('#2EC4B6')); fx.burst('confetti', { x: cp.x0 + 2, y: cp.y + 4, z: -3.9 }, { n: 24, power: 0.7 }); }
+        if (cp.t < 0) {
+          cp.t = 0; cp.flag.material.color.copy(K.color('#2EC4B6')); fx.burst('confetti', { x: cp.x0 + 2, y: cp.y + 4, z: -3.9 }, { n: 24, power: 0.7 });
+          d.J.celebrate();   // первый у флажка — сальто на бегу (только картинка)
+          if (camNear(cp.x)) G.sfx('ding', { vol: 0.3, pitch: 1.3 });
+        }
         if (!p.bot) {
           G.sfx('coin', { vol: 0.4, pitch: 1 + i * 0.06 });
-          const pr = G.three.project(tmpV.set(d.b.x, d.b.y + 2.6, d.b.z)); G.popup('Флажок!', pr.x, pr.y, '#1E9E8F');
+          const pr = G.three.project(tmpV.set(d.b.x, d.b.y + 2.6, d.b.z)); popAt('Флажок!', pr, '#1E9E8F');
         }
       }
 
@@ -692,7 +698,7 @@
         G.sfx(pl === 1 ? 'fanfare' : 'ding', { vol: 0.6, pitch: pl === 1 ? 1.15 : 1 });
         G.buzz(p, 220);
         const pr = G.three.project(tmpV.set(b.x, b.y + 3, b.z));
-        G.popup(pl === 1 ? 'Первый!' : pl + '-е место', pr.x, pr.y, pl === 1 ? '#D7263D' : '#1E9E8F');
+        popAt(pl === 1 ? 'Первый!' : pl + '-е место', pr, pl === 1 ? '#D7263D' : '#1E9E8F');
         if (pl === 1) { cam.trauma = 0.4; cutAt = G.time + 20; G.status(p.name + ' у торта! Остальным — 20 секунд'); }
         if (pl === G.players.length && !endAt) endAt = G.time + 2.4;
       }
@@ -764,7 +770,7 @@
           if (!d.fallen && b.y < -7 + Math.min(0, cps[d.cp].y)) {
             d.fallen = true; d.falls++;
             const pr = G.three.project(tmpV.set(b.x, Math.max(b.y, cam.c.y - 6), b.z));
-            if (live) { G.popup('Плюх!', clamp(pr.x, 80, 1520), clamp(pr.y, 120, 800), '#D7263D'); G.sfx('whoosh', { vol: 0.35, pitch: 0.6 }); G.buzz(p, 160); }
+            if (live) { popAt('Плюх!', pr, '#D7263D'); G.sfx('whoosh', { vol: 0.35, pitch: 0.6 }); G.buzz(p, 160); }
           }
           if (d.fallen && b.y < -17 + Math.min(0, cps[d.cp].y)) respawn(p, null);
           // флажки и финиш
@@ -804,8 +810,9 @@
           x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, Math.max(gy, yy - 4)); y1 = Math.max(y1, yy);
         }
         const asp = camera.aspect || 16 / 9, th = Math.tan((camera.fov * PI / 180) / 2);
+        const tv = th * Math.min(1, asp / (16 / 9));   // HUD — в полосе 16:9; на 4:3 по высоте кадрируем по ней
         const tx = (x0 + x1) / 2 + 3, ty = (y0 + y1) / 2 + 2.2;
-        const needW = ((x1 - x0) / 2 + 8) / (th * asp), needH = ((y1 - y0) / 2 + 5) / th;
+        const needW = ((x1 - x0) / 2 + 8) / (th * asp), needH = ((y1 - y0) / 2 + 5) / tv;
         const td = clamp(Math.max(needW, needH), 19, 40);
         if (cam.first) { cam.c.set(tx, ty, 0); cam.d = td; cam.first = false; }
         const k = 1 - Math.exp(-3.2 * dt);
@@ -1027,19 +1034,28 @@
           const D = G.draw;
           const w = window.innerWidth, h = window.innerHeight, Sc = Math.min(w / 1600, h / 900);
           const vx0 = -(w - 1600 * Sc) / 2 / Sc, vx1 = 1600 - vx0;
-          // имена над головами
+          // имена над головами (соседние разводим, чтобы не слипались)
+          const tags = [];
+          ctx.font = '24px Pangolin, cursive';
           for (const p of G.players) {
             const d = p.data; if (!d.J) continue;
             const pr = G.three.project(d.J.top(tmpV));
             if (!pr.visible) continue;
             if (pr.x < vx0 + 30 || pr.x > vx1 - 30 || pr.y < -20 || pr.y > 920) continue;
-            D.text(ctx, p.name, pr.x, pr.y - 14, { size: 24, font: 'hand', color: '#FFFFFF', outline: 6, outlineColor: G.INK });
+            // подпись не залезает на таймер партии (по центру сверху) и «Раунд N из M» слева
+            const ny = Math.max(pr.y, pr.x > 430 && pr.x < 1170 ? 150 : 90);
+            tags.push({ p, x: pr.x, y: ny, w: ctx.measureText(p.name).width + 14, h: d.fin != null ? 64 : 30 });
+          }
+          K.declutter(tags, { gap: 2 });
+          for (const t of tags) {
+            const p = t.p, d = p.data, x = t.x + t.dx, ny = t.y + t.dy;
+            D.text(ctx, p.name, x, ny - 14, { size: 24, font: 'hand', color: '#FFFFFF', outline: 6, outlineColor: G.INK });
             if (d.fin != null) {
               const pl = order.indexOf(p) + 1;
-              ctx.beginPath(); ctx.arc(pr.x, pr.y - 46, 17, 0, PI * 2);
+              ctx.beginPath(); ctx.arc(x, ny - 46, 17, 0, PI * 2);
               ctx.fillStyle = pl === 1 ? '#FFE14D' : pl === 2 ? '#E8EAF2' : pl === 3 ? '#E2A15C' : '#FFFFFF'; ctx.fill();
               ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
-              D.text(ctx, String(pl), pr.x, pr.y - 45, { size: 18 });
+              D.text(ctx, String(pl), x, ny - 45, { size: 18 });
             }
           }
           // отставшие: стрелка у левого края с портретом

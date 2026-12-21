@@ -204,6 +204,7 @@ ZH.registerGame({
       idle(dt) { moveAndAnimate(dt, false); },
 
       update(dt) {
+        for (const p of G.players) p.inp.bPressed = false;   // кнопок нет: Shift на клавиатуре не должен давать рывок
         if (statusT > 0) { statusT -= dt; if (statusT <= 0) G.status(''); }
         // бонусы
         bonusT -= dt;
@@ -308,7 +309,7 @@ ZH.registerGame({
         }
 
         // полоса процентов
-        const by = Y0 + FH + 16, bh = 36;
+        const by = Y0 + FH + 10, bh = 26;      // выше полоски очков внизу экрана — не налезает
         ctx.fillStyle = 'rgba(43,26,61,0.9)'; ctx.fillRect(X0 + 6, by + 6, FW - 12, bh);
         ctx.fillStyle = '#FFF8E7'; ctx.fillRect(X0 + 0, by, FW, bh);
         let x = X0;
@@ -317,7 +318,7 @@ ZH.registerGame({
           const w = FW * counts[i] / TOTAL;
           if (w < 0.5) return;
           ctx.fillStyle = cols[i][0]; ctx.fillRect(x, by, w, bh);
-          if (w > 62) D.text(ctx, Math.round(100 * counts[i] / TOTAL) + '%', x + w / 2, by + bh / 2 + 1, { size: 22, color: '#FFFFFF', outline: 6 });
+          if (w > 62) D.text(ctx, Math.round(100 * counts[i] / TOTAL) + '%', x + w / 2, by + bh / 2 + 1, { size: 19, color: '#FFFFFF', outline: 5 });
           x += w;
         });
         ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeRect(X0, by, FW, bh);

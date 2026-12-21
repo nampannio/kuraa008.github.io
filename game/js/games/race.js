@@ -331,7 +331,21 @@ ZH.registerGame({
         }
         // желе: сверху вниз
         const ps = G.players.slice().sort((a, b) => a.data.lane - b.data.lane);
-        for (const p of ps) G.drawJelly(ctx, p);
+        // на тесных дорожках бирка над головой залезает на соседа сверху — подписываем имя сбоку, у спины
+        const side = n >= 6;
+        for (const p of ps) {
+          const d = p.data;
+          let emote = null;
+          if (d.slow > 0 && d.air <= 0 && d.fin == null) emote = 'Вязко!';
+          else if (d.air > AIRT * 0.5) emote = 'Уи-и!';
+          G.drawJelly(ctx, p, side ? { name: false, emote } : { emote });
+          if (side && p.jelly) {
+            const jx = p.jelly.x, jy = p.jelly.y;
+            ctx.font = '18px Pangolin, cursive';
+            const behind = jx - r - 10 - ctx.measureText(p.name).width > 46;   // на старте сзади места нет — пишем впереди
+            G.draw.text(ctx, p.name, behind ? jx - r - 10 : jx + r + 10, jy + r * 0.2, { size: 18, font: 'hand', align: behind ? 'right' : 'left', color: '#FFF8E7', outline: 5 });
+          }
+        }
       },
     };
   },

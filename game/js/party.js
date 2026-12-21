@@ -193,6 +193,40 @@
     this._pad({ layout: 'move', phase: 'off' });
   };
 
+  // пауза: закончить текущую мини-игру досрочно (места — как по таймеру)
+  Party.prototype.skipRound = function () {
+    if (!this.active) return false;
+    if (this.phase === 'play') {
+      try { if (this.game && this.game.timeUp) this.game.timeUp(); } catch (e) { console.error(e); }
+      if (this.phase === 'play') this._finishRound(null);
+      return true;
+    }
+    if (this.phase === 'intro') { this.t = Math.max(this.t, T.intro - 0.05); return true; }
+    return false;
+  };
+
+  // кнопка «Пропустить» на большом экране: сразу к следующему этапу
+  Party.prototype.skip = function () {
+    if (!this.active || (this.curtain && !this.curtain.out)) return false;
+    const ph = this.phase;
+    if (ph === 'vote') {
+      if (this.voteWin < 0) this._resolveVote();
+      else this.voteEnd = Math.min(this.voteEnd, this.t + CUR_IN);
+    } else if (ph === 'intro') this.t = Math.max(this.t, T.intro - 0.25);
+    else if (ph === 'play') return this.skipRound();
+    else if (ph === 'results') this.t = Math.max(this.t, T.results);
+    else if (ph === 'scores') this.t = Math.max(this.t, T.scores - CUR_IN);
+    else if (ph === 'awards') this.t = Math.max(this.t, 0.5 + this.awards.length * T.award + 2.2 - CUR_IN);
+    else if (ph === 'final') this.t = Math.max(this.t, T.final);
+    else return false;
+    return true;
+  };
+
+  // после паузы: отпустить все кнопки, чтобы ничего не «нажалось» само
+  Party.prototype.clearInputs = function () {
+    for (const p of this.players) Object.assign(p.inp, { x: 0, y: 0, a: false, b: false, aPressed: false, bPressed: false });
+  };
+
   Party.prototype.findPlayer = function (id) { return this.players.find((p) => p.id === id); };
 
   // сообщение с телефона во время партии
@@ -444,10 +478,14 @@
             if (!this.votes.has(p.id) && this.t >= p._vt) this.vote(p.id, (Math.random() * this.voteOpts.length) | 0);
             continue;
           }
+          // один шаг на одно отклонение стика; дрожание у порога не листает
           const x = p.inp.x, n = this.voteOpts.length;
-          if (x > 0.6 && p._vx <= 0.6) { p._vc = Math.min(n - 1, p._vc + 1); this._sfx('blip', { vol: 0.3 }); }
-          if (x < -0.6 && p._vx >= -0.6) { p._vc = Math.max(0, p._vc - 1); this._sfx('blip', { vol: 0.3 }); }
-          p._vx = x;
+          if (p._vx && Math.abs(x) < 0.35) p._vx = 0;
+          if (!p._vx && Math.abs(x) >= 0.7 && Math.abs(x) > Math.abs(p.inp.y) * 1.4) {
+            p._vx = x > 0 ? 1 : -1;
+            p._vc = clamp(p._vc + p._vx, 0, n - 1);
+            this._sfx('blip', { vol: 0.3 });
+          }
           if (p.inp.aPressed && this.t > 0.6) this.vote(p.id, p._vc);
         }
         const all = this.players.every((p) => this.votes.has(p.id));
@@ -843,7 +881,7 @@
       if (nw > cw - 60) ns = Math.max(22, Math.floor(ns * (cw - 60) / nw));
       draw.text(ctx, d.name, 0, -chh / 2 + 96, { size: ns });
       if (o.map) draw.text(ctx, 'Карта: ' + o.map.name, 0, -chh / 2 + 140, { size: 26, font: 'hand', color: CLOTH });
-      draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, -10, 0.8);
+      draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, o.map ? 4 : -10, o.map ? 0.68 : 0.8);
       ctx.save();
       ctx.translate(-cw / 2 + 28, 0);
       draw.wrap(ctx, d.goal || '', 0, 96, cw - 56, 30, { size: 24, font: 'hand', color: '#5D4E6D' });

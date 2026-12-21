@@ -391,9 +391,31 @@
     if (ctx.state !== 'running') {
       var p = ctx.resume();
       if (p && p.catch) p.catch(function () {});
+      // iOS: контекст «просыпается» окончательно, только если внутри жеста что-то прозвучало — тихий сэмпл
+      try {
+        var s = ctx.createBufferSource();
+        s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        s.connect(ctx.destination);
+        s.start(0);
+      } catch (e) {}
     }
     if (_musicOn) startMusic();
   }
+
+  // Создание AudioContext — самое дорогое место звука: на телефонах и в слабых браузерах оно
+  // блокирует страницу на десятки–сотни миллисекунд. Раньше это происходило на ПЕРВОМ касании
+  // джойстика/кнопки, и пульт «подвисал» как раз в момент нажатия. Теперь контекст создаётся
+  // заранее, в спокойный момент после загрузки (спящим — браузер это разрешает), а unlock()
+  // на жесте только будит его (resume — доли миллисекунды). Сами звуки синтезируются на лету
+  // узлами Web Audio и стоят ~0.1–2 мс, их прогревать не нужно.
+  function prewarm() {
+    if (ctx) return;
+    var go = function () { try { ensureContext(); } catch (e) {} };
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2500 });
+    else setTimeout(go, 800);
+  }
+  if (document.readyState === 'complete') setTimeout(prewarm, 300);
+  else window.addEventListener('load', function () { setTimeout(prewarm, 300); });
 
   // ---------- музыка ----------
   // Данные-ориентированные треки: шаг = 1/16, такт = 16 шагов.
@@ -676,6 +698,7 @@
     music: music,
     tracks: Object.keys(TRACKS),
     names: Object.keys(SOUNDS),
+    get state() { return ctx ? ctx.state : 'none'; },    // для отладки: none / suspended / running
     get volume() { return _volume; },
     set volume(v) {
       v = Number(v);

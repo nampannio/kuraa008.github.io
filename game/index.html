@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=18">
-  <link rel="stylesheet" href="css/host.css?v=18">
+  <link rel="stylesheet" href="css/kitchen.css?v=20">
+  <link rel="stylesheet" href="css/host.css?v=20">
 </head>
 <body data-screen="title" style="background:#FBE7CF">
 
@@ -54,25 +54,30 @@
 
   <!-- карточки поверх стола -->
   <section id="card" class="recipe" hidden></section>
+  <div id="gamebtns">
+    <button id="b-pause" class="magnet sm" type="button" title="Пауза (Esc или P)">Пауза</button>
+    <button id="b-skip" class="magnet sm" type="button" title="Пропустить (N)">Пропустить ⏭</button>
+  </div>
+  <section id="pause" class="recipe" hidden role="dialog" aria-modal="true" aria-label="Пауза"></section>
 
   <div id="toast" class="tag" hidden></div>
   <button id="sound-hint" class="tag" type="button">Кликни, чтобы включить звук</button>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="js/sfx.js?v=18"></script>
-  <script src="js/physics.js?v=18"></script>
-  <script src="js/wardrobe.js?v=18"></script>
-  <script src="js/jelly.js?v=18"></script>
-  <script src="js/fx.js?v=18"></script>
-  <script src="js/party.js?v=18"></script>
-  <script src="js/games/list.js?v=18"></script>
+  <script src="js/sfx.js?v=20"></script>
+  <script src="js/physics.js?v=20"></script>
+  <script src="js/wardrobe.js?v=20"></script>
+  <script src="js/jelly.js?v=20"></script>
+  <script src="js/fx.js?v=20"></script>
+  <script src="js/party.js?v=20"></script>
+  <script src="js/games/list.js?v=20"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="js/backdrop.js?v=18"></script>
-  <script src="js/stage3d.js?v=18"></script>
-  <script src="js/kit3d.js?v=18"></script>
-  <script src="js/games3d/list.js?v=18"></script>
-  <script src="js/net.js?v=18"></script>
-  <script src="js/host.js?v=18"></script>
+  <script src="js/backdrop.js?v=20"></script>
+  <script src="js/stage3d.js?v=20"></script>
+  <script src="js/kit3d.js?v=20"></script>
+  <script src="js/games3d/list.js?v=20"></script>
+  <script src="js/net.js?v=20"></script>
+  <script src="js/host.js?v=20"></script>
 </body>
 </html>

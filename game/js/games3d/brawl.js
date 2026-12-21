@@ -54,7 +54,7 @@
     id: 'brawl', dim: '3d',
     name: 'Желейная потасовка',
     goal: 'Вышиби всех с арены! Чем больше у желейки %, тем дальше она летит. У каждого 3 вишенки-жизни.',
-    controls: 'Джойстик — бег (вниз+прыжок — спрыгнуть с платформы) · «Прыжок» — ещё раз в воздухе: двойной · «Удар» — шлепок, в воздухе — плюх сверху (оглушает)',
+    controls: 'Джойстик — бег (вверх — тоже прыжок, вниз+прыжок — спрыгнуть с платформы) · «Прыжок» — ещё раз в воздухе: двойной · «Удар» — шлепок, в воздухе — плюх сверху (оглушает)',
     pad: { layout: 'move', a: 'Прыжок', b: 'Удар' },
     time: 75,
     elimination: true,
@@ -277,10 +277,14 @@
         if (!n) { mnx = -6; mxx = 6; mny = 0; mxy = 4; }
         // в кадре всегда середина арены и низ платформ — видно, где драться
         if (mnx > -5) mnx = -5; if (mxx < 5) mxx = 5; if (mny > -0.5) mny = -0.5; if (mxy < 5.5) mxy = 5.5;
+        mxy += 1.6;   // сверху — подписи над головами и таймер партии: им нужен запас
         var asp = camera.aspect || 16 / 9;
+        // HUD партии вписан в 16:9 по центру: на узком экране (4:3) он ниже края окна — кадр строим по этой полосе
+        var tanV = tanH * Math.min(1, asp / (16 / 9));
         var hw = (mxx - mnx) / 2 + 4.2, hh = (mxy - mny) / 2 + 3.6;
-        var d = Math.max(hw / (tanH * asp), hh / tanH, 19);
-        return { x: (mnx + mxx) / 2, y: Math.max(0, (mny + mxy) / 2 + 0.6), d: Math.min(d, 46) };
+        var d = Math.max(hw / (tanH * asp), hh / tanV, 19);
+        var dMax = 46 * Math.max(1, 1.5 / asp);   // портрет/узкий экран: можно отъехать дальше
+        return { x: (mnx + mxx) / 2, y: Math.max(0, (mny + mxy) / 2 + 0.6), d: Math.min(d, dMax) };
       }
       function camUpdate(dt, list, snap) {
         var a = camAim(list);
@@ -362,13 +366,24 @@
 
       function project(J) { return G.three.project(J.top(tmpV)); }
       function projectPt(x, y) { tmpV2.set(x, y, 0); return G.three.project(tmpV2); }
-      var lastPop = { t: -9, x: 0, y: 0 };
+      var recentPops = [];   // недавние всплывашки (время партии) — чтобы «Шлёп!»/«ПЛЮХ!» не ложились друг на друга
       function popupAt(text, x, y, color) {
         var s = projectPt(x, y); if (!s.visible) return;
-        var px = clamp(s.x, 80, 1520), py = clamp(s.y, 120, 760);
-        // всплывашки рядом и почти одновременно — разводим по высоте
-        if (clock - lastPop.t < 0.35 && Math.abs(px - lastPop.x) < 160 && Math.abs(py - lastPop.y) < 50) py = lastPop.y - 44;
-        lastPop.t = clock; lastPop.x = px; lastPop.y = py;
+        // сверху таймер и строка статуса (до y≈124), всплывашка ещё поднимается на ~66 — ниже 190 не опускаем
+        var px = clamp(s.x, 80, 1520), py = clamp(s.y, 190, 760), now = G.time + idleT;
+        for (var i = recentPops.length - 1; i >= 0; i--) if (now - recentPops[i].t > 0.7) recentPops.splice(i, 1);
+        var dir = 0;
+        for (var tries = 0; tries < 5; tries++) {
+          var hit = false;
+          for (i = 0; i < recentPops.length; i++) {
+            var q = recentPops[i], qy = q.y - (now - q.t) * 60;   // старая уже поднялась (партия двигает их на 60/с)
+            if (Math.abs(px - q.x) < 170 && Math.abs(py - qy) < 46) { hit = true; break; }
+          }
+          if (!hit) break;
+          if (!dir) dir = py - 48 < 190 ? 1 : -1;   // разводим по высоте (у верхнего края — вниз)
+          py = clamp(py + dir * 48, 190, 820);
+        }
+        recentPops.push({ t: now, x: px, y: py });
         G.popup(text, px, py, color);
       }
       function burst(kind, x, y, z, o) { tmpV2.set(x, y, z || 0); fx.burst(kind, tmpV2, o); }
@@ -641,7 +656,10 @@
         if (d.pinT > 0) { d.pinT -= dt; if (d.pinT <= 0) d.pin = 0; }
         if (d.pinPivot) d.pinPivot.visible = d.pin > 0;
         if (b.grounded) { d.dbl = false; d.coy = 0.11; } else d.coy -= dt;
-        if (inp.aPressed) d.buf = 0.12; else d.buf -= dt;
+        // джойстик/клавиша вверх — тоже прыжок (с клавиатуры W/↑ — привычно для платформера); только нажатие, не удержание
+        var upNow = (+inp.y || 0) < -0.65, upPress = upNow && !d.upHeld, jumpPress = inp.aPressed || upPress;
+        d.upHeld = upNow;
+        if (jumpPress) d.buf = 0.12; else d.buf -= dt;
         var slick = SLIPPY && b.grounded && b.onMain;
         if (pan && b.grounded && b.onMain) b.vx += GRAV * Math.sin(pan.a) * 0.75 * dt;   // съезжает по наклону
         if (d.stun > 0) {   // оглушён: катится
@@ -670,14 +688,14 @@
           else if (d.coy > 0) {
             b.vy = 13; d.buf = 0; d.coy = 0; b.grounded = false;
             G.sfx('boing', { vol: 0.32, pitch: 0.9 + Math.random() * 0.2 });
-          } else if (inp.aPressed && !d.dbl) {
+          } else if (jumpPress && !d.dbl) {
             d.dbl = true; d.buf = 0; b.vy = 12.5;
             G.sfx('boing', { vol: 0.32, pitch: 1.45 });
             d.J.poke(0, 0, 0.4); d.J.squash(0.25);
             burst('ring', b.x, b.y - 0.9, 0, { color: '#FFFFFF', radius: 1.2, power: 0.4 });
           }
         }
-        if (!inp.a && b.vy > 0 && !d.dbl) b.vy -= 42 * dt;   // отпустил — прыжок ниже
+        if (!inp.a && !upNow && b.vy > 0 && !d.dbl) b.vy -= 42 * dt;   // отпустил — прыжок ниже
         if (inp.bPressed && d.lag <= 0) {
           var below = surfaceBelow(b.x, b.y - b.r, d.dropT > 0);
           var hgt = below == null ? 99 : b.y - b.r - below;
@@ -715,9 +733,11 @@
         if (killer) {
           killer.data.kos++; syncScore(killer);
           var ks = project(killer.data.J);
-          if (ks.visible) G.popup('+1', ks.x, ks.y - 30, '#1E9E8F');
+          if (ks.visible) G.popup('+1', ks.x, Math.max(190, ks.y - 30), '#1E9E8F');
           G.sfx('coin', { vol: 0.45, pitch: 1.2 });
           popupAt('Вылет!', ex, ey, CLOTH);
+          // победитель радуется: сальто на месте (только картинка, физику не трогает)
+          if (killer.data.J && !killer.data.ko && !killer.out) killer.data.J.celebrate();
         } else popupAt(pickA(['Сам упал!', 'Ой-ой!', 'Скользко!']), ex, ey, '#9B5DE5');
         syncScore(p);
         burst('drops', ex, ey, 0, { color: p.color, n: 14, power: 0.9 });
@@ -981,6 +1001,9 @@
           var s = project(d.J);
           if (!s.visible) continue;
           var x = s.x, y = s.y;
+          // подпись не лезет на таймер партии (по центру сверху, до y≈76) и на «Раунд N из M» слева
+          var minY = x > 430 && x < 1170 ? 162 : 104;
+          if (y < minY) y = minY;
           var pop = d.pctPop, sz = 30 + pop * 14;
           ctx.save();
           if (d.inv > 0 && !G.frozen) ctx.globalAlpha = 0.6;

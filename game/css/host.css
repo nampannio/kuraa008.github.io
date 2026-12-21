@@ -274,7 +274,7 @@ body[data-screen="game"] #kb-join { display: none; }
   font-size: 0.9em;
   text-align: center;
 }
-body[data-screen="game"] #kbhint { opacity: 0.85; font-size: 14px; bottom: auto; top: 1.2vh; left: auto; right: 1.4vw; transform: none; }
+body[data-screen="game"] #kbhint { opacity: 0.8; font-size: 13px; bottom: auto; top: 10.5vh; left: auto; right: 1.4vw; transform: none; }
 body:not([data-screen="lobby"]):not([data-screen="game"]) #kbhint { display: none; }
 
 /* ---------- экран игры открыт с телефона ---------- */
@@ -310,3 +310,47 @@ body.has-kb #kb-join { display: none; }
 }
 .book-item:disabled { opacity: 0.5; cursor: not-allowed; }
 #card.book { max-height: 88vh; }
+
+/* ---------- пауза во время партии ---------- */
+#gamebtns {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 6;
+  display: none;
+  gap: 10px;
+}
+#gamebtns .magnet { opacity: 0.85; }
+#gamebtns .magnet:hover, #gamebtns .magnet:focus-visible { opacity: 1; }
+#b-pause { --c: #FFE9A8; }
+#b-skip { --c: #BDEBFF; }
+body[data-screen="game"] #gamebtns { display: flex; }
+body.is-paused #gamebtns { display: none; }
+body.is-paused::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  background: rgba(43, 26, 61, 0.45);
+}
+#pause {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 8;
+  width: min(520px, 86vw);
+  max-height: 88vh;
+  overflow: auto;
+  transform: translate(-50%, -50%) rotate(-0.8deg);
+  font-size: clamp(17px, 1.5vw, 22px);
+  line-height: 1.3;
+  padding-top: 22px;
+  animation: drop-in 0.3s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+#pause[hidden] { display: none; }
+#pause h2 { font-size: clamp(30px, 2.8vw, 44px); line-height: 1.1; }
+#pause .muted { color: #5D4E6D; margin: 6px 0 16px; }
+.pause-list { display: flex; flex-direction: column; gap: 12px; }
+.pause-list .magnet { width: 100%; justify-content: center; font-size: clamp(18px, 1.6vw, 24px); }
+.pause-list .magnet.is-on { transform: translate(-3px, -3px) rotate(-1deg); box-shadow: 8px 8px 0 var(--plum); outline: 4px solid var(--mint); outline-offset: 2px; }
+.pause-keys { margin-top: 16px; font-size: 15px; color: #5D4E6D; text-align: center; }

@@ -54,6 +54,12 @@
 
    KIT3D.dispose(object3d) — освободить геометрии/материалы/текстуры (общие кэши не трогает). Желейки внутри тоже освобождаются.
 
+   ПОДПИСИ НАД ГОЛОВАМИ (2D)
+     KIT3D.declutter([{ x, y, w, h }, ...], { axis: 'y'|'x', gap }) — разводит рамки подписей, чтобы имена соседей не слипались:
+        x — середина, y — низ подписи; ставит каждому dx/dy (axis 'y' — поднимает верхние, 'x' — раздвигает вбок).
+   КАДР И HUD: таймер и счёт партии рисуются в полосе 16:9 по центру окна; на узком экране (4:3) кадрируйте по высоте этой полосы
+     (tan(fov/2) · min(1, aspect / (16/9))) — так делает KIT3D.partyCam.
+
    Пример цикла игры:
      update(dt) { for (const p of G.players) { if (!p.out) KIT3D.move(p.data.b, p.inp, cam.yaw, { dt }); }
                   KIT3D.step(bodies, dt, { groundAt, solids }); for (const p of G.players) p.data.J.update(dt, { body: p.data.b });
@@ -766,7 +772,8 @@
     else if (o.bg) scene.background = C(o.bg);
     scene.environment = envTex();
     if (o.fog !== false) scene.fog = new THREE.Fog(C(o.fogColor || '#FFDDB8'), o.fogNear || 60, o.fogFar || 170);
-    var camera = new THREE.PerspectiveCamera(o.fov || 40, 16 / 9, 0.1, 600);
+    // пропорции окна сразу: первый «снимок» камеры (snap на старте) уже под реальный экран, без отъезда на первых кадрах
+    var camera = new THREE.PerspectiveCamera(o.fov || 40, (window.innerWidth / Math.max(1, window.innerHeight)) || 16 / 9, 0.1, 600);
     camera.position.set(0, 16, 22); camera.lookAt(0, 0, 0);
     var L = o.lights === false ? null : lights(scene, o);
     return { scene: scene, camera: camera, lights: L };
@@ -1822,7 +1829,8 @@
       }
       var fov = camera.fov * PI / 180, asp = camera.aspect || 16 / 9;
       var needW = (hx + cam.margin) / (Math.tan(fov / 2) * asp);
-      var needH = (hz * Math.sin(cam.pitch) + cam.margin * 1.2) / Math.tan(fov / 2);
+      // HUD партии вписан в 16:9 по центру окна: на узком экране (4:3) по высоте кадрируем по этой полосе
+      var needH = (hz * Math.sin(cam.pitch) + cam.margin * 1.2) / (Math.tan(fov / 2) * Math.min(1, asp / (16 / 9)));
       cam.wantDist = clamp(Math.max(needW, needH, cam.minDist), cam.minDist, cam.maxDist);
       return true;
     }
@@ -2236,8 +2244,47 @@
     }
   }
 
+  /* ======================= ПОДПИСИ НАД ГОЛОВАМИ: РАЗВЕСТИ ======================= */
+  // list: [{ x, y, w, h }] в координатах 2D-холста; x — середина, y — НИЗ подписи (она занимает y-h..y).
+  // Ставит каждому dx/dy так, чтобы рамки не налезали. axis 'y' — поднимать верхние (по умолчанию), 'x' — раздвигать вбок.
+  function declutter(list, o) {
+    o = o || {};
+    var gap = o.gap == null ? 2 : o.gap, n = list.length, i, j, a, b;
+    for (i = 0; i < n; i++) { list[i].dx = 0; list[i].dy = 0; }
+    function vOver(a, b) { var ay = a.y + a.dy, by = b.y + b.dy; return ay - a.h < by + gap && by - b.h < ay + gap; }
+    if (o.axis === 'x') {
+      for (var pass = 0; pass < 4; pass++) {
+        var moved = false;
+        for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
+          a = list[i]; b = list[j];
+          if (!vOver(a, b)) continue;
+          var ax = a.x + a.dx, bx = b.x + b.dx, need = (a.w + b.w) / 2 + gap - Math.abs(ax - bx);
+          if (need <= 0) continue;
+          var s = ax < bx || (ax === bx && i < j) ? 1 : -1;
+          a.dx -= s * need / 2; b.dx += s * need / 2; moved = true;
+        }
+        if (!moved) break;
+      }
+      return list;
+    }
+    var ord = list.slice().sort(function (p, q) { return q.y - p.y; });   // снизу вверх: нижние остаются на месте
+    for (i = 1; i < ord.length; i++) {
+      a = ord[i];
+      for (var k = 0; k < ord.length; k++) {
+        var hit = false;
+        for (j = 0; j < i; j++) {
+          b = ord[j];
+          if (Math.abs((a.x + a.dx) - (b.x + b.dx)) < (a.w + b.w) / 2 + gap && vOver(a, b)) { a.dy = (b.y + b.dy) - b.h - gap - a.y; hit = true; }
+        }
+        if (!hit) break;
+      }
+    }
+    return list;
+  }
+
   window.KIT3D = {
     ok: true,
+    declutter: declutter,
     color: C, mat: mat, outline: addOutline, gingham: gingham,
     scene: makeScene, lights: lights,
     jelly: function (look, o) { return new Jelly3(look, o); }, Jelly: Jelly3,

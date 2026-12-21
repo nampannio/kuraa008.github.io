@@ -1098,6 +1098,21 @@ canvas:focus-visible {
   .cat, .cell, .opt, .bubble, #stick-hint, #stick-plate { transition: none; }
 }
 
+/* узкий телефон в игре: желе, бирка, «Эмоции» и пауза в одну строку — бирке с именем нужно место */
+@media (max-width: 420px) and (orientation: portrait) {
+  #v-pad[data-mode="game"] #bar { column-gap: 6px; }
+  #v-pad[data-mode="game"] #me-frame { width: 64px; height: 64px; }
+  #v-pad[data-mode="game"][data-layout="none"] #me-frame { width: 88px; height: 88px; }
+  #v-pad[data-mode="game"] #me-tag { padding-left: 31px; padding-right: 6px; }
+  #v-pad[data-mode="game"] #me-name { font-size: 19px; }
+  #v-pad[data-mode="game"] #me-room { white-space: nowrap; font-size: 13px; }
+  #v-pad[data-mode="game"] #b-emote { padding: 4px 9px; font-size: 14px; }
+}
+/* низкий альбомный экран: подсказка «Води пальцем» не помещается под маленьким джойстиком */
+@media (orientation: landscape) and (max-height: 540px) {
+  #v-pad[data-phase="intro"] #stick-hint { display: none; }
+}
+
 /* ---------- голосование за игру ---------- */
 #v-pad[data-layout="vote"] #stick,
 #v-pad[data-layout="vote"] #btns { display: none; }
@@ -1151,6 +1166,39 @@ canvas:focus-visible {
 #g-ready { margin-top: 8px; font-size: 17px; color: #B0213A; }
 @media (orientation: landscape) and (max-height: 500px) {
   #vote { flex-direction: row; align-items: stretch; }
-  .vote-card { flex: 1 1 0; padding: 12px 12px 30px; }
+  .vote-card { flex: 1 1 0; min-width: 0; padding: 12px 12px 30px; }
+  .vote-card b { font-size: clamp(15px, 2.7vw, 24px); overflow-wrap: anywhere; }
+  .vote-card span { font-size: 15px; }
   .vote-card .d3 { top: auto; bottom: 8px; translate: none; }
+}
+
+/* ---------- пауза ---------- */
+#b-pause { display: none; min-width: 48px; min-height: 44px; font-size: 16px; letter-spacing: -2px; }
+#v-pad[data-mode="game"] #b-pause:not([hidden]) { display: inline-flex; }
+#pausebox[hidden] { display: none !important; }
+#v-pad.is-paused #stick, #v-pad.is-paused #btns, #v-pad.is-paused #vote,
+#v-pad.is-paused #watch, #v-pad.is-paused #result, #v-pad.is-paused #mash-hint { display: none !important; }
+#pausebox {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left));
+  min-height: 0;
+  overflow: auto;
+}
+#pausebox > .tag { align-self: center; padding: 10px 20px 12px 34px; font-size: clamp(26px, 8vw, 40px); }
+#pause-sub { text-align: center; font-size: 18px; }
+#pause-list { display: flex; flex-direction: column; gap: 10px; }
+#pause-list .magnet { width: 100%; min-height: 56px; justify-content: center; font-size: 20px; }
+#pause-list .magnet.set { justify-content: space-between; }
+#pause-list .magnet.set b { font-weight: 400; color: #B0213A; }
+@media not all and (orientation: landscape) and (max-height: 540px) {
+  #v-pad[data-mode="game"] #bar {
+    grid-template-areas: "me tag emote pause";
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+  #b-pause { grid-area: pause; }
 }

@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=18">
-  <link rel="stylesheet" href="css/pad.css?v=18">
+  <link rel="stylesheet" href="css/kitchen.css?v=20">
+  <link rel="stylesheet" href="css/pad.css?v=20">
 </head>
 <body class="gingham">
 
@@ -92,6 +92,7 @@
       <div class="bar-r">
         <button id="b-ready" class="magnet ready" type="button" aria-pressed="false"><span class="check" aria-hidden="true"></span><span>Готов</span></button>
         <button id="b-emote" class="magnet sm" type="button" aria-expanded="false" aria-controls="emotes">Эмоции</button>
+        <button id="b-pause" class="magnet sm" type="button" aria-label="Пауза">❚❚</button>
       </div>
     </header>
 
@@ -112,6 +113,11 @@
 
     <section id="play" class="boards">
       <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
+      <div id="pausebox" hidden role="dialog" aria-label="Пауза">
+        <strong class="tag">Пауза</strong>
+        <span id="pause-sub"></span>
+        <div id="pause-list"></div>
+      </div>
       <div id="vote" hidden role="group" aria-label="Выбор игры"></div>
       <div id="watch" hidden>
         <strong id="watch-big" class="tag">Смотри на экран</strong>
@@ -154,11 +160,11 @@
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=18"></script>
-  <script src="js/physics.js?v=18"></script>
-  <script src="js/wardrobe.js?v=18"></script>
-  <script src="js/jelly.js?v=18"></script>
-  <script src="js/net.js?v=18"></script>
-  <script src="js/pad.js?v=18"></script>
+  <script src="js/sfx.js?v=20"></script>
+  <script src="js/physics.js?v=20"></script>
+  <script src="js/wardrobe.js?v=20"></script>
+  <script src="js/jelly.js?v=20"></script>
+  <script src="js/net.js?v=20"></script>
+  <script src="js/pad.js?v=20"></script>
 </body>
 </html>

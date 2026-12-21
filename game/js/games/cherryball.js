@@ -7,6 +7,7 @@ ZH.registerGame({
   controls: 'Джойстик — бег, «Прыжок», «Толчок» — сильный удар по вишне (джойстик вверх — навесом)',
   pad: { layout: 'move', a: 'Прыжок', b: 'Толчок' },
   time: 75,
+  team: true,                 // очки за место команды (5 победителям, 2 проигравшим, ничья — по 3), а не «5-е место» всей проигравшей четвёрке
 
   create(G) {
     const FLOOR = 800;
@@ -25,6 +26,7 @@ ZH.registerGame({
     let ballRot = 0;
     let ballPrevVy = 0;
     let lastTouch = null;
+    let heatSaidT = 0;
     let pause = 0;          // пауза после гола
     let goalShow = null;    // { team, own, t }
     let shownScore = [0, 0];
@@ -150,8 +152,9 @@ ZH.registerGame({
         for (const p of G.players) {
           const b = p.body;
           if (!b || p.out) continue;
-          if (b.x < JAR_W - 30 && b.y > FLOOR - JAR_H) b.vx += 2200 * dt;
-          if (b.x > 1600 - JAR_W + 30 && b.y > FLOOR - JAR_H) b.vx -= 2200 * dt;
+          // (раньше скорость лишь подталкивали, а тормоз контроллера гасил толчок — стоящий без дела игрок оставался вратарём)
+          if (b.x < JAR_W - 30 && b.y > FLOOR - JAR_H) b.vx = Math.max(b.vx, 420);
+          if (b.x > 1600 - JAR_W + 30 && b.y > FLOOR - JAR_H) b.vx = Math.min(b.vx, -420);
           // стеклянный бок банки скользкий — на нём не устоять
           if (b.ground && b.ground.tag === 'jartop') b.x += (b.x < 800 ? 1 : -1) * 260 * dt;
           if (p.jelly && ball) p.jelly.lookAt(ball.x, ball.y);
@@ -201,7 +204,10 @@ ZH.registerGame({
           G.sfx('boing', { vol: 0.6, pitch: 1.1 }); G.shake(3);
           G.burst('stars', ball.x, ball.y, { n: 8, power: 0.8, angle: dir > 0 ? 0 : Math.PI });
           G.status('Вишню понесло!');
+          heatSaidT = 2;
         }
+        // подсказка не висит до конца раунда (раньше оставалась и на экране итогов)
+        if (heatSaidT > 0 && (heatSaidT -= dt) <= 0 && G.statusText === 'Вишню понесло!') G.status('');
         if (ball.y > FLOOR - JAR_H + 20) {
           if (ball.x < GOAL_DEPTH) goal(0);
           else if (ball.x > 1600 - GOAL_DEPTH) goal(1);
@@ -312,7 +318,17 @@ ZH.registerGame({
         drawJar(ctx, 1);
         for (const p of G.players) drawFeetMark(ctx, p);
         if (ball) drawBallShadow(ctx);
-        G.drawJellies(ctx, { skipOut: true });
+        // после гола забившие радуются, пропустившие вздыхают (реплика над головой ~1.6 с)
+        const cheer = goalShow && goalShow.t < 1.6 ? goalShow : null;
+        for (const p of G.players) {
+          if (p.out || !p.jelly) continue;
+          let emote = null;
+          if (cheer && p.data.team != null) {
+            if (p.data.team === cheer.team) emote = cheer.own ? 'Спасибо!' : (G.players.indexOf(p) % 2 ? 'Гол!' : 'Ура!');
+            else emote = cheer.own ? 'Ой-ой…' : 'Эх…';
+          }
+          G.drawJelly(ctx, p, { emote });
+        }
         if (ball) drawCherry(ctx);
         drawJarFront(ctx, 0);
         drawJarFront(ctx, 1);

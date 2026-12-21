@@ -240,14 +240,16 @@
       });
 
       /* ---------------- камера: неподвижный угол, плавный сдвиг/отъезд ---------------- */
-      var PITCH = 1.04, CAM_DZ = -0.4, CAM_PADZ = 4.2, camC = new V3(0, 0, CAM_DZ), cam = { dist: 34, trauma: 0 };
+      var PITCH = 1.04, CAM_DZ = -1.1, CAM_PADZ = 5.0, camC = new V3(0, 0, CAM_DZ), cam = { dist: 34, trauma: 0 };
       function camUpdate(dt, snap) {
         // вся столешница всегда в кадре (как 2D-карта); камера лишь чуть тянется к игрокам
         var n = 0, sx = 0, sz = 0, i, b;
         for (i = 0; i < G.players.length; i++) { b = G.players[i].data.b; if (!b) continue; n++; sx += b.x; sz += b.z; }
         var tx = n ? clamp(sx / n * 0.12, -1.5, 1.5) : 0, tz = (n ? clamp(sz / n * 0.1, -1, 1) : 0) + CAM_DZ;
         var tf = Math.tan(camera.fov * Math.PI / 360), asp = camera.aspect || 16 / 9;
-        var want = Math.max((HX + 1.2) / (tf * asp), (HZ * 0.87 + CAM_PADZ) / tf);
+        // HUD партии вписан в 16:9 по центру окна: на узком экране (4:3) кадр строим по этой полосе, иначе дальний ряд под таймером
+        var tv = tf * Math.min(1, asp / (16 / 9));
+        var want = Math.max((HX + 1.2) / (tf * asp), (HZ * 0.87 + CAM_PADZ) / tv);
         var k = snap ? 1 : 1 - Math.exp(-2.2 * dt);
         camC.x += (tx - camC.x) * k; camC.z += (tz - camC.z) * k;
         cam.dist += (want - cam.dist) * (snap ? 1 : 1 - Math.exp(-1.6 * dt));
@@ -423,12 +425,15 @@
         cam.trauma = Math.min(1, cam.trauma + 0.3);
         G.buzz(v, 220); G.buzz(killer, 60);
         var pr = T3.project(_v.set(b.x, 2.4, b.z));
-        G.popup('Заляп!', pr.x, pr.y, TEAMS[kt].col);
+        G.popup('Заляп!', clamp(pr.x, 80, 1520), clamp(pr.y, 190, 820), TEAMS[kt].col);
         if (killer.data.streak >= 3 && killer.data.b) {
           var pk = T3.project(_v.set(killer.data.b.x, 3.2, killer.data.b.z));
-          G.popup('Серия ×' + killer.data.streak + '!', pk.x, pk.y - 30, '#FFB627');
+          G.popup('Серия ×' + killer.data.streak + '!', pk.x, Math.max(190, pk.y - 30), '#FFB627');
           if (killer.data.streak === 3) G.sfx('coin', { vol: 0.5 });
+          fx.burst('confetti', { x: killer.data.b.x, y: 2.6, z: killer.data.b.z }, { n: 14, power: 0.5, colors: [TEAMS[kt].col, '#FFFFFF', '#FFD23F'] });
         }
+        // заляпал — радуется (сальто только картинкой, бег не мешает); кувырок не перебиваем
+        if (killer.data.J && !killer.data.dead && killer.data.rollT < 0) killer.data.J.celebrate();
         feed.unshift({ k: killer, v: v, t: 0 }); if (feed.length > 4) feed.length = 4;
       }
       function respawn(p) {
@@ -712,7 +717,9 @@
             greeted = true;
             for (var i = 0; i < G.players.length; i++) if (G.players[i].data.J) G.players[i].data.J.lookAt(null);
             var a = teams[0].members.length, b = teams[1].members.length;
-            setStatus(a === b ? 'Клубничные против мятных!' : 'У ' + TEAMS[a < b ? 0 : 1].who + ' меньше желе — зато они быстрее возрождаются!', 3.5);
+            // коротко: длинная строка статуса залезает под счёт команд по бокам от таймера
+            setStatus(a === b ? 'Клубничные против мятных!' : !a || !b ? 'Тренировка: крась пол вареньем!'
+              : TEAMS[a < b ? 0 : 1].name + ': вас меньше — быстрее возрождаетесь!', 3.5);
           }
           if (statusT > 0) { statusT -= dt; if (statusT <= 0) setStatus(''); }
           if (!warned && G.left <= 10) { warned = true; setStatus('10 секунд! Больше пола в варенье = +' + FLOOR_BONUS + ' очка', 4); }
@@ -751,13 +758,20 @@
 
         draw: function (ctx) {
           var D = G.draw, i, p, d, t;
-          // имена, капли здоровья и запас варенья над головами
+          // имена, капли здоровья и запас варенья над головами; соседние подписи разводим, чтобы не слипались
+          var tags = [];
+          ctx.font = '21px Pangolin, cursive';
           for (i = 0; i < G.players.length; i++) {
             p = G.players[i]; d = p.data; if (!d.J || !d.b) continue;
-            var tm = TEAMS[d.team];
             if (d.dead) _v.set(d.b.x, 0.8, d.b.z); else d.J.top(_v);
             var pr = T3.project(_v); if (!pr.visible) continue;
-            var x = pr.x, y = pr.y;
+            tags.push({ p: p, x: pr.x, y: pr.y + 12, w: Math.max(56, ctx.measureText(p.name).width + 10), h: 54 });
+          }
+          K.declutter(tags, { gap: 1 });
+          for (var ti = 0; ti < tags.length; ti++) {
+            p = tags[ti].p; d = p.data;
+            var tm = TEAMS[d.team];
+            var x = tags[ti].x + tags[ti].dx, y = tags[ti].y + tags[ti].dy - 12;
             D.text(ctx, p.name, x, y - 30, { size: 21, font: 'hand', color: '#FFFFFF', outline: 5, outlineColor: tm.dark });
             if (d.dead) {
               var left = Math.max(0, d.respT - d.deadT);

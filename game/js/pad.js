@@ -266,8 +266,47 @@
       case 'result': applyResult(msg); break;
       case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); liveBuzz(); break;
       case 'toast': if (msg.text) toast(msg.text); break;
+      case 'pause': applyPause(msg); break;
       default: break;
     }
+  }
+
+  /* пауза: главный управляет меню, остальные могут только продолжить */
+  function applyPause(msg) {
+    S.pause = msg.on ? {
+      vip: !!msg.vip,
+      view: msg.view === 'settings' ? 'settings' : 'main',
+      items: (Array.isArray(msg.items) ? msg.items : []).slice(0, 8).map((it) => ({
+        id: String((it && it.id) || '').slice(0, 24), label: String((it && it.label) || '').slice(0, 30), val: it && it.val != null ? String(it.val).slice(0, 24) : null,
+      })),
+    } : null;
+    if (S.pause) releaseInput();
+    renderPause();
+  }
+
+  function renderPause() {
+    const box = $('pausebox');
+    const on = !!S.pause && inGame();
+    box.hidden = !on;
+    $('v-pad').classList.toggle('is-paused', on);
+    $('b-pause').hidden = !inGame() || on;
+    if (!on) return;
+    $('pause-sub').textContent = S.pause.view === 'settings' ? 'Настройки — меняются сразу' : (S.pause.vip ? 'Ты главный — выбирай' : 'Ждём главного или жми «Продолжить»');
+    const list = $('pause-list');
+    list.textContent = '';
+    S.pause.items.forEach((it) => {
+      const b = el('button', 'magnet' + (it.val != null ? ' set' : ''));
+      b.type = 'button';
+      b.appendChild(el('span', '', it.label));
+      if (it.val != null) b.appendChild(el('b', '', it.val));
+      if (it.id === 'resume') b.style.setProperty('--c', '#8EDB4F');
+      if (it.id === 'lobby' || it.id === 'title') b.style.setProperty('--c', '#FF6F91');
+      b.addEventListener('click', () => {
+        vib(15);
+        send(it.id === 'resume' ? { t: 'cmd', c: 'resume' } : { t: 'cmd', c: 'pact', id: it.id });
+      });
+      list.appendChild(b);
+    });
   }
 
   function applyScreen(msg) {
@@ -278,8 +317,10 @@
     if ('vip' in msg) S.vip = !!msg.vip;
     if ('ready' in msg) S.ready = !!msg.ready;
     if (msg.settings && typeof msg.settings === 'object') Object.assign(S.settings, msg.settings);
+    if (S.screen !== 'game') S.pause = null;
     renderPad();
     renderSheet();
+    renderPause();
   }
 
   /* ---------- вход ---------- */
@@ -870,6 +911,7 @@
     $('vipbar').hidden = !(hint || vipLobby);
     if (!vipLobby) closeSheet(true);
     renderGame(game);
+    renderPause();
   }
 
   /* схема пульта под текущую мини-игру */
@@ -1501,6 +1543,7 @@
     $('b-ward').addEventListener('click', () => { releaseInput(); showView('ward'); });
     $('b-ready').addEventListener('click', toggleReady);
     $('b-emote').addEventListener('click', toggleEmotes);
+    $('b-pause').addEventListener('click', () => { vib(20); send({ t: 'cmd', c: 'pause' }); });
     $('b-start').addEventListener('click', () => { send({ t: 'cmd', c: 'start' }); vib(30); });
     $('b-set').addEventListener('click', openSheet);
     $('sheet-close').addEventListener('click', () => closeSheet(false));
