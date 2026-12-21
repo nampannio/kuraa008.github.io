@@ -834,8 +834,8 @@ canvas:focus-visible {
   #vipbar { padding-bottom: 8px; }
   .vip-row { max-width: 560px; }
   #play { padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-  #btns { gap: 14px; max-width: 360px; flex-direction: row; }
-  #btns .magnet { min-height: 0; font-size: clamp(22px, 4.2vw, 32px); }
+  #btns { gap: 14px; max-width: 420px; flex: 1.35 1 0; flex-direction: row; }
+  #btns .magnet { min-height: 0; min-width: 0; font-size: clamp(20px, 3.8vw, 30px); }
   #btns #b-jump { flex-grow: 1.2; }
   #emotes { left: 14px; right: 14px; }
   #stick-hint { font-size: 15px; }
@@ -889,7 +889,8 @@ canvas:focus-visible {
 }
 #g-title { font-family: "Dela Gothic One", sans-serif; font-size: 17px; line-height: 1.15; }
 #g-goal { margin-top: 2px; font-size: 15px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ginfo[data-phase="intro"] { padding: 12px 16px 14px; animation: g-pop 0.5s cubic-bezier(.2, 1.6, .4, 1); }
+#ginfo[data-phase="intro"] { padding: 12px 16px 14px; }
+#ginfo.is-pop { animation: g-pop 0.5s cubic-bezier(.2, 1.6, .4, 1); }
 #ginfo[data-phase="intro"] #g-title { font-size: 28px; }
 #ginfo[data-phase="intro"] #g-goal { margin-top: 6px; font-size: 21px; line-height: 1.2; white-space: normal; }
 #ginfo[data-phase="play"] #g-goal { font-size: 14px; opacity: 0.85; }
@@ -1011,12 +1012,88 @@ canvas:focus-visible {
   #b-ready { font-size: 20px; }
 }
 
+
+/* ---------- полировка: заставка, ожидание, результат ---------- */
+#g-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+#g-keys .k {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 12px 4px 5px; font-size: 18px; line-height: 1;
+  background: var(--paper); border: var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--plum);
+  animation: k-in 0.45s cubic-bezier(.2, 1.7, .4, 1) both;
+}
+#g-keys .k:nth-child(2) { animation-delay: 0.08s; }
+#g-keys .k:nth-child(3) { animation-delay: 0.16s; }
+#g-keys .k b {
+  display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 4px;
+  font-family: "Dela Gothic One", sans-serif; font-size: 16px; font-weight: 400;
+  border: var(--ink); border-radius: 50%; background: var(--c, #fff);
+}
+#g-keys .k-stick b { --c: #fff; }
+#g-keys .k-a b { --c: #FFB627; }
+#g-keys .k-b b { --c: #FF4F79; }
+#g-keys .k-watch b { --c: var(--butter); }
+@keyframes k-in { 0% { transform: translateY(10px) scale(0.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+#watch-dots { display: flex; gap: 10px; }
+#watch-dots i {
+  width: 16px; height: 16px; border-radius: 50%; border: var(--ink); background: var(--c, #FF4F79);
+  box-shadow: 0 3px 0 var(--plum);
+  animation: dot-hop 1.1s ease-in-out infinite;
+}
+#watch-dots i:nth-child(1) { --c: #FF4F79; }
+#watch-dots i:nth-child(2) { --c: #FFB627; animation-delay: 0.15s; }
+#watch-dots i:nth-child(3) { --c: #5BC0EB; animation-delay: 0.3s; }
+@keyframes dot-hop { 0%, 60%, 100% { transform: translateY(0) scale(1, 1); } 30% { transform: translateY(-14px) scale(0.9, 1.12); } 45% { transform: translateY(0) scale(1.2, 0.8); } }
+#watch-sub { padding: 0 16px; }
+
+#result { position: relative; }
+#r-card { position: relative; }
+#r-medal {
+  display: grid; place-items: center; width: 58px; height: 58px; margin-top: -42px; margin-bottom: 2px;
+  font-style: normal; font-family: "Dela Gothic One", sans-serif; font-size: 28px;
+  border: var(--ink); border-radius: 50%; background: #E8E1F0; box-shadow: 0 4px 0 var(--plum);
+  animation: medal-in 0.7s 0.15s cubic-bezier(.2, 1.9, .4, 1) both;
+}
+#r-medal[data-place="1"] { background: #FFC93C; }
+#r-medal[data-place="2"] { background: #D5DCE6; }
+#r-medal[data-place="3"] { background: #E3A26B; }
+#r-medal[data-place="n"] { background: var(--paper); }
+@keyframes medal-in { 0% { transform: scale(0) rotate(-40deg); } 100% { transform: scale(1) rotate(0); } }
+#r-quip { font-family: "Pangolin", sans-serif; font-style: normal; font-size: 19px; line-height: 1.15; opacity: 0.9; }
+#result[data-mood="win"] #r-medal { animation: medal-in 0.7s 0.15s cubic-bezier(.2, 1.9, .4, 1) both, watch-bob 1.4s 0.9s ease-in-out infinite; }
+#result[data-mood="win"] #r-card { box-shadow: 8px 8px 0 var(--plum), 0 0 0 6px rgba(255, 225, 77, 0.55); }
+#result.is-flash::before {
+  content: ""; position: absolute; inset: -40px -14px; background: radial-gradient(circle, #fff 0%, rgba(255, 240, 150, 0.6) 40%, transparent 70%);
+  pointer-events: none; animation: flash 0.6s ease-out both;
+}
+@keyframes flash { 0% { opacity: 0.95; transform: scale(0.4); } 100% { opacity: 0; transform: scale(1.4); } }
+#confetti { position: absolute; left: 50%; top: 40%; width: 0; height: 0; z-index: 4; pointer-events: none; }
+#confetti i {
+  position: absolute; left: 0; top: 0; width: var(--w, 10px); height: calc(var(--w, 10px) * 0.55);
+  background: var(--c); border: 2px solid var(--plum); border-radius: 2px;
+  animation: conf 1.9s cubic-bezier(.2, .7, .3, 1) both;
+}
+#confetti i.dot { height: var(--w, 10px); border-radius: 50%; }
+@keyframes conf {
+  0% { transform: translate(0, 0) rotate(0) scale(0.4); opacity: 1; }
+  35% { transform: translate(var(--x), var(--y)) rotate(calc(var(--r) * 0.5)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--x), calc(var(--y) + var(--fall))) rotate(var(--r)) scale(0.9); opacity: 0; }
+}
+#result[data-mood="sad"] #r-quip { color: var(--plum); }
+#result[data-mood="sad"] #r-card { animation: r-pop 0.6s cubic-bezier(.2, 1.7, .4, 1) both, r-wobble 2.6s 0.8s ease-in-out infinite; }
+@keyframes r-wobble { 0%, 100% { transform: rotate(-1.2deg) scale(1, 1); } 50% { transform: rotate(-0.4deg) scale(1.02, 0.98); } }
+
+/* кнопки: приятнее нажимаются и читаются */
+#btns .magnet { min-width: 0; text-shadow: 0 2px 0 rgba(255, 255, 255, 0.35); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+#btns .magnet.is-pressed, #btns .magnet:active { filter: brightness(1.06); }
+#r-card { margin-top: 30px; }
+
 @media (prefers-reduced-motion: reduce) {
   .logo span { animation: none; }
   .blob, .blob::after, .bub { animation: none !important; }
   .magnet.is-spring { animation: none; }
   #w-grid .cell { animation: none !important; }
-  #ginfo, #watch-big, #r-card, #r-big, #play.is-switch > *, #play.is-switch #b-jump, #play.is-switch #b-push { animation: none !important; }
+  #ginfo, #ginfo.is-pop, #watch-dots i, #r-medal, #confetti i, #result.is-flash::before, #watch-big, #r-card, #r-big, #r-quip, #g-keys .k, #play.is-switch > *, #play.is-switch #b-jump, #play.is-switch #b-push { animation: none !important; }
   #toast.is-in { animation: none; }
   .cat, .cell, .opt, .bubble, #stick-hint, #stick-plate { transition: none; }
 }

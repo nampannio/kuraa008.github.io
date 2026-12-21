@@ -19,6 +19,8 @@
   const ZERO = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
 
   const T = { intro: 4.2, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
+  const CUR_IN = 0.5, CUR_HOLD = 0.3, CUR_OUT = 0.65;   // занавес из варенья между экранами
+  const JAMS = ['#FF4F79', '#D7263D', '#FF8A3D', '#B455D6', '#2EC4B6', '#4D6BFE'];
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -152,6 +154,7 @@
     this.queue.length = this.rounds;
     this.round = 0;
     this.active = true;
+    this.curtain = null;
     this._nextRound();
     return true;
   };
@@ -197,6 +200,23 @@
     if (!online) Object.assign(p.inp, { x: 0, y: 0, a: false, b: false });
   };
 
+  // что написать на занавесе перед следующим экраном
+  Party.prototype._curtainLabel = function (phase) {
+    if (phase === 'awards') return 'Награды!';
+    if (phase === 'final') return 'Итоги!';
+    return 'Раунд ' + (this.round) + ' из ' + this.rounds;
+  };
+
+  // закрыть экран вареньем перед сменой: when — сколько секунд осталось до конца фазы
+  Party.prototype._curtainIn = function (left, nextPhase) {
+    if (left > CUR_IN || (this.curtain && !this.curtain.out)) return;
+    const label = nextPhase === 'intro' ? 'Раунд ' + (this.round + 1) + ' из ' + this.rounds : this._curtainLabel(nextPhase);
+    // одиночная игра из книги: сразу итоги, без надписи про раунды
+    const nextDef = nextPhase === 'intro' ? this.queue[this.round] : null;
+    this.curtain = { color: pick(JAMS), label, sub: nextDef ? nextDef.name : '', out: false, t: CUR_IN - left };
+    this._sfx('slurp', { vol: 0.55 });
+  };
+
   Party.prototype._pad = function (spec) { if (this.h.pad) this.h.pad(spec); };
   Party.prototype._sfx = function (n, o) { if (this.h.sfx) this.h.sfx(n, o); };
 
@@ -218,6 +238,14 @@
   Party.prototype._enter = function (phase) {
     this.phase = phase;
     this.t = 0;
+    if (phase === 'intro' || phase === 'awards' || phase === 'final') {
+      if (!this.curtain) {
+        const single = phase === 'intro' && this.rounds === 1;
+        this.curtain = { color: pick(JAMS), label: single ? (this.def && this.def.name) : this._curtainLabel(phase), sub: !single && phase === 'intro' && this.def ? this.def.name : '' };
+      }
+      this.curtain.out = true;   // занавес уже закрыл экран — теперь стекает вниз
+      this.curtain.t = 0;
+    }
     const d = this.def || {};
     const pad = d.pad || { layout: 'move' };
     if (phase === 'intro') {
@@ -227,6 +255,7 @@
       this._pad({ layout: pad.layout, a: pad.a, b: pad.b, title: d.name, goal: d.goal, phase: 'play' });
       this._sfx('go', { vol: 0.7 });
     } else if (phase === 'results') {
+      this._rowsShown = 0;
       this._pad({ layout: 'none', title: d.name, phase: 'results' });
       this._sfx('fanfare', { vol: 0.6 });
       for (const p of this.players) {
@@ -323,14 +352,21 @@
       }
     } else if (this.phase === 'results') {
       if (G) { G.frozen = true; G._tick(dt, false); }
+      const nRows = (this.ranking || []).flat().length;
+      const shown = clamp(Math.floor((this.t - 0.35) / 0.14) + 1, 0, nRows);
+      if (shown > (this._rowsShown || 0)) { this._sfx('pop', { vol: 0.35, pitch: 1.4 - shown * 0.06 }); }
+      this._rowsShown = shown;
       if (this.t >= T.results) this._enter('scores');
     } else if (this.phase === 'scores') {
       for (const p of this.players) p.shownTotal += (p.total - p.shownTotal) * Math.min(1, dt * 4);
+      const nextPh = this.round < this.rounds ? 'intro' : (this.rounds >= 2 ? 'awards' : 'final');
+      this._curtainIn(T.scores - this.t, nextPh);
       if (this.t >= T.scores) { for (const p of this.players) p.shownTotal = p.total; this._nextRound(); }
     } else if (this.phase === 'awards') {
       const n = this.awards.length;
       const shown = Math.min(n, Math.floor((this.t - 0.5) / T.award) + 1);
       if (this.t > 0.5 && shown > this._awardShown) { this._awardShown = shown; this._sfx('coin', { vol: 0.7, pitch: 1 + shown * 0.08 }); }
+      this._curtainIn(0.5 + n * T.award + 2.2 - this.t, 'final');
       if (this.t >= 0.5 + n * T.award + 2.2) this._enter('final');
     } else if (this.phase === 'final') {
       if (this.finalFx) {
@@ -338,6 +374,10 @@
         this.finalFx.update(dt);
       }
       if (this.t >= T.final) { this.stop(); if (this.h.onEnd) this.h.onEnd(); }
+    }
+    if (this.curtain) {
+      this.curtain.t += dt;
+      if (this.curtain.out && this.curtain.t > CUR_HOLD + CUR_OUT) this.curtain = null;
     }
     // нажатия «за кадр» сбрасываем
     for (const p of this.players) { p.inp.aPressed = false; p.inp.bPressed = false; }
@@ -357,6 +397,71 @@
     if (ph === 'scores') this._drawScores(ctx);
     if (ph === 'awards') this._drawAwards(ctx);
     if (ph === 'final') this._drawFinal(ctx);
+    if (this.curtain) this._drawCurtain(ctx);
+  };
+
+  /* ---------------- занавес из варенья ---------------- */
+  Party.prototype._drawCurtain = function (ctx) {
+    const c = this.curtain;
+    let top, bot;
+    if (!c.out) {
+      const p = ease(clamp(c.t / CUR_IN, 0, 1));
+      top = -700; bot = -80 + p * (VH + 260);
+    } else {
+      const p = ease(clamp((c.t - CUR_HOLD) / CUR_OUT, 0, 1));
+      top = -60 + p * (VH + 260); bot = VH + 700;
+    }
+    const tm = this.time;
+    const wave = (x, ph) => Math.sin(x * 0.011 + tm * 5 + ph) * 14 + Math.sin(x * 0.027 - tm * 3 + ph) * 7;
+    ctx.save();
+    // тело занавеса с волнистыми краями и каплями снизу
+    ctx.beginPath();
+    ctx.moveTo(-420, top);
+    for (let x = -420; x <= VW + 420; x += 40) ctx.lineTo(x, top + wave(x, 1));
+    ctx.lineTo(VW + 420, bot);
+    for (let x = VW + 420; x >= -420; x -= 40) ctx.lineTo(x, bot + wave(x, 2));
+    ctx.closePath();
+    ctx.fillStyle = c.color; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke();
+    // капли, которые тянутся с нижнего края
+    if (bot < VH + 100) {
+      for (let i = 0; i < 9; i++) {
+        const x = 80 + i * 180 + Math.sin(i * 7.3) * 40;
+        const len = 30 + (Math.sin(i * 3.1 + tm * 2) * 0.5 + 0.5) * 70;
+        const y = bot + wave(x, 2) - 6;
+        ctx.beginPath();
+        ctx.moveTo(x - 18, y);
+        ctx.quadraticCurveTo(x - 16, y + len * 0.7, x, y + len);
+        ctx.quadraticCurveTo(x + 16, y + len * 0.7, x + 18, y);
+        ctx.closePath();
+        ctx.fillStyle = c.color; ctx.fill(); ctx.lineWidth = 4; ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(x - 5, y + len * 0.55, 4, 8, -0.2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill();
+      }
+      // перекрыть стыки капель с краем
+      ctx.beginPath();
+      for (let x = -420; x <= VW + 420; x += 40) ctx.lineTo(x, bot + wave(x, 2) - 4);
+      ctx.lineTo(VW + 420, bot - 40); ctx.lineTo(-420, bot - 40); ctx.closePath();
+      ctx.fillStyle = c.color; ctx.fill();
+    }
+    // блики-полоски, как на глянцевом варенье
+    ctx.globalAlpha = 0.22; ctx.fillStyle = '#FFF';
+    for (let i = 0; i < 4; i++) {
+      const x = 140 + i * 400, y0 = Math.max(top + 40, -100), y1 = Math.min(bot - 40, VH + 100);
+      if (y1 > y0) { draw.rr(ctx, x, y0, 22, y1 - y0, 11); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
+    // надпись видна только на варенье
+    if (c.label) {
+      ctx.beginPath(); ctx.rect(-420, top + 20, VW + 840, Math.max(0, bot - top - 40)); ctx.clip();
+      const k = c.out ? 1 : popEase((c.t - CUR_IN * 0.4) / 0.35);
+      if (k > 0) {
+        ctx.translate(VW / 2, VH / 2 - (c.sub ? 30 : 0)); ctx.scale(k, k); ctx.rotate(-0.03);
+        draw.text(ctx, c.label, 0, 0, { size: 96, color: '#FFF8E7', outline: 16 });
+        if (c.sub) draw.text(ctx, c.sub, 0, 92, { size: 46, font: 'hand', color: '#FFF8E7', outline: 10 });
+      }
+    }
+    ctx.restore();
   };
 
   /* ---------------- шуточные награды ---------------- */
@@ -476,7 +581,7 @@
   };
 
   Party.prototype._drawIntro = function (ctx) {
-    const d = this.def, t = this.t;
+    const d = this.def, t = Math.max(0, this.t - 0.55);   // карточка выпрыгивает, когда варенье стекло
     ctx.fillStyle = 'rgba(43,26,61,0.35)';
     ctx.fillRect(-400, -400, VW + 800, VH + 800);
     const k = popEase(t / 0.45);
@@ -490,13 +595,17 @@
     for (let y = -130; y < 210; y += 44) { ctx.beginPath(); ctx.moveTo(-470, y); ctx.lineTo(470, y); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(215,38,61,0.35)'; ctx.beginPath(); ctx.moveTo(-400, -215); ctx.lineTo(-400, 215); ctx.stroke();
     draw.text(ctx, 'Раунд ' + this.round + ' из ' + this.rounds, -360, -170, { size: 26, font: 'hand', align: 'left', color: '#5D4E6D' });
-    draw.text(ctx, d.name, -360, -112, { size: 64, align: 'left' });
+    let ns = 64;
+    ctx.font = ns + 'px "Dela Gothic One", sans-serif';
+    const nw = ctx.measureText(d.name).width;
+    if (nw > 600) ns = Math.max(38, Math.floor(ns * 600 / nw));
+    draw.text(ctx, d.name, -360, -112, { size: ns, align: 'left' });
     const gy = wrapText(ctx, d.goal || '', -360, -40, 560, 40, { size: 34, font: 'hand' });
     wrapText(ctx, d.controls || '', -360, Math.max(120, gy + 52), 560, 32, { size: 26, font: 'hand', color: '#5D4E6D' });
     draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 330, 10, 1.15);
     ctx.restore();
     // отсчёт
-    const left = T.intro - t;
+    const left = T.intro - this.t;
     if (left < 3.2) {
       const n = Math.ceil(left - 0.2);
       const label = n >= 1 ? String(n) : 'Вперёд!';
@@ -529,28 +638,71 @@
     const rows = groups.flat();
     const t = this.t;
     ctx.fillStyle = 'rgba(43,26,61,0.3)'; ctx.fillRect(-400, -400, VW + 800, VH + 800);
-    const h = 70 + rows.length * 72;
+    const n = rows.length;
+    const rh = n > 6 ? 70 : 82;
+    const h = 120 + n * rh;
     const y0 = VH / 2 - h / 2;
+    const W2 = 420;
     ctx.save();
     const k = popEase(t / 0.4);
-    ctx.translate(VW / 2, VH / 2); ctx.scale(k, k); ctx.translate(-VW / 2, -VH / 2);
-    draw.panel(ctx, VW / 2 - 380, y0 - 20, 760, h + 30, { r: 24 });
-    draw.text(ctx, this.def.name, VW / 2, y0 + 30, { size: 34 });
+    ctx.translate(VW / 2, VH / 2); ctx.scale(k, k); ctx.rotate(-0.008); ctx.translate(-VW / 2, -VH / 2);
+    draw.panel(ctx, VW / 2 - W2, y0, W2 * 2, h, { r: 26, lw: 5 });
+    // линейки карточки рецепта
+    ctx.strokeStyle = 'rgba(77,107,254,0.16)'; ctx.lineWidth = 2;
+    for (let y = y0 + 110; y < y0 + h - 10; y += rh) { ctx.beginPath(); ctx.moveTo(VW / 2 - W2 + 10, y); ctx.lineTo(VW / 2 + W2 - 10, y); ctx.stroke(); }
+    draw.text(ctx, 'Итоги раунда', VW / 2, y0 + 34, { size: 24, font: 'hand', color: '#5D4E6D' });
+    draw.text(ctx, this.def.name, VW / 2, y0 + 74, { size: 40 });
     rows.forEach((p, i) => {
-      const y = y0 + 98 + i * 72;
-      const appear = ease((t - 0.3 - i * 0.12) / 0.3);
+      const y = y0 + 110 + i * rh + rh / 2;
+      const appear = popEase((t - 0.35 - i * 0.14) / 0.35);
       if (appear <= 0) return;
-      ctx.globalAlpha = appear;
+      ctx.save();
+      ctx.translate((1 - Math.min(1, appear)) * 260, 0);
+      ctx.globalAlpha = clamp(appear, 0, 1);
+      if (p.place === 1) {
+        // победителю — золотая полоса
+        ctx.fillStyle = '#FFE9A8'; draw.rr(ctx, VW / 2 - W2 + 18, y - rh / 2 + 6, W2 * 2 - 36, rh - 12, 16); ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      }
+      const mx = VW / 2 - W2 + 70;
       const medal = p.place === 1 ? '#FFD23F' : p.place === 2 ? '#D9DCE6' : p.place === 3 ? '#E0A46B' : '#FFFFFF';
-      ctx.beginPath(); ctx.arc(VW / 2 - 300, y, 24, 0, Math.PI * 2); ctx.fillStyle = medal; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-      draw.text(ctx, String(p.place), VW / 2 - 300, y + 2, { size: 24 });
-      draw.portrait(ctx, p.look, VW / 2 - 220, y, 56, this.time);
-      draw.text(ctx, p.name + (p.bot ? ' (бот)' : ''), VW / 2 - 175, y, { size: 32, font: 'hand', align: 'left' });
-      if (p.lastPoints) draw.text(ctx, '+' + p.lastPoints, VW / 2 + 320, y, { size: 34, align: 'right', color: '#1E9E8F' });
-      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(mx, y, 25, 0, Math.PI * 2); ctx.fillStyle = medal; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      draw.text(ctx, String(p.place), mx, y + 2, { size: 24 });
+      const bob = p.place === 1 ? Math.abs(Math.sin(this.time * 6)) * -8 : 0;
+      draw.portrait(ctx, p.look, mx + 78, y - 2 + bob, rh - 14, this.time + i);
+      if (p.place === 1) drawCrown(ctx, mx + 78, y - rh / 2 + 4 + bob, 0.8);
+      const nx = mx + 130;
+      draw.text(ctx, p.name, nx, y + 2, { size: 34, font: 'hand', align: 'left' });
+      if (p.bot) {
+        ctx.font = '34px Pangolin, cursive';
+        const w = ctx.measureText(p.name).width;
+        ctx.fillStyle = 'rgba(43,26,61,0.1)'; draw.rr(ctx, nx + w + 12, y - 13, 50, 26, 13); ctx.fill();
+        draw.text(ctx, 'бот', nx + w + 37, y + 1, { size: 17, font: 'hand', color: '#5D4E6D' });
+      }
+      if (p.lastPoints) {
+        const px = VW / 2 + W2 - 80;
+        ctx.save(); ctx.translate(px, y); ctx.rotate(-0.06);
+        ctx.fillStyle = MINT; draw.rr(ctx, -46, -22, 92, 44, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+        draw.text(ctx, '+' + p.lastPoints, 0, 2, { size: 28, color: '#FFF', outline: 6 });
+        ctx.restore();
+      } else {
+        draw.text(ctx, '0', VW / 2 + W2 - 80, y + 2, { size: 26, color: 'rgba(43,26,61,0.35)' });
+      }
+      ctx.restore();
     });
     ctx.restore();
   };
+
+  // корона над победителем
+  function drawCrown(ctx, x, y, k) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(0.12);
+    ctx.beginPath();
+    ctx.moveTo(-26, 10); ctx.lineTo(-30, -16); ctx.lineTo(-14, -2); ctx.lineTo(0, -22); ctx.lineTo(14, -2); ctx.lineTo(30, -16); ctx.lineTo(26, 10); ctx.closePath();
+    ctx.fillStyle = '#FFD23F'; ctx.fill(); ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.fillStyle = '#FF4F79'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  draw.crown = drawCrown;
 
   // банки с вареньем: уровень = очки
   Party.prototype._drawScores = function (ctx) {
@@ -559,6 +711,7 @@
     draw.panel(ctx, 120, 90, VW - 240, VH - 180, { r: 28 });
     draw.text(ctx, this.round >= this.rounds ? 'Последний раунд сыгран' : 'После раунда ' + this.round + ' из ' + this.rounds, VW / 2, 150, { size: 40 });
     const max = Math.max(5, ...ps.map((p) => p.total));
+    const leadTotal = Math.max(...ps.map((p) => p.total));
     const jw = Math.min(130, 1200 / n - 30), gap = Math.min(170, 1240 / n);
     const x0 = VW / 2 - (gap * (n - 1)) / 2;
     const jy = 690, jh = 380;
@@ -574,10 +727,21 @@
       }
       draw.rr(ctx, x - jw / 2, jy - jh, jw, jh, [16, 16, 12, 12]); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
       draw.rr(ctx, x - jw / 2 - 6, jy - jh - 18, jw + 12, 22, 6); ctx.fillStyle = '#FFE14D'; ctx.fill(); ctx.lineWidth = 3; ctx.stroke();
-      draw.portrait(ctx, p.look, x, jy - jh - 60, 72, this.time + i);
+      const ps2 = Math.min(96, jw * 0.85);
+      const lead = leadTotal > 0 && p.total === leadTotal;
+      const hop = lead ? Math.abs(Math.sin(this.time * 5 + i)) * -10 : 0;
+      draw.portrait(ctx, p.look, x, jy - jh - 18 - ps2 / 2 + hop, ps2, this.time + i);
+      if (lead) drawCrown(ctx, x, jy - jh - 22 - ps2 + hop, 0.9);
       draw.text(ctx, String(Math.round(p.shownTotal)), x, jy + 40, { size: 36 });
       draw.text(ctx, p.name, x, jy + 82, { size: 22, font: 'hand' });
-      if (p.lastPoints && this.t < 2.2) draw.text(ctx, '+' + p.lastPoints, x, jy - jh - 118 - this.t * 20, { size: 30, color: '#1E9E8F' });
+      // «+очки» плывут по поверхности варенья
+      if (p.lastPoints && this.t < 2.6) {
+        const fh = (jh - 10) * lvl;
+        const a = clamp((2.6 - this.t) / 0.5, 0, 1);
+        ctx.globalAlpha = a;
+        draw.text(ctx, '+' + p.lastPoints, x, Math.max(jy - jh + 40, jy - 5 - fh - 24), { size: 30, color: '#FFF', outline: 7 });
+        ctx.globalAlpha = 1;
+      }
     });
   };
 

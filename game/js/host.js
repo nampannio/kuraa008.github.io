@@ -600,6 +600,7 @@
     screen = s;
     document.body.dataset.screen = s;
     if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
+    if (s === 'game') { clearTimeout(toastTimer); $('toast').hidden = true; }
     for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
     held.clear();
     renderKbHint();

@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=12">
-  <link rel="stylesheet" href="css/pad.css?v=12">
+  <link rel="stylesheet" href="css/kitchen.css?v=15">
+  <link rel="stylesheet" href="css/pad.css?v=15">
 </head>
 <body class="gingham">
 
@@ -106,19 +106,24 @@
     <section id="ginfo" hidden aria-live="polite">
       <p id="g-title"></p>
       <p id="g-goal"></p>
+      <div id="g-keys" hidden></div>
     </section>
 
     <section id="play" class="boards">
       <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
       <div id="watch" hidden>
         <strong id="watch-big" class="tag">Смотри на экран</strong>
+        <div id="watch-dots" aria-hidden="true"><i></i><i></i><i></i></div>
         <span id="watch-sub"></span>
       </div>
       <div id="result" hidden role="status" aria-live="polite">
-        <div id="r-card">
+        <div id="confetti" aria-hidden="true"></div>
+      <div id="r-card">
+          <i id="r-medal" aria-hidden="true"></i>
           <strong id="r-big"></strong>
           <span id="r-pts"></span>
           <span id="r-total"></span>
+          <em id="r-quip"></em>
         </div>
       </div>
       <div id="mash-hint" class="tag" hidden>Жми по очереди!</div>
@@ -147,11 +152,11 @@
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=12"></script>
-  <script src="js/physics.js?v=12"></script>
-  <script src="js/wardrobe.js?v=12"></script>
-  <script src="js/jelly.js?v=12"></script>
-  <script src="js/net.js?v=12"></script>
-  <script src="js/pad.js?v=12"></script>
+  <script src="js/sfx.js?v=15"></script>
+  <script src="js/physics.js?v=15"></script>
+  <script src="js/wardrobe.js?v=15"></script>
+  <script src="js/jelly.js?v=15"></script>
+  <script src="js/net.js?v=15"></script>
+  <script src="js/pad.js?v=15"></script>
 </body>
 </html>

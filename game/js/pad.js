@@ -58,7 +58,8 @@
     pad: null,      // схема пульта от экрана во время мини-игры (null — лобби)
     result: null,   // итог раунда/партии
     sad: false,
-    layoutKey: ''
+    layoutKey: '',
+    phaseKey: ''
   };
 
   const VIEWS = { login: 'v-login', msg: 'v-msg', ward: 'v-ward', pad: 'v-pad' };
@@ -765,6 +766,11 @@
     const win = place === 1 && of > 1;
     const sad = of > 2 && place > Math.ceil(of / 2);
     const r = { place: place, of: of, total: total, points: points, final: fin, mood: win ? 'win' : (sad ? 'sad' : 'ok') };
+    const last = of > 1 && place === of;
+    r.last = last;
+    r.quip = win ? (fin ? 'Желе-чемпион! Корона твоя' : 'Желе-чемпион!')
+      : (last ? pick(['Зато самое мягкое желе!', 'Желе тоже падает — и дрожит красиво', 'Следующий раунд — твой, честно'])
+        : (sad ? pick(['Ничего, желе упругое — отпрыгнет!', 'Почти! Ещё чуть-чуть']) : 'Крепкое желе!'));
     if (fin) {
       r.big = win ? 'Ты победил!' : place + ' место в вечеринке';
       r.pts = '';
@@ -776,9 +782,61 @@
     }
     setResult(r);
     renderPad();
-    vib(win ? [40, 40, 80] : 25);
+    if (!win) vib(25);
+    celebrate(r);
     sfx(win ? 'fanfare' : (sad ? 'wobble' : 'blip'), { vol: 0.5 });
     if (win || r.mood === 'ok') liveCheer(); else liveBuzz();
+  }
+
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+
+  /* числа «докручиваются», конфетти и вспышка для победителя */
+  let countRaf = 0;
+  function countTo(node, from, to, fmt) {
+    cancelAnimationFrame(countRaf);
+    if (REDUCED || from === to) { node.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / 800);
+      const e = 1 - Math.pow(1 - k, 3);
+      node.textContent = fmt(Math.round(from + (to - from) * e));
+      if (k < 1) countRaf = requestAnimationFrame(step);
+    };
+    countRaf = requestAnimationFrame(step);
+  }
+  let confettiTimer = 0;
+  function burstConfetti(n) {
+    const box = $('confetti');
+    if (!box || REDUCED) return;
+    const cols = ['#FF4F79', '#FFB627', '#8EDB4F', '#5BC0EB', '#9B5DE5', '#FF7F32', '#2EC4B6'];
+    box.textContent = '';
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('i');
+      const a = Math.random() * Math.PI * 2;
+      const d = 90 + Math.random() * 170;
+      c.style.setProperty('--x', Math.round(Math.cos(a) * d) + 'px');
+      c.style.setProperty('--y', Math.round(Math.sin(a) * d * 0.9 - 40) + 'px');
+      c.style.setProperty('--fall', Math.round(120 + Math.random() * 160) + 'px');
+      c.style.setProperty('--r', Math.round(Math.random() * 720 - 360) + 'deg');
+      c.style.setProperty('--c', cols[i % cols.length]);
+      c.style.setProperty('--w', (6 + Math.random() * 8).toFixed(0) + 'px');
+      c.style.animationDelay = (Math.random() * 0.12).toFixed(2) + 's';
+      if (i % 3 === 0) c.className = 'dot';
+      box.appendChild(c);
+    }
+    clearTimeout(confettiTimer);
+    confettiTimer = setTimeout(() => { box.textContent = ''; }, 2600);
+  }
+  function celebrate(r) {
+    const rs = $('result');
+    countTo($('r-total'), Math.max(0, r.total - (r.final ? 0 : r.points)), r.total, (v) => (r.final ? 'Всего ' + v + ' ' + plural(v, 'очко', 'очка', 'очков') : 'Всего: ' + v));
+    if (r.mood === 'win') {
+      burstConfetti(r.final ? 44 : 30);
+      rs.classList.remove('is-flash');
+      void rs.offsetWidth;
+      rs.classList.add('is-flash');
+      vib(r.final ? [60, 50, 60, 50, 140] : [40, 40, 80]);
+    }
   }
 
   let cheerTimer = 0;
@@ -828,6 +886,15 @@
     $('g-title').textContent = p.title;
     $('g-goal').textContent = p.goal;
     $('g-goal').hidden = !p.goal;
+    renderKeys(game && S.pad && !res && p.phase === 'intro' ? p : null);
+    // «смена фазы» — карточка снова пружинит
+    const phaseKey = game ? p.phase + '|' + p.title : '';
+    if (phaseKey !== S.phaseKey) {
+      S.phaseKey = phaseKey;
+      gi.classList.remove('is-pop');
+      void gi.offsetWidth;
+      if (phaseKey) gi.classList.add('is-pop');
+    }
 
     const none = game && !res && layout === 'none';
     $('watch').hidden = !none;
@@ -842,6 +909,9 @@
       $('r-pts').textContent = res.pts;
       $('r-pts').hidden = !res.pts;
       $('r-total').textContent = res.sub;
+      $('r-quip').textContent = res.quip || '';
+      $('r-medal').textContent = res.place;
+      $('r-medal').dataset.place = res.place > 3 ? 'n' : res.place;
       // анимация появления заново
       const card = $('r-card');
       if (S.layoutKey.indexOf('res:') !== 0 || S.layoutKey !== 'res:' + res.big + res.sub) {
@@ -860,6 +930,26 @@
         if (S.view === 'pad') { releaseInput(); switchAnim(); }
       }
     }
+  }
+
+  /* подсказка управления на заставке: какая кнопка что делает */
+  function renderKeys(p) {
+    const box = $('g-keys');
+    box.textContent = '';
+    box.hidden = !p;
+    if (!p) return;
+    const chip = (cls, label, text) => {
+      const s = el('span', 'k ' + cls);
+      s.appendChild(el('b', '', label));
+      s.appendChild(document.createTextNode(text));
+      return s;
+    };
+    const L = p.layout;
+    if (L === 'move' || L === 'run' || L === 'stick') box.appendChild(chip('k-stick', '◉', 'Води'));
+    if (L === 'move' || L === 'run' || L === 'tap' || L === 'mash') box.appendChild(chip('k-a', 'A', p.a || 'Прыжок'));
+    if (L === 'move' || L === 'mash') box.appendChild(chip('k-b', 'Б', p.b || 'Толчок'));
+    if (L === 'none') box.appendChild(chip('k-watch', '👀', 'Просто смотри'));
+    if (L === 'mash') box.classList.add('alt'); else box.classList.remove('alt');
   }
 
   let switchTimer = 0;
