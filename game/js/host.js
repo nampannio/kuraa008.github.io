@@ -226,7 +226,7 @@
   function showJoin(code) {
     $('code').textContent = code;
     const url = NET.joinUrl(code);
-    $('addr').textContent = 'или открой ' + url.replace(/^https?:\/\//, '').replace(/play\.html\?r=.*$/, '') + ' и введи код';
+    $('addr').textContent = 'или открой ' + url.replace(/^https?:\/\//, '').replace(/\?r=.*$/, '') + ' и введи код';
     try {
       const qr = qrcode(0, 'M');
       qr.addData(url);
