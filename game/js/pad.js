@@ -22,7 +22,9 @@
   ];
 
   const SETTING_GROUPS = [
-    { key: 'rounds', label: 'Сколько раундов', opts: [[3, '3'], [5, '5'], [7, '7']] },
+    { key: 'rounds', label: 'Сколько раундов', opts: [[5, '5'], [7, '7'], [10, '10'], [15, '15'], [20, '20'], [30, '30']] },
+    { key: 'pick', label: 'Выбор игры', opts: [['vote', 'Голосуем'], ['random', 'Случайно']] },
+    { key: 'dims', label: 'Какие игры', opts: [['all', '2D и 3D'], ['2d', 'Только 2D'], ['3d', 'Только 3D']] },
     { key: 'bots', label: 'Боты', opts: [['auto', 'Авто'], [0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']] },
     { key: 'botLevel', label: 'Сложность ботов', opts: [['easy', 'Лёгкие'], ['normal', 'Обычные'], ['hard', 'Сложные']] },
     { key: 'shake', label: 'Тряска экрана', opts: [[true, 'Вкл'], [false, 'Выкл']] },
@@ -52,7 +54,7 @@
     screen: '',
     ready: false,
     offline: false,
-    settings: { rounds: 5, bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true },
+    settings: { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true },
     cat: '',
     wardBuilt: false,
     pad: null,      // схема пульта от экрана во время мини-игры (null — лобби)
@@ -721,8 +723,8 @@
   }
 
   /* ---------- пульт: интерфейс ---------- */
-  const LAYOUTS = { move: 1, run: 1, stick: 1, tap: 1, mash: 1, none: 1 };
-  const PHASES = { intro: 1, play: 1, results: 1, final: 1 };
+  const LAYOUTS = { move: 1, run: 1, stick: 1, tap: 1, mash: 1, none: 1, vote: 1 };
+  const PHASES = { intro: 1, play: 1, results: 1, final: 1, vote: 1 };
 
   function inGame() { return S.screen === 'game' || !!S.pad; }
 
@@ -742,8 +744,12 @@
       b: String(msg.b || '').slice(0, 14),
       title: String(msg.title || '').slice(0, 40),
       goal: String(msg.goal || '').slice(0, 140),
-      phase: phase
+      phase: phase,
+      options: Array.isArray(msg.options) ? msg.options.slice(0, 4).map((o) => ({
+        name: String((o && o.name) || '').slice(0, 40), map: String((o && o.map) || '').slice(0, 30), d3: !!(o && o.d3),
+      })) : null
     };
+    if (phase !== 'vote' || !prev || prev.phase !== 'vote') S.myVote = -1;
     if (!prev || prev.phase !== phase) setResult(null); // результат приходит после pad своей фазы
     renderPad();
   }
@@ -887,6 +893,8 @@
     $('g-goal').textContent = p.goal;
     $('g-goal').hidden = !p.goal;
     renderKeys(game && S.pad && !res && p.phase === 'intro' ? p : null);
+    $('g-ready').hidden = !(game && S.pad && !res && p.phase === 'intro' && layout !== 'none');
+    renderVote(game && !res && layout === 'vote' ? p : null);
     // «смена фазы» — карточка снова пружинит
     const phaseKey = game ? p.phase + '|' + p.title : '';
     if (phaseKey !== S.phaseKey) {
@@ -930,6 +938,37 @@
         if (S.view === 'pad') { releaseInput(); switchAnim(); }
       }
     }
+  }
+
+  /* голосование: большие карточки игр, тап — голос */
+  function renderVote(p) {
+    const box = $('vote');
+    box.hidden = !p;
+    if (!p) { box.textContent = ''; box.dataset.key = ''; return; }
+    const key = (p.options || []).map((o) => o.name + o.map).join('|');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.textContent = '';
+      (p.options || []).forEach((o, i) => {
+        const b = el('button', 'vote-card');
+        b.type = 'button';
+        b.style.setProperty('--i', i);
+        b.appendChild(el('b', '', o.name));
+        if (o.map) b.appendChild(el('span', '', 'Карта: ' + o.map));
+        if (o.d3) b.appendChild(el('i', 'd3', '3D'));
+        b.addEventListener('click', () => {
+          S.myVote = i;
+          send({ t: 'vote', i: i });
+          try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
+          renderVote(S.pad);
+        });
+        box.appendChild(b);
+      });
+    }
+    [...box.children].forEach((b, i) => {
+      b.classList.toggle('is-on', S.myVote === i);
+      b.setAttribute('aria-pressed', S.myVote === i ? 'true' : 'false');
+    });
   }
 
   /* подсказка управления на заставке: какая кнопка что делает */

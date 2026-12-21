@@ -1097,3 +1097,60 @@ canvas:focus-visible {
   #toast.is-in { animation: none; }
   .cat, .cell, .opt, .bubble, #stick-hint, #stick-plate { transition: none; }
 }
+
+/* ---------- голосование за игру ---------- */
+#v-pad[data-layout="vote"] #stick,
+#v-pad[data-layout="vote"] #btns { display: none; }
+#vote[hidden], #g-ready[hidden] { display: none !important; }
+#vote {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+  min-height: 0;
+}
+.vote-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 104px;
+  justify-content: center;
+  padding: 14px 64px 14px 18px;
+  text-align: left;
+  font: inherit;
+  color: var(--plum);
+  background: var(--paper, #FFF8E7);
+  border: var(--ink);
+  border-radius: 8px;
+  box-shadow: 5px 5px 0 var(--plum);
+  transform: rotate(calc((var(--i) - 1) * 0.6deg));
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+}
+.vote-card b { font-family: "Dela Gothic One", sans-serif; font-weight: 400; font-size: clamp(18px, 5.4vw, 26px); line-height: 1.1; }
+.vote-card span { font-size: 17px; color: #B0213A; }
+.vote-card .d3 {
+  position: absolute; right: 14px; top: 50%; translate: 0 -50%;
+  padding: 2px 8px 3px; font-style: normal; font-size: 15px; color: #FFF;
+  background: #2EC4B6; border: 2px solid #2B1A3D; border-radius: 8px;
+}
+.vote-card:active { transform: translate(3px, 3px); box-shadow: 2px 2px 0 var(--plum); }
+.vote-card.is-on { background: var(--butter); box-shadow: 7px 7px 0 var(--plum); transform: rotate(-1deg) scale(1.03); }
+.vote-card.is-on::after {
+  content: "Мой голос";
+  position: absolute; right: 10px; top: -12px;
+  padding: 1px 8px 2px; font-size: 14px; color: #FFF;
+  background: #D7263D; border: 2px solid #2B1A3D; border-radius: 8px;
+}
+.vote-card.is-on .d3 { right: 14px; }
+.vote-card:focus-visible { outline: 4px solid #2EC4B6; outline-offset: 3px; }
+#g-ready { margin-top: 8px; font-size: 17px; color: #B0213A; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #vote { flex-direction: row; align-items: stretch; }
+  .vote-card { flex: 1 1 0; padding: 12px 12px 30px; }
+  .vote-card .d3 { top: auto; bottom: 8px; translate: none; }
+}

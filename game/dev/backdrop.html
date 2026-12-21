@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Желейки — задний фон</title>
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/kitchen.css">
+  <style>
+    html, body { overflow: hidden; margin: 0; }
+    #frame { position: fixed; border: 3px dashed rgba(43,26,61,0.6); pointer-events: none; }
+    #frame span { position: absolute; left: 6px; top: 4px; font: 14px Pangolin, cursive; color: #2B1A3D; }
+    #bar { position: fixed; left: 10px; bottom: 10px; display: flex; gap: 10px; align-items: center;
+           font: 16px Pangolin, cursive; background: #FFF8E7; border: 3px solid #2B1A3D; border-radius: 12px; padding: 6px 10px; }
+    #bar button { font: inherit; border: 2px solid #2B1A3D; border-radius: 8px; padding: 2px 10px; background: #FFE9A8; }
+  </style>
+</head>
+<body class="gingham">
+  <div id="frame"><span>мир 1600×900</span></div>
+  <div id="bar">
+    <button id="again" type="button">Перерисовать</button>
+    <label><input type="checkbox" id="showFrame" checked> рамка мира</label>
+    <span id="info"></span>
+  </div>
+
+  <script src="../js/backdrop.js"></script>
+  <script>
+  (() => {
+    const VW = 1600, VH = 900;
+    const frame = document.getElementById('frame');
+    const info = document.getElementById('info');
+    function layout() {
+      const W = innerWidth, H = innerHeight, S = Math.min(W / VW, H / VH);
+      frame.style.left = (W - VW * S) / 2 + 'px';
+      frame.style.top = (H - VH * S) / 2 + 'px';
+      frame.style.width = VW * S + 'px';
+      frame.style.height = VH * S + 'px';
+    }
+    function report() { info.textContent = innerWidth + '×' + innerHeight + ', отрисовка ' + BACKDROP.lastMs.toFixed(1) + ' мс'; }
+    addEventListener('resize', () => { layout(); setTimeout(report, 300); });
+    document.getElementById('again').onclick = () => { BACKDROP.refresh(); report(); };
+    document.getElementById('showFrame').onchange = (e) => { frame.hidden = !e.target.checked; };
+    BACKDROP.apply(document.body);
+    layout(); report();
+  })();
+  </script>
+</body>
+</html>

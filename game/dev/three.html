@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Желейки — 3D-витрина</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap">
+<link rel="stylesheet" href="../css/kitchen.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: #FFE9C7; }
+  .ui { position: fixed; left: 18px; top: 16px; z-index: 5; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; max-width: 520px; }
+  .ui h1 { margin: 0; font-size: 30px; background: var(--paper); border: var(--ink); border-radius: 8px; padding: 4px 14px 7px; box-shadow: 5px 5px 0 var(--plum); transform: rotate(-1.5deg); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .magnet { font-size: 16px; padding: 8px 14px 10px; }
+  .magnet.is-on { transform: translateY(4px); box-shadow: 0 2px 0 var(--plum); }
+  .hint { font-size: 17px; background: var(--paper); border: 2px solid var(--plum); border-radius: 6px; padding: 3px 10px; transform: rotate(-0.6deg); }
+  .perf { position: fixed; right: 16px; bottom: 14px; z-index: 5; font-size: 16px; background: var(--butter); border: 2px solid var(--plum); border-radius: 6px; padding: 3px 10px; }
+  .err { position: fixed; inset: 40% 20% auto; z-index: 9; font-size: 22px; background: #fff; border: 3px solid var(--plum); padding: 16px; display: none; }
+  #names { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+  #names div { position: absolute; transform: translate(-50%, -100%); font: 17px Pangolin, cursive; background: var(--butter); border: 2px solid var(--plum); border-radius: 5px; padding: 0 7px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="ui">
+  <h1>3D-витрина желеек</h1>
+  <div class="row">
+    <button class="magnet is-on" data-mode="show" style="--c: var(--butter)">Витрина</button>
+    <button class="magnet" data-mode="play" style="--c: #7FD8CF">Играть</button>
+  </div>
+  <div class="row">
+    <button class="magnet" id="shuffle" style="--c: #FF9DB0">Перемешать образы</button>
+    <button class="magnet" id="hit" style="--c: #FFB627">Удар!</button>
+    <button class="magnet" id="joy" style="--c: #8EDB4F">Радость</button>
+    <button class="magnet" id="spawn" style="--c: #B9A5F0">Появиться</button>
+    <button class="magnet" id="party" style="--c: #FFE14D">Конфетти</button>
+  </div>
+  <div class="hint" id="hint">Тяни мышью — крутить камеру, колесо — ближе/дальше</div>
+</div>
+<div id="names"></div>
+<div class="perf" id="perf">…</div>
+<div class="err" id="err">Нет WebGL или three.js не загрузился.</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="../js/stage3d.js"></script>
+<script src="../js/wardrobe.js"></script>
+<script src="../js/kit3d.js"></script>
+<script>
+(function () {
+  'use strict';
+  if (!window.THREE || !window.STAGE3D || !STAGE3D.ok || !KIT3D.ok) { document.getElementById('err').style.display = 'block'; return; }
+  STAGE3D.show(true);
+  const W = WARDROBE, T = THREE;
+  const { scene, camera, lights } = KIT3D.scene({ size: 26 });
+  const room = KIT3D.kitchenRoom({ w: 64, d: 46, h: 18 });
+  scene.add(room);
+
+  // стол-витрина
+  const TABLE_Y = 6.4;
+  const table = KIT3D.table(26, 13, { h: 6 });
+  table.position.set(0, TABLE_Y, -6);
+  scene.add(table);
+
+  // все формы × вкусы × шапки: 3 ряда по 6
+  const shapes = W.items.shape.map(i => i.id);
+  const hats = W.items.hat.map(i => i.id);
+  const eyes = W.items.eyes.map(i => i.id), mouths = W.items.mouth.map(i => i.id);
+  const accs = W.items.acc.map(i => i.id), fills = W.items.filling.map(i => i.id);
+  const flavors = W.flavors.map(f => f.id);
+  const show = [];
+  function showLook(i) {
+    return { shape: shapes[i % 6], flavor: flavors[(i * 5) % 12], hat: hats[(i + 1) % hats.length], eyes: eyes[i % eyes.length],
+             mouth: mouths[(i * 3) % mouths.length], acc: accs[i % accs.length], filling: fills[(i + 2) % fills.length] };
+  }
+  for (let i = 0; i < 18; i++) {
+    const row = Math.floor(i / 6), col = i % 6;
+    const J = KIT3D.jelly(showLook(i));
+    J.group.position.set(-9.5 + col * 3.8 + (row % 2) * 0.6, TABLE_Y, -6 - 4 + row * 4);
+    J.faceT = J.faceA = 0.15 * (col - 2.5) * -0.3;
+    scene.add(J.group);
+    show.push(J);
+  }
+
+  // реквизит
+  function put(o, x, y, z, ry, s) { o.position.set(x, y, z); o.rotation.y = ry || 0; if (s) o.scale.setScalar(s); scene.add(o); return o; }
+  const propsSolids = [];
+  put(KIT3D.cake(2.2, 1.8), -12, 0, 12); propsSolids.push({ min: { x: -14.3, y: 0, z: 9.7 }, max: { x: -9.7, y: 1.9, z: 14.3 } });
+  put(KIT3D.jar('#FF4F79'), 13, 0, 9, 0.3, 1.2); propsSolids.push({ min: { x: 12, y: 0, z: 8 }, max: { x: 14, y: 2.8, z: 10 } });
+  put(KIT3D.jar('#FFB627'), 15.5, 0, 11, -0.4, 1.0); propsSolids.push({ min: { x: 14.6, y: 0, z: 10.1 }, max: { x: 16.4, y: 2.4, z: 11.9 } });
+  put(KIT3D.toaster(), 10, 0, 16, -0.5, 1.4); propsSolids.push({ min: { x: 8.2, y: 0, z: 14.6 }, max: { x: 11.8, y: 2.4, z: 17.4 } });
+  put(KIT3D.cuttingBoard(7, 4), -3, 0, 15, 0.1); propsSolids.push({ min: { x: -6.5, y: 0, z: 13 }, max: { x: 0.5, y: 0.4, z: 17 } });
+  put(KIT3D.plate(2), 4, 0, 10);
+  put(KIT3D.donut('#FF6F91'), 4, 0.35, 10, 0, 1.3);
+  put(KIT3D.pan(), -15, 0, 18, 0.6, 1.2);
+  put(KIT3D.cup(), 15, 0, 17, 2.2, 1.3);
+  put(KIT3D.spoon(), -7, 0, 9, 0.4, 1.2);
+  put(KIT3D.fork(), -5, 0, 20, -0.3, 1.2);
+  put(KIT3D.cookie(), 1, 0, 19, 0, 1.4);
+  put(KIT3D.cookie(), 2.5, 0, 20.5, 1, 1.1);
+  put(KIT3D.cherry(), -9, 0, 18, 0.5, 1.6);
+  put(KIT3D.berry('#3D4FC4'), 7, 0, 20, 0, 1.4);
+  put(KIT3D.berry('#E0245E'), 8, 0, 21.2, 0, 1.2);
+  // на столе — пара мелочей
+  put(KIT3D.plate(1.3), 11.6, TABLE_Y, -1.5);
+  put(KIT3D.cherry(), 11.6, TABLE_Y + 0.2, -1.5);
+  put(KIT3D.cup({ color: '#7FD8CF' }), -11.8, TABLE_Y, -1.6, 0.5, 0.9);
+
+  // физика: три желейки на полу
+  const solids = propsSolids.concat(room.userData.solids, [{ min: { x: -13, y: 0, z: -12.5 }, max: { x: 13, y: TABLE_Y, z: 0.5 } }]);
+  const S = room.userData.size;
+  const bounds = { minX: -S.w / 2 + 0.5, maxX: S.w / 2 - 0.5, minZ: -S.d / 2 + 0.5, maxZ: S.d / 2 - 0.5 };
+  const fx = KIT3D.fx(scene);
+  const players = [];
+  const names = ['Ты', 'Бот Зефир', 'Бот Мармелад'];
+  for (let i = 0; i < 3; i++) {
+    const b = KIT3D.body({ x: -4 + i * 4, y: 1, z: 12, r: 1, mass: 1 });
+    const J = KIT3D.jelly(W.randomLook());
+    scene.add(J.group);
+    const tag = document.createElement('div'); tag.textContent = names[i]; document.getElementById('names').appendChild(tag);
+    players.push({ b, J, inp: { x: 0, y: 0, a: false, aPressed: false, b: false, bPressed: false }, bot: i > 0, t: 0, tag, stun: 0 });
+  }
+  const bodies = players.map(p => p.b);
+  const physOpts = {
+    gravity: -32, solids, bounds,
+    onLand(b, sp) { if (sp > 8) fx.burst('dust', { x: b.x, y: b.y - b.r, z: b.z }, { power: Math.min(1, sp / 20) }); },
+    onHit(a, b, imp) {
+      const pa = players.find(p => p.b === a), pb = players.find(p => p.b === b);
+      const dx = b.x - a.x, dz = b.z - a.z, k = Math.min(1, imp / 10);
+      if (pa) pa.J.poke(-dx, -dz, k); if (pb) pb.J.poke(dx, dz, k);
+      if (imp > 6) fx.burst('drops', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, { color: W.flavorColor(pa.J.look.flavor), power: k });
+    }
+  };
+
+  // ввод
+  const keys = {};
+  addEventListener('keydown', e => { if (!keys[e.code]) { keys[e.code] = true; if (e.code === 'Space' || e.code === 'KeyJ') players[0].inp.aPressed = true; if (e.code === 'ShiftLeft' || e.code === 'KeyK') players[0].inp.bPressed = true; } if (e.code === 'Space') e.preventDefault(); });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  function readKeys(inp) {
+    inp.x = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    inp.y = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);   // как пульт: вниз = +1
+    inp.a = !!(keys.Space || keys.KeyJ); inp.b = !!(keys.ShiftLeft || keys.KeyK);
+  }
+  function bot(p, dt) {
+    p.t -= dt;
+    if (p.t <= 0) {
+      p.t = 0.6 + Math.random() * 1.6;
+      const tgt = players[0].b;
+      if (Math.random() < 0.5) { const dx = tgt.x - p.b.x, dz = tgt.z - p.b.z, l = Math.hypot(dx, dz) || 1; p.dir = [dx / l, dz / l]; }
+      else { const a = Math.random() * Math.PI * 2; p.dir = [Math.cos(a), Math.sin(a)]; }
+      if (Math.random() < 0.4) p.inp.aPressed = true;
+      if (Math.random() < 0.25) p.inp.bPressed = true;
+    }
+    p.inp.x = p.dir ? p.dir[0] * 0.8 : 0; p.inp.y = p.dir ? p.dir[1] * 0.8 : 0;
+  }
+  // удар: толчок соседа рядом
+  function punch(p) {
+    let best = null, bd = 3.2;
+    for (const q of players) { if (q === p) continue; const d = Math.hypot(q.b.x - p.b.x, q.b.z - p.b.z); if (d < bd) { bd = d; best = q; } }
+    const f = p.b.facing;
+    p.b.vx += Math.sin(f) * 6; p.b.vz += Math.cos(f) * 6;
+    p.J.squash(0.3);
+    if (best) {
+      const dx = best.b.x - p.b.x, dz = best.b.z - p.b.z, l = Math.hypot(dx, dz) || 1;
+      best.b.vx += dx / l * 16; best.b.vz += dz / l * 16; best.b.vy += 7;
+      best.J.hit(0.9, dx, dz);
+      fx.burst('stars', { x: best.b.x, y: best.b.y + 0.8, z: best.b.z }, { power: 0.8 });
+      fx.burst('drops', { x: best.b.x, y: best.b.y, z: best.b.z }, { color: W.flavorColor(best.J.look.flavor), power: 0.9, dir: { x: dx / l, z: dz / l } });
+      cam.shake(0.45);
+    }
+  }
+
+  // камеры
+  const cam = KIT3D.partyCam(camera, { minDist: 14, maxDist: 40, pitch: 0.62, yaw: 0, lift: 0.8 });
+  let mode = 'show';
+  const orbit = { yaw: 0.2, pitch: 0.42, dist: 30, drag: null };
+  const canvas = STAGE3D.canvas;
+  addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.ui')) return; orbit.drag = { x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch }; });
+  addEventListener('pointermove', e => { if (!orbit.drag) return; orbit.yaw = orbit.drag.yaw - (e.clientX - orbit.drag.x) * 0.006; orbit.pitch = Math.max(0.08, Math.min(1.35, orbit.drag.pitch + (e.clientY - orbit.drag.y) * 0.005)); orbit.touched = 3; });
+  addEventListener('pointerup', () => { orbit.drag = null; });
+  addEventListener('wheel', e => { orbit.dist = Math.max(8, Math.min(70, orbit.dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: true });
+  void canvas;
+
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('is-on', x === b));
+    document.getElementById('hint').textContent = mode === 'play'
+      ? 'WASD/стрелки — бежать, Пробел — прыжок, Shift/K — удар' : 'Тяни мышью — крутить камеру, колесо — ближе/дальше';
+    if (mode === 'play') cam.snap(players.map(p => p.J));
+  });
+  const all = () => show.concat(players.map(p => p.J));
+  document.getElementById('shuffle').onclick = () => all().forEach(J => J.setLook(W.randomLook()));
+  document.getElementById('hit').onclick = () => all().forEach((J, i) => setTimeout(() => { J.hit(0.6 + Math.random() * 0.4); }, i * 30));
+  document.getElementById('joy').onclick = () => all().forEach((J, i) => setTimeout(() => J.celebrate(), i * 40));
+  document.getElementById('spawn').onclick = () => all().forEach((J, i) => setTimeout(() => J.spawn(), i * 50));
+  document.getElementById('party').onclick = () => { fx.burst('confetti', { x: 0, y: TABLE_Y + 3, z: -6 }, { n: 120, power: 1 }); fx.burst('hearts', { x: 0, y: TABLE_Y + 2, z: -6 }, { n: 8 }); };
+
+  // цикл
+  let last = performance.now(), acc = 0, frames = 0, cpu = 0;
+  const camPos = new T.Vector3(), tmp = new T.Vector3();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (window.__k3 && __k3.paused) return;
+    tick(dt);
+  }
+  function tick(dt) {
+    const t0 = performance.now();
+
+    readKeys(players[0].inp);
+    for (const p of players) {
+      if (p.bot) bot(p, dt);
+      if (mode !== 'play' && !p.bot) { p.inp.x = p.inp.y = 0; }
+      if (KIT3D.move(p.b, p.inp, cam.yaw, { dt, speed: 8, jump: 13 })) { p.J.squash(0.1); }
+      if (p.inp.bPressed) punch(p);
+      p.inp.aPressed = p.inp.bPressed = false;
+    }
+    // трение на земле
+    for (const b of bodies) if (b.grounded) { const k = Math.exp(-dt * 4); if (Math.hypot(b.vx, b.vz) > 9) { b.vx *= k; b.vz *= k; } }
+    KIT3D.step(bodies, dt, physOpts);
+    for (const p of players) p.J.update(dt, { body: p.b });
+
+    for (const J of show) { J.lookAt(mode === 'show' ? camera.position : null); J.update(dt, { grounded: true, ground: TABLE_Y }); }
+    fx.update(dt);
+
+    if (mode === 'play') { cam.update(dt, players.map(p => p.J)); lights.follow(cam.center); }
+    else if (!orbit.lock) {
+      if (!orbit.drag && !(orbit.touched > 0)) orbit.yaw += dt * 0.06;
+      if (orbit.touched > 0) orbit.touched -= dt;
+      const c = tmp.set(0, TABLE_Y + 0.5, 0);
+      camPos.set(Math.sin(orbit.yaw) * Math.cos(orbit.pitch), Math.sin(orbit.pitch), Math.cos(orbit.yaw) * Math.cos(orbit.pitch)).multiplyScalar(orbit.dist).add(c);
+      camera.position.copy(camPos); camera.lookAt(c);
+      lights.follow(c);
+    }
+    STAGE3D.render(scene, camera);
+    cpu += performance.now() - t0;
+
+    // имена над головами — через project, как в играх
+    for (const p of players) {
+      const q = STAGE3D.project(p.J.top(tmp), camera);
+      const sx = innerWidth / 1600 < innerHeight / 900 ? innerWidth / 1600 : innerHeight / 900;
+      p.tag.style.display = q.visible && mode === 'play' ? 'block' : 'none';
+      p.tag.style.left = (q.x * sx + (innerWidth - 1600 * sx) / 2) + 'px';
+      p.tag.style.top = (q.y * sx + (innerHeight - 900 * sx) / 2) + 'px';
+    }
+
+    frames++; acc += dt;
+    if (acc >= 0.5) {
+      const info = STAGE3D.renderer.info.render;
+      document.getElementById('perf').textContent = Math.round(frames / acc) + ' кадр/с · ЦП ' + (cpu / frames).toFixed(2) + ' мс · вызовов ' + info.calls + ' · треуг. ' + Math.round(info.triangles / 1000) + 'к · желеек ' + all().length;
+      acc = 0; frames = 0; cpu = 0;
+    }
+  }
+  requestAnimationFrame(frame);
+  window.__k3 = { tick: (n, dt) => { for (let i = 0; i < (n || 1); i++) tick(dt || 1 / 60); }, keys, scene, camera, show, players, fx, cam, orbit, setMode: m => document.querySelector('[data-mode="' + m + '"]').click() };
+})();
+</script>
+</body>
+</html>

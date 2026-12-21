@@ -292,3 +292,21 @@ body:not([data-screen="lobby"]):not([data-screen="game"]) #kbhint { display: non
 #phone-gate .magnet { display: block; margin: 0 auto 14px; text-decoration: none; font-size: 22px; }
 #phone-gate .gate-stay { background: none; border: 0; font: inherit; font-size: 16px; color: #5D4E6D; text-decoration: underline; cursor: pointer; }
 body.has-kb #kb-join { display: none; }
+
+/* ---------- книга: разделы 2D и 3D ---------- */
+.book-sec { font-family: var(--f-display); font-weight: 400; font-size: 20px; margin: 14px 0 4px; }
+.book-item.is-3d { background: #E9F4FF; }
+.book-item.is-3d b::after {
+  content: "3D";
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px 2px;
+  border: 2px solid var(--plum);
+  border-radius: 8px;
+  background: var(--mint);
+  color: #FFF;
+  font-size: 13px;
+  vertical-align: 3px;
+}
+.book-item:disabled { opacity: 0.5; cursor: not-allowed; }
+#card.book { max-height: 88vh; }

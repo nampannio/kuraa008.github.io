@@ -12,12 +12,16 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
+  if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
+  if (settings.pick !== "random") settings.pick = "vote";
 
   const SETTING_ROWS = [
-    { key: 'rounds', label: 'Раундов в партии', values: [3, 5, 7] },
+    { key: 'rounds', label: 'Раундов в партии', values: [5, 7, 10, 15, 20, 30] },
+    { key: 'pick', label: 'Выбор игры', values: ['vote', 'random'] },
+    { key: 'dims', label: 'Какие игры', values: ['all', '2d', '3d'] },
     { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
     { key: 'botLevel', label: 'Боты играют', values: ['easy', 'normal', 'hard'] },
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
@@ -28,6 +32,8 @@
   function showValue(key, v) {
     if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
     if (key === 'botLevel') return { easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
+    if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
+    if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
     if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
     if (key === 'music' || key === 'shake') return v ? 'вкл' : 'выкл';
     return String(v);
@@ -369,6 +375,10 @@
       party.input(p.pid, msg);
       return;
     }
+    if (screen === 'game' && party && party.active && msg.t === 'vote') {
+      party.vote(p.pid, msg.i);
+      return;
+    }
 
     switch (msg.t) {
       case 'in': {
@@ -590,6 +600,13 @@
   let setIndex = 0;
   let bookIndex = 0;
 
+  // книга: сначала 2D, потом 3D — в этом же порядке ходит выбор с пульта
+  function bookList() {
+    const all = window.ZH && ZH.games ? ZH.games : [];
+    return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')];
+  }
+  const can3d = () => !!(window.STAGE3D && STAGE3D.ok);
+
   function gameList() {
     return window.ZH && ZH.games ? ZH.games.map((g) => ({ id: g.id, name: g.name })) : [];
   }
@@ -628,7 +645,8 @@
     if (!party || !window.ZH || !ZH.games.length) { go('oven'); return; }
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games });
+    const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, vote: settings.pick === 'vote' });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
@@ -654,15 +672,21 @@
     } else if (screen === 'howto' || screen === 'oven') {
       if (dir === 'ok' || dir === 'back') { play('back'); go(screen === 'oven' ? 'lobby' : back); }
     } else if (screen === 'games') {
-      const n = ZH.games.length, cols = 5;
+      const list = bookList(), n = list.length, cols = 5;
       if (dir === 'back') { play('back'); go(back); return; }
-      if (dir === 'ok') { play('select'); launchParty([ZH.games[bookIndex].id]); return; }
+      if (dir === 'ok') {
+        const g = list[bookIndex];
+        if (g.dim === '3d' && !can3d()) { play('back'); toast('3D не запускается на этом устройстве'); return; }
+        play('select'); launchParty([g.id]); return;
+      }
       if (dir === 'left') bookIndex = (bookIndex + n - 1) % n;
       if (dir === 'right') bookIndex = (bookIndex + 1) % n;
       if (dir === 'up') bookIndex = Math.max(0, bookIndex - cols);
       if (dir === 'down') bookIndex = Math.min(n - 1, bookIndex + cols);
       play('blip');
       renderCard();
+      const on = document.querySelector('.book-item.is-on');
+      if (on) on.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } else if (screen === 'lobby') {
       if (dir === 'back') { play('back'); go('title'); }
     } else if (screen === 'game') {
@@ -750,19 +774,25 @@
       card.hidden = false;
       card.classList.add('book');
       const LAYOUT = { move: 'джойстик и две кнопки', run: 'джойстик и прыжок', stick: 'только джойстик', tap: 'одна кнопка', mash: 'две кнопки по очереди' };
-      card.innerHTML = '<h2>Книга мини-игр</h2><p class="muted">Выбери игру — сыграем один раунд. Боты добавятся сами.</p><div class="book-grid"></div>' +
+      const list = bookList();
+      const has3d = list.some((g) => g.dim === '3d');
+      card.innerHTML = '<h2>Книга мини-игр</h2><p class="muted">Выбери игру — сыграем один раунд. Боты добавятся сами.</p>' +
+        '<h3 class="book-sec">2D — на кухонном столе</h3><div class="book-grid" data-dim="2d"></div>' +
+        (has3d ? '<h3 class="book-sec">3D — большая кухня</h3><div class="book-grid" data-dim="3d"></div>' : '') +
         '<div class="actions"><button type="button" class="magnet" style="--c:#8EDB4F">Назад</button></div>';
-      const grid = card.querySelector('.book-grid');
-      ZH.games.forEach((g, i) => {
+      list.forEach((g, i) => {
+        const is3d = g.dim === '3d';
+        const off = is3d && !can3d();
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'book-item' + (i === bookIndex ? ' is-on' : '');
+        b.className = 'book-item' + (is3d ? ' is-3d' : '') + (i === bookIndex ? ' is-on' : '');
+        b.disabled = off;
         b.innerHTML = '<b></b><span></span><i></i>';
         b.children[0].textContent = g.name;
         b.children[1].textContent = g.goal || '';
-        b.children[2].textContent = LAYOUT[(g.pad && g.pad.layout) || 'move'] || '';
+        b.children[2].textContent = off ? 'нужна видеокарта с WebGL' : (LAYOUT[(g.pad && g.pad.layout) || 'move'] || '');
         b.addEventListener('click', () => { bookIndex = i; play('select'); launchParty([g.id]); });
-        grid.appendChild(b);
+        card.querySelector('.book-grid[data-dim="' + (is3d ? '3d' : '2d') + '"]').appendChild(b);
       });
       card.querySelector('.actions .magnet').addEventListener('click', () => { play('back'); go(back); });
     } else if (screen === 'oven') {
@@ -1286,6 +1316,7 @@
 
   // ---------------- старт ----------------
   window.addEventListener('resize', resize);
+  if (window.BACKDROP) try { BACKDROP.apply(document.body); } catch (e) { console.warn(e); }
   resize();
   settings.sfx = typeof settings.sfx === 'number' ? clamp(settings.sfx, 0, 1) : DEFAULTS.sfx;
   applySound();

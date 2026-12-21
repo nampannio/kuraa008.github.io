@@ -14,11 +14,13 @@
   const INK = '#2B1A3D', PAPER = '#FFF8E7', BUTTER = '#FFE9A8', MINT = '#2EC4B6', CLOTH = '#D7263D', WOOD = '#C98B55';
   const JR = 48;
   const POINTS = [5, 3, 2, 1, 0, 0, 0, 0];
+  const TEAM_POINTS = [5, 2, 0];
   const BOT_NAMES = ['Мармеладка', 'Пудинг', 'Зефирка', 'Кисель', 'Суфле', 'Ирис', 'Пастила', 'Щербет', 'Мусс', 'Тянучка'];
   const LEVEL = { easy: 0.35, normal: 0.65, hard: 0.92 };
   const ZERO = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
 
-  const T = { intro: 4.2, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
+  // заставка: 15 с на чтение правил + 3 с отсчёт; все нажали «А» — начинаем раньше
+  const T = { intro: 18, readMin: 1.5, vote: 14, voteShow: 2.4, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
   const CUR_IN = 0.5, CUR_HOLD = 0.3, CUR_OUT = 0.65;   // занавес из варенья между экранами
   const JAMS = ['#FF4F79', '#D7263D', '#FF8A3D', '#B455D6', '#2EC4B6', '#4D6BFE'];
 
@@ -134,7 +136,9 @@
   /* humans: [{pid,name,look}] ; opts: {rounds, bots:'auto'|n, botLevel, games:[ids]|null, shake} */
   Party.prototype.start = function (humans, opts) {
     opts = opts || {};
-    const games = ZH.games.filter((g) => !opts.games || opts.games.includes(g.id));
+    const can3d = !!(window.STAGE3D && STAGE3D.ok);
+    const games = ZH.games.filter((g) => (!opts.games || opts.games.includes(g.id)) &&
+      (g.dim !== '3d' || can3d) && (!opts.dims || opts.dims.includes(g.dim || '2d')));
     if (!games.length) return false;
     this.opts = opts;
     this.players = humans.map((h) => this._makePlayer(h.pid, h.name, h.look, false));
@@ -147,15 +151,20 @@
       this.players.push(this._makePlayer('bot' + i, names[i % names.length], look, true));
     }
     this.level = LEVEL[opts.botLevel] || LEVEL.normal;
-    this.rounds = opts.games && opts.games.length === 1 ? 1 : (opts.rounds || 3);
+    this.rounds = opts.games && opts.games.length === 1 ? 1 : (opts.rounds || 5);
+    this.pool = games;
+    this.played = {};
+    // игроки сами выбирают игру и карту перед каждым раундом
+    this.voting = !!opts.vote && this.rounds > 1 && (games.length > 1 || games.some((g) => g.maps && g.maps.length > 1));
     // очередь игр без повторов, пока есть из чего выбирать
     this.queue = [];
     while (this.queue.length < this.rounds) this.queue.push(...shuffle(games));
     this.queue.length = this.rounds;
     this.round = 0;
+    this._rankOrder = null;
     this.active = true;
     this.curtain = null;
-    this._nextRound();
+    this._advance();
     return true;
   };
 
@@ -171,7 +180,13 @@
     };
   };
 
+  Party.prototype._destroyGame = function () {
+    if (this.game && this.game.destroy) { try { this.game.destroy(); } catch (e) { console.error(e); } }
+    if (window.STAGE3D) STAGE3D.show(false);
+  };
+
   Party.prototype.stop = function () {
+    this._destroyGame();
     this.active = false;
     this.phase = 'off';
     this.game = null; this.G = null;
@@ -204,6 +219,7 @@
   Party.prototype._curtainLabel = function (phase) {
     if (phase === 'awards') return 'Награды!';
     if (phase === 'final') return 'Итоги!';
+    if (phase === 'vote') return 'Раунд ' + (this.round + 1) + ' из ' + this.rounds;
     return 'Раунд ' + (this.round) + ' из ' + this.rounds;
   };
 
@@ -213,12 +229,77 @@
     const label = nextPhase === 'intro' ? 'Раунд ' + (this.round + 1) + ' из ' + this.rounds : this._curtainLabel(nextPhase);
     // одиночная игра из книги: сразу итоги, без надписи про раунды
     const nextDef = nextPhase === 'intro' ? this.queue[this.round] : null;
-    this.curtain = { color: pick(JAMS), label, sub: nextDef ? nextDef.name : '', out: false, t: CUR_IN - left };
+    const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : '';
+    this.curtain = { color: pick(JAMS), label, sub, out: false, t: CUR_IN - left };
     this._sfx('slurp', { vol: 0.55 });
   };
 
   Party.prototype._pad = function (spec) { if (this.h.pad) this.h.pad(spec); };
   Party.prototype._sfx = function (n, o) { if (this.h.sfx) this.h.sfx(n, o); };
+
+  // следующий шаг после очков: голосование, раунд или награды
+  Party.prototype._advance = function () {
+    if (this.round < this.rounds && this.voting) this._openVote();
+    else this._nextRound();
+  };
+
+  /* ---------------- голосование за игру и карту ---------------- */
+  Party.prototype._openVote = function () {
+    this._destroyGame();
+    const last = this.def;
+    // меньше сыгранные — вперёд, последнюю игру не предлагаем, если есть из чего выбрать
+    let cands = shuffle(this.pool).sort((a, b) => (this.played[a.id] || 0) - (this.played[b.id] || 0));
+    if (cands.length > 3 && last) cands = cands.filter((g) => g !== last);
+    const opts = [];
+    for (const g of cands) {
+      if (opts.length >= 3) break;
+      opts.push({ def: g, map: g.maps && g.maps.length ? pick(g.maps) : null });
+    }
+    // игр мало — добираем другими картами тех же игр
+    for (const g of cands) {
+      if (opts.length >= 3 || !g.maps) break;
+      for (const m of shuffle(g.maps)) {
+        if (opts.length >= 3) break;
+        if (!opts.some((o) => o.def === g && o.map === m)) opts.push({ def: g, map: m });
+      }
+    }
+    this.voteOpts = opts;
+    this.votes = new Map();
+    this.voteWin = -1;
+    this.voteEnd = 0;
+    const mid = Math.floor((opts.length - 1) / 2);
+    for (const p of this.players) { p._vc = mid; p._vx = 0; p._vt = rand(1.6, 6.5); }
+    this.def = null;
+    this.game = null; this.G = null;
+    this._enter('vote');
+  };
+
+  // голос с телефона (кнопка) — или с джойстика/клавиатуры через input
+  Party.prototype.vote = function (pid, i) {
+    const p = this.findPlayer(pid);
+    if (!p || this.phase !== 'vote' || this.voteWin >= 0) return;
+    i = i | 0;
+    if (i < 0 || i >= this.voteOpts.length) return;
+    const was = this.votes.get(p.id);
+    this.votes.set(p.id, i);
+    p._vc = i;
+    if (was !== i) this._sfx('pop', { vol: 0.5, pitch: 1 + i * 0.12 });
+  };
+
+  Party.prototype._resolveVote = function () {
+    const n = this.voteOpts.length, count = new Array(n).fill(0);
+    for (const i of this.votes.values()) count[i]++;
+    const max = Math.max(...count);
+    const top = count.map((c, i) => (c === max ? i : -1)).filter((i) => i >= 0);
+    this.voteWin = pick(top);
+    this.voteTie = top.length > 1 && max > 0;
+    this.voteEnd = this.t + T.voteShow;
+    const o = this.voteOpts[this.voteWin];
+    this.queue[this.round] = o.def;
+    this._mapPick = o.map ? o.map.id : null;
+    this._sfx('coin', { vol: 0.7 });
+    this._pad({ layout: 'none', title: o.def.name, goal: o.map ? 'Карта: ' + o.map.name : '', phase: 'results' });
+  };
 
   Party.prototype._nextRound = function () {
     if (this.round >= this.rounds) {
@@ -226,8 +307,14 @@
       this._enter(this.awards.length ? 'awards' : 'final');
       return;
     }
+    this._destroyGame();
     this.def = this.queue[this.round];
     this.round++;
+    this.played[this.def.id] = (this.played[this.def.id] || 0) + 1;
+    const maps = this.def.maps || [];
+    const want = this._mapPick || (this.opts && this.opts.map);
+    this._map = maps.find((m) => m.id === want) ? want : (maps.length ? pick(maps).id : null);
+    this._mapPick = null;
     for (const p of this.players) Object.assign(p, { score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {}, stun: 0 });
     this.G = makeAPI(this);
     try { this.game = this.def.create(this.G) || {}; } catch (e) { console.error(e); this.game = {}; }
@@ -238,17 +325,25 @@
   Party.prototype._enter = function (phase) {
     this.phase = phase;
     this.t = 0;
-    if (phase === 'intro' || phase === 'awards' || phase === 'final') {
+    if (phase === 'intro' || phase === 'vote' || phase === 'awards' || phase === 'final') {
       if (!this.curtain) {
         const single = phase === 'intro' && this.rounds === 1;
-        this.curtain = { color: pick(JAMS), label: single ? (this.def && this.def.name) : this._curtainLabel(phase), sub: !single && phase === 'intro' && this.def ? this.def.name : '' };
+        const sub = !single && phase === 'intro' && this.def ? this.def.name : phase === 'vote' ? 'Выбираем игру' : '';
+        this.curtain = { color: pick(JAMS), label: single ? (this.def && this.def.name) : this._curtainLabel(phase), sub };
       }
       this.curtain.out = true;   // занавес уже закрыл экран — теперь стекает вниз
       this.curtain.t = 0;
     }
     const d = this.def || {};
     const pad = d.pad || { layout: 'move' };
-    if (phase === 'intro') {
+    if (phase === 'vote') {
+      this._pad({
+        layout: 'vote', phase: 'vote', title: 'Во что играем?', goal: 'Нажми на игру, в которую хочешь',
+        options: this.voteOpts.map((o) => ({ name: o.def.name, map: o.map ? o.map.name : '', d3: o.def.dim === '3d' })),
+      });
+      this._sfx('whistle', { vol: 0.5 });
+    } else if (phase === 'intro') {
+      for (const p of this.players) p.introReady = false;
       this._pad({ layout: pad.layout, a: pad.a, b: pad.b, title: d.name, goal: d.goal, phase: 'intro' });
       this._sfx('select', { vol: 0.7 });
     } else if (phase === 'play') {
@@ -264,6 +359,16 @@
       }
     } else if (phase === 'scores') {
       this._sfx('blip', { vol: 0.5 });
+      // рейтинг: банки стоят по местам и переезжают со старых мест на новые
+      const prev = this._rankOrder || this.players;
+      const byOld = prev.filter((p) => this.players.includes(p));
+      for (const p of this.players) if (!byOld.includes(p)) byOld.push(p);
+      const from = byOld.slice().sort((a, b) => (b.total - b.lastPoints) - (a.total - a.lastPoints));
+      const to = from.slice().sort((a, b) => b.total - a.total);
+      from.forEach((p, i) => { p._rFrom = i; });
+      let place = 1;
+      to.forEach((p, i) => { p._rTo = i; if (i > 0 && p.total < to[i - 1].total) place = i + 1; p.rankPlace = place; });
+      this._rankOrder = to;
     } else if (phase === 'awards') {
       this._pad({ layout: 'none', title: 'Награды вечеринки', phase: 'results' });
       this._sfx('whistle', { vol: 0.5 });
@@ -271,7 +376,7 @@
     } else if (phase === 'final') {
       this._pad({ layout: 'none', title: 'Итоги', phase: 'final' });
       this._sfx('fanfare', { vol: 0.8 });
-      const order = this.players.slice().sort((a, b) => b.total - a.total);
+      const order = this.players.slice().sort((a, b) => (b.total - a.total) || (b.stats.wins - a.stats.wins));
       this.finalOrder = order;
       let place = 1;
       order.forEach((p, i) => {
@@ -287,15 +392,17 @@
   Party.prototype._finishRound = function (order) {
     if (this.phase !== 'play') return;
     const groups = normalizeOrder(order, this.players);
+    // командные игры: очки за место команды, а не за число людей в ней (победители 5, проигравшие 2, ничья — по 3)
+    const team = !!(this.def && this.def.team);
     let place = 1;
-    for (const g of groups) {
+    groups.forEach((g, gi) => {
       for (const p of g) {
-        p.place = place;
-        p.lastPoints = POINTS[place - 1] || 0;
+        p.place = team ? gi + 1 : place;
+        p.lastPoints = team ? (groups.length === 1 ? 3 : (TEAM_POINTS[gi] || 0)) : (POINTS[place - 1] || 0);
         p.total += p.lastPoints;
       }
       place += g.length;
-    }
+    });
     this.ranking = groups;
     const lastPlace = groups.length > 1 ? groups[groups.length - 1] : [];
     for (const p of this.players) {
@@ -330,8 +437,35 @@
     this.t += dt;
     this.time += dt;
     const G = this.G;
-    if (this.phase === 'intro') {
+    if (this.phase === 'vote') {
+      if (this.voteWin < 0) {
+        for (const p of this.players) {
+          if (p.bot || p.offline) {
+            if (!this.votes.has(p.id) && this.t >= p._vt) this.vote(p.id, (Math.random() * this.voteOpts.length) | 0);
+            continue;
+          }
+          const x = p.inp.x, n = this.voteOpts.length;
+          if (x > 0.6 && p._vx <= 0.6) { p._vc = Math.min(n - 1, p._vc + 1); this._sfx('blip', { vol: 0.3 }); }
+          if (x < -0.6 && p._vx >= -0.6) { p._vc = Math.max(0, p._vc - 1); this._sfx('blip', { vol: 0.3 }); }
+          p._vx = x;
+          if (p.inp.aPressed && this.t > 0.6) this.vote(p.id, p._vc);
+        }
+        const all = this.players.every((p) => this.votes.has(p.id));
+        if ((all && this.t > 1.2) || this.t >= T.vote) this._resolveVote();
+      } else {
+        this._curtainIn(this.voteEnd - this.t, 'intro');
+        if (this.t >= this.voteEnd) this._nextRound();
+      }
+    } else if (this.phase === 'intro') {
       if (G) { G.frozen = true; G._tick(dt, false); }
+      // прочитал правила — жми «А»; все готовы — сразу к отсчёту
+      if (this.t > T.readMin && T.intro - this.t > 3.2) {
+        for (const p of this.players) {
+          if (!p.bot && !p.offline && !p.introReady && (p.inp.aPressed || p.inp.bPressed)) { p.introReady = true; this._sfx('pop', { vol: 0.5 }); }
+        }
+        const hs = this.players.filter((p) => !p.bot && !p.offline);
+        if (hs.length && hs.every((p) => p.introReady)) this.t = T.intro - 3.2;
+      }
       const c = Math.ceil(T.intro - 1 - this.t);
       if (c !== this._lastCount && c >= 1 && c <= 3) { this._sfx('tick', { vol: 0.6, pitch: 1 + (3 - c) * 0.1 }); this._lastCount = c; }
       if (this.t >= T.intro) { this._lastCount = null; G.frozen = false; this._enter('play'); }
@@ -359,9 +493,9 @@
       if (this.t >= T.results) this._enter('scores');
     } else if (this.phase === 'scores') {
       for (const p of this.players) p.shownTotal += (p.total - p.shownTotal) * Math.min(1, dt * 4);
-      const nextPh = this.round < this.rounds ? 'intro' : (this.rounds >= 2 ? 'awards' : 'final');
+      const nextPh = this.round < this.rounds ? (this.voting ? 'vote' : 'intro') : (this.rounds >= 2 ? 'awards' : 'final');
       this._curtainIn(T.scores - this.t, nextPh);
-      if (this.t >= T.scores) { for (const p of this.players) p.shownTotal = p.total; this._nextRound(); }
+      if (this.t >= T.scores) { for (const p of this.players) p.shownTotal = p.total; this._advance(); }
     } else if (this.phase === 'awards') {
       const n = this.awards.length;
       const shown = Math.min(n, Math.floor((this.t - 0.5) / T.award) + 1);
@@ -386,12 +520,19 @@
   Party.prototype.draw = function (ctx) {
     if (!this.active) return;
     const ph = this.phase;
-    if ((ph === 'intro' || ph === 'play' || ph === 'results') && this.game) {
-      try { if (this.game.draw) this.game.draw(ctx); else this.G.drawJellies(ctx); } catch (e) { console.error(e); }
+    const inGame = (ph === 'intro' || ph === 'play' || ph === 'results') && this.game;
+    const is3d = !!(inGame && this.def && this.def.dim === '3d' && this.G && this.G._scene);
+    if (window.STAGE3D) {
+      STAGE3D.show(is3d);
+      if (is3d) STAGE3D.render(this.G._scene, this.G._camera);
+    }
+    if (inGame) {
+      try { if (this.game.draw) this.game.draw(ctx); else if (!is3d) this.G.drawJellies(ctx); } catch (e) { console.error(e); }
       if (this.G && this.G.fx) this.G.fx.draw(ctx);
       if (this.G) this.G._drawPopups(ctx);
     }
     if (ph === 'play') this._drawHud(ctx);
+    if (ph === 'vote') this._drawVote(ctx);
     if (ph === 'intro') this._drawIntro(ctx);
     if (ph === 'results') this._drawResults(ctx);
     if (ph === 'scores') this._drawScores(ctx);
@@ -553,19 +694,32 @@
     const G = this.G, d = this.def;
     // таймер — полоска варенья
     if (!d.noTimer && d.time) {
-      const w = 520, x = VW / 2 - w / 2, y = 22;
-      draw.panel(ctx, x, y, w, 30, { r: 15, fill: '#FFF', lw: 3, shadow: true });
+      const w = 560, h = 44, x = VW / 2 - w / 2 + 40, y = 16;
+      const sec = Math.ceil(G.left), hurry = G.left <= 10;
+      draw.panel(ctx, x, y, w, h, { r: 22, fill: '#FFF', lw: 4, shadow: true });
       const k = clamp(G.left / d.time, 0, 1);
-      if (k > 0.01) { draw.rr(ctx, x + 4, y + 4, (w - 8) * k, 22, 11); ctx.fillStyle = G.left < 5 ? CLOTH : '#FF6F91'; ctx.fill(); }
-      draw.text(ctx, String(Math.ceil(G.left)), x + w + 34, y + 16, { size: 30 });
+      if (k > 0.01) { draw.rr(ctx, x + 5, y + 5, (w - 10) * k, h - 10, 17); ctx.fillStyle = hurry ? CLOTH : '#FF6F91'; ctx.fill(); }
+      draw.text(ctx, 'осталось ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'), x + w / 2, y + h / 2 + 1, { size: 26, color: '#FFF', outline: 6, font: 'hand' });
+      // секундомер слева — крупная цифра, в конце пульсирует
+      const cx = x - 46, cy = y + h / 2;
+      const pulse = hurry ? 1 + Math.max(0, 0.18 - (sec - G.left) * 0.4) : 1;
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(pulse, pulse);
+      ctx.fillStyle = INK; draw.rr(ctx, -9, -44, 18, 12, 4); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.fillStyle = hurry ? '#FFE14D' : '#FFF'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.closePath();
+      ctx.fillStyle = hurry ? 'rgba(215,38,61,0.25)' : 'rgba(255,111,145,0.25)'; ctx.fill();
+      draw.text(ctx, String(sec), 0, 2, { size: sec >= 100 ? 26 : 32, color: hurry ? CLOTH : INK });
+      ctx.restore();
+      if (hurry && sec !== this._hurrySec && sec > 0) { this._hurrySec = sec; this._sfx('tick', { vol: 0.35, pitch: 1.3 }); }
     }
     // раунд
     draw.text(ctx, 'Раунд ' + this.round + ' из ' + this.rounds, 30, 38, { size: 22, align: 'left', font: 'hand' });
     if (G.statusText) {
       ctx.font = '30px Pangolin, cursive';
       const tw = ctx.measureText(G.statusText).width + 48;
-      draw.panel(ctx, VW / 2 - tw / 2, 66, tw, 50, { r: 12, fill: BUTTER, lw: 3 });
-      draw.text(ctx, G.statusText, VW / 2, 92, { size: 30, font: 'hand' });
+      draw.panel(ctx, VW / 2 - tw / 2, 74, tw, 50, { r: 12, fill: BUTTER, lw: 3 });
+      draw.text(ctx, G.statusText, VW / 2, 100, { size: 30, font: 'hand' });
     }
     // очки игроков снизу, если игра на очки
     if (d.showScores) {
@@ -595,17 +749,55 @@
     for (let y = -130; y < 210; y += 44) { ctx.beginPath(); ctx.moveTo(-470, y); ctx.lineTo(470, y); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(215,38,61,0.35)'; ctx.beginPath(); ctx.moveTo(-400, -215); ctx.lineTo(-400, 215); ctx.stroke();
     draw.text(ctx, 'Раунд ' + this.round + ' из ' + this.rounds, -360, -170, { size: 26, font: 'hand', align: 'left', color: '#5D4E6D' });
+    const map = d.maps && this.G && d.maps.find((m) => m.id === this.G.map);
+    if (map) draw.text(ctx, 'Карта: ' + map.name, 440, -170, { size: 26, font: 'hand', align: 'right', color: CLOTH });
+    if (d.dim === '3d') {
+      ctx.fillStyle = MINT; draw.rr(ctx, -470, -206, 58, 34, 10); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      draw.text(ctx, '3D', -441, -188, { size: 20, color: '#FFF' });
+    }
     let ns = 64;
     ctx.font = ns + 'px "Dela Gothic One", sans-serif';
     const nw = ctx.measureText(d.name).width;
     if (nw > 600) ns = Math.max(38, Math.floor(ns * 600 / nw));
     draw.text(ctx, d.name, -360, -112, { size: ns, align: 'left' });
     const gy = wrapText(ctx, d.goal || '', -360, -40, 560, 40, { size: 34, font: 'hand' });
-    wrapText(ctx, d.controls || '', -360, Math.max(120, gy + 52), 560, 32, { size: 26, font: 'hand', color: '#5D4E6D' });
+    // управление: ужимаем шрифт, пока текст влезает в карточку
+    const cy0 = Math.max(110, gy + 50);
+    let cs = 26;
+    for (; cs > 17; cs--) {
+      ctx.font = cs + 'px Pangolin, cursive';
+      let lines = 1, line = '';
+      for (const w of String(d.controls || '').split(' ')) {
+        const test = line ? line + ' ' + w : w;
+        if (ctx.measureText(test).width > 560 && line) { lines++; line = w; } else line = test;
+      }
+      if (cy0 + (lines - 1) * cs * 1.22 <= 196) break;
+    }
+    wrapText(ctx, d.controls || '', -360, cy0, 560, Math.round(cs * 1.22), { size: cs, font: 'hand', color: '#5D4E6D' });
     draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 330, 10, 1.15);
     ctx.restore();
-    // отсчёт
+    // кто прочитал правила
     const left = T.intro - this.t;
+    if (left >= 3.2 && t > 0.6) {
+      const hs = this.players.filter((p) => !p.bot && !p.offline);
+      const secs = Math.ceil(left - 3.2);
+      const a = clamp((t - 0.6) / 0.4, 0, 1);
+      ctx.globalAlpha = a;
+      draw.panel(ctx, VW / 2 - 420, VH - 168, 840, 128, { r: 22, fill: PAPER, lw: 4 });
+      draw.text(ctx, 'Прочитал? Жми «А» — начнём раньше. Старт через ' + secs + ' с', VW / 2, VH - 136, { size: 28, font: 'hand' });
+      const n = hs.length, gap = Math.min(96, 760 / Math.max(1, n));
+      hs.forEach((p, i) => {
+        const x = VW / 2 + (i - (n - 1) / 2) * gap, y = VH - 78;
+        ctx.globalAlpha = a * (p.introReady ? 1 : 0.45);
+        draw.portrait(ctx, p.look, x, y, 56, this.time + i);
+        if (p.introReady) {
+          ctx.beginPath(); ctx.arc(x + 22, y + 18, 14, 0, Math.PI * 2); ctx.fillStyle = MINT; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x + 15, y + 18); ctx.lineTo(x + 20, y + 24); ctx.lineTo(x + 30, y + 12); ctx.lineWidth = 4; ctx.strokeStyle = '#FFF'; ctx.stroke();
+        }
+      });
+      ctx.globalAlpha = 1;
+    }
+    // отсчёт
     if (left < 3.2) {
       const n = Math.ceil(left - 0.2);
       const label = n >= 1 ? String(n) : 'Вперёд!';
@@ -616,6 +808,74 @@
       ctx.scale(s, s);
       draw.text(ctx, label, 0, 0, { size: 110, color: n >= 1 ? '#FFE14D' : MINT, outline: 14 });
       ctx.restore();
+    }
+  };
+
+  Party.prototype._drawVote = function (ctx) {
+    const opts = this.voteOpts || [], n = opts.length, t = this.t;
+    ctx.fillStyle = 'rgba(43,26,61,0.45)'; ctx.fillRect(-400, -400, VW + 800, VH + 800);
+    const done = this.voteWin >= 0;
+    draw.text(ctx, done ? 'Играем!' : 'Во что играем дальше?', VW / 2, 92, { size: 58, color: '#FFE14D', outline: 12 });
+    draw.text(ctx, 'Раунд ' + (this.round + 1) + ' из ' + this.rounds, VW / 2, 148, { size: 28, font: 'hand', color: '#FFF', outline: 6 });
+    const cw = 430, chh = 470, gap = 40;
+    const x0 = VW / 2 - (n * cw + (n - 1) * gap) / 2;
+    const cy = 200;
+    opts.forEach((o, i) => {
+      const d = o.def, x = x0 + i * (cw + gap);
+      const appear = popEase((t - 0.5 - i * 0.12) / 0.4);
+      if (appear <= 0) return;
+      const win = done && i === this.voteWin, lose = done && !win;
+      ctx.save();
+      ctx.translate(x + cw / 2, cy + chh / 2);
+      const sc = appear * (win ? 1 + 0.06 * ease((t - (this.voteEnd - T.voteShow)) / 0.3) : 1);
+      ctx.scale(sc, sc); ctx.rotate((i - (n - 1) / 2) * 0.012);
+      ctx.globalAlpha = lose ? 0.35 : 1;
+      draw.panel(ctx, -cw / 2, -chh / 2, cw, chh, { r: 24, fill: win ? BUTTER : PAPER, lw: win ? 6 : 4 });
+      // номер-магнит
+      ctx.beginPath(); ctx.arc(-cw / 2 + 34, -chh / 2 + 34, 22, 0, Math.PI * 2); ctx.fillStyle = JAMS[i % JAMS.length]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      if (d.dim === '3d') {
+        ctx.fillStyle = MINT; draw.rr(ctx, cw / 2 - 74, -chh / 2 + 18, 56, 32, 10); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+        draw.text(ctx, '3D', cw / 2 - 46, -chh / 2 + 35, { size: 19, color: '#FFF' });
+      }
+      let ns = 36;
+      ctx.font = ns + 'px "Dela Gothic One", sans-serif';
+      const nw = ctx.measureText(d.name).width;
+      if (nw > cw - 60) ns = Math.max(22, Math.floor(ns * (cw - 60) / nw));
+      draw.text(ctx, d.name, 0, -chh / 2 + 96, { size: ns });
+      if (o.map) draw.text(ctx, 'Карта: ' + o.map.name, 0, -chh / 2 + 140, { size: 26, font: 'hand', color: CLOTH });
+      draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, -10, 0.8);
+      ctx.save();
+      ctx.translate(-cw / 2 + 28, 0);
+      draw.wrap(ctx, d.goal || '', 0, 96, cw - 56, 30, { size: 24, font: 'hand', color: '#5D4E6D' });
+      ctx.restore();
+      if (win) drawCrown(ctx, 0, -chh / 2 - 6, 1.2);
+      ctx.restore();
+      // голоса — портреты под карточкой
+      const voters = this.players.filter((p) => this.votes.get(p.id) === i);
+      const vg = Math.min(60, (cw - 20) / Math.max(1, voters.length));
+      voters.forEach((p, j) => {
+        const px = x + cw / 2 + (j - (voters.length - 1) / 2) * vg;
+        draw.portrait(ctx, p.look, px, cy + chh + 46, 58, this.time + j);
+      });
+      // кто сейчас «смотрит» на эту карточку джойстиком (ещё не проголосовал)
+      if (!done) {
+        const hover = this.players.filter((p) => !p.bot && !p.offline && !this.votes.has(p.id) && p._vc === i);
+        hover.forEach((p, j) => {
+          const px = x + cw / 2 + (j - (hover.length - 1) / 2) * 44;
+          ctx.globalAlpha = 0.7;
+          draw.portrait(ctx, p.look, px, cy - 26 + Math.sin(this.time * 6 + j) * 4, 40, this.time);
+          ctx.globalAlpha = 1;
+        });
+      }
+    });
+    // время на голосование
+    if (!done) {
+      const k = clamp(1 - t / T.vote, 0, 1), w = 520, x = VW / 2 - w / 2, y = VH - 64;
+      draw.panel(ctx, x, y, w, 34, { r: 17, fill: '#FFF', lw: 3 });
+      if (k > 0.01) { draw.rr(ctx, x + 4, y + 4, (w - 8) * k, 26, 13); ctx.fillStyle = '#FF6F91'; ctx.fill(); }
+      draw.text(ctx, 'Жми на телефоне, или ← → и «А». Осталось ' + Math.ceil(T.vote - t) + ' с', VW / 2, y - 22, { size: 24, font: 'hand', color: '#FFF', outline: 5 });
+    } else if (this.voteTie) {
+      draw.text(ctx, 'Голоса разделились — выбрал жребий', VW / 2, VH - 50, { size: 28, font: 'hand', color: '#FFF', outline: 6 });
     }
   };
 
@@ -715,8 +975,9 @@
     const jw = Math.min(130, 1200 / n - 30), gap = Math.min(170, 1240 / n);
     const x0 = VW / 2 - (gap * (n - 1)) / 2;
     const jy = 690, jh = 380;
+    const mv = ease((this.t - 0.9) / 0.8);
     ps.forEach((p, i) => {
-      const x = x0 + i * gap;
+      const x = x0 + ((p._rFrom != null ? p._rFrom : i) + (((p._rTo != null ? p._rTo : i) - (p._rFrom != null ? p._rFrom : i)) * mv)) * gap;
       const lvl = clamp(p.shownTotal / max, 0, 1);
       // банка
       draw.rr(ctx, x - jw / 2, jy - jh, jw, jh, [16, 16, 12, 12]); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
@@ -734,6 +995,13 @@
       if (lead) drawCrown(ctx, x, jy - jh - 22 - ps2 + hop, 0.9);
       draw.text(ctx, String(Math.round(p.shownTotal)), x, jy + 40, { size: 36 });
       draw.text(ctx, p.name, x, jy + 82, { size: 22, font: 'hand' });
+      // место в рейтинге — медаль на банке
+      if (p.rankPlace && mv > 0.5) {
+        const medal = p.rankPlace === 1 ? '#FFD23F' : p.rankPlace === 2 ? '#D9DCE6' : p.rankPlace === 3 ? '#E0A46B' : '#FFFFFF';
+        const my = jy - 30;
+        ctx.beginPath(); ctx.arc(x, my, 22, 0, Math.PI * 2); ctx.fillStyle = medal; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+        draw.text(ctx, String(p.rankPlace), x, my + 2, { size: 22 });
+      }
       // «+очки» плывут по поверхности варенья
       if (p.lastPoints && this.t < 2.6) {
         const fh = (jh - 10) * lvl;
@@ -776,6 +1044,23 @@
         draw.text(ctx, p.total + ' очк.', x, ny - 34, { size: 22, color: '#5D4E6D' });
       });
     });
+    // остальные места — строкой магнитов внизу
+    const rest = order.filter((p) => p.finalPlace > 3);
+    if (rest.length) {
+      const a = ease((this.t - 2.4) / 0.5);
+      if (a > 0) {
+        ctx.globalAlpha = a;
+        const cw2 = Math.min(220, 1400 / rest.length);
+        rest.forEach((p, i) => {
+          const x = VW / 2 + (i - (rest.length - 1) / 2) * cw2;
+          draw.panel(ctx, x - cw2 / 2 + 8, 834, cw2 - 16, 56, { r: 14, fill: PAPER, lw: 3, shadow: false });
+          draw.text(ctx, String(p.finalPlace), x - cw2 / 2 + 30, 863, { size: 22, color: '#5D4E6D' });
+          draw.portrait(ctx, p.look, x - cw2 / 2 + 70, 862, 40, this.time + i);
+          draw.text(ctx, p.name + ' — ' + p.total, x - cw2 / 2 + 96, 863, { size: 20, font: 'hand', align: 'left' });
+        });
+        ctx.globalAlpha = 1;
+      }
+    }
     if (order[0]) {
       const k = popEase((this.t - 1.6) / 0.5);
       if (k > 0) {
@@ -794,6 +1079,7 @@
       VW, VH, INK, PAPER, BUTTER, MINT, CLOTH, WOOD, JR,
       players: party.players,
       level: party.level,           // 0..1 — сила ботов
+      map: party._map || null,      // id выбранной карты (def.maps), null — у игры нет карт
       time: 0,                      // секунд с начала игры (фаза play)
       left: def.time || 60,
       frozen: true,                 // во время заставки/итогов управление выключено
@@ -804,6 +1090,14 @@
       rand, pick, clamp, shuffle, ease,
       _popups: [],
       _shake: 0,
+      _scene: null, _camera: null,
+      // 3D-игры: своя сцена и камера, партия рисует их сама (SPEC.md, «3D-игры»)
+      three: def.dim === '3d' && window.STAGE3D && STAGE3D.ok ? {
+        THREE: window.THREE,
+        stage: window.STAGE3D,
+        view(scene, camera) { G._scene = scene; G._camera = camera; },
+        project(v) { return STAGE3D.project(v, G._camera); },
+      } : null,
 
       sfx(name, o) { party._sfx(name, o); },
       buzz(p, ms) { if (p && !p.bot && party.h.buzz) party.h.buzz(p.id, ms || 40); },
