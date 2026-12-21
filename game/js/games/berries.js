@@ -234,7 +234,7 @@ ZH.registerGame({
         if (cost > avail + 0.1) continue;
         let v = T.pts;
         if (hazardNear(it.x, lan.y)) v *= 0.3;
-        const sc = v / (cost + 0.35) * (1 + (Math.random() - 0.5) * (1 - L) * 1.4);
+        const sc = v / (cost + 0.35) * (1 + (Math.random() - 0.5) * (1 - L) * 2.2);
         if (sc > bs) { bs = sc; best = it; }
       }
       return best;
@@ -291,7 +291,7 @@ ZH.registerGame({
         d.think = (d.think || 0) - dt;
         if (d.fleeT > 0) d.fleeT -= dt;
         if (d.think <= 0 || !d.tgt || items.indexOf(d.tgt) < 0) {
-          d.think = 0.1 + (1 - L) * 0.3;
+          d.think = 0.08 + (1 - L) * 0.6;
           d.tgt = pickTarget(p);
           if (Math.random() < 0.3 + 0.7 * L) { const f = threatDir(p); if (f) { d.fleeT = 0.4; d.fleeDir = f; } }
         }
@@ -327,8 +327,13 @@ ZH.registerGame({
           // делать нечего — идём к центру
           mx = Math.abs(800 - b.x) < 120 ? 0 : Math.sign(800 - b.x) * 0.6;
         }
-        if (!jump && b.grounded && Math.random() < dt * 0.35 * (1 - L)) jump = true;   // неумелые подпрыгивают зря
-        inp.x = mx * (0.75 + 0.25 * L);
+        // ягода падает прямо над головой — подпрыгнуть навстречу (сильные делают это чаще и точнее)
+        if (it && it.state === 'fall' && !jump && b.grounded && d.hopFor !== it && Math.abs(it.x - b.x) < 45 && it.y < b.y - 70 && it.y > b.y - 260 && it.vy > 0) {
+          d.hopFor = it;
+          if (Math.random() < 0.2 + 0.75 * L) jump = true;
+        }
+        if (!jump && b.grounded && Math.random() < dt * 0.12 * (1 - L)) jump = true;   // неумелые подпрыгивают зря
+        inp.x = mx * (0.42 + 0.58 * L);
         inp.y = down ? 1 : 0;
         if (jump && b.grounded && !d.jh) { d.jh = true; inp.a = true; }
         else if (d.jh) {

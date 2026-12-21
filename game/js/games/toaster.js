@@ -50,7 +50,7 @@ ZH.registerGame({
       roundNo++;
       if (popped) G.sfx('clunk', { vol: 0.4, pitch: 1.3 });
       phase = 'intro'; pT = 0; popCount = 0; fakeAnim = null; lastWinner = null;
-      humLen = G.rand(1.5, 3.9);
+      humLen = G.rand(1.3, 3.2);
       // обманки внутри ожидания
       fakes = [];
       const nf = Math.random() < 0.55 ? (Math.random() < 0.35 ? 2 : 1) : 0;
@@ -104,6 +104,7 @@ ZH.registerGame({
         if (d.burned) return;
         d.burned = true; d.emoteT = 1.2;
         G.addScore(p, -1, x, y);
+        G.popup('Рано! Жди тост', x, y - 34, '#D7263D');
         G.burst('stars', x, FLOOR - r, { n: 7, power: 0.9 });
         G.burst('drops', x, FLOOR - r, { color: '#FF7F32', n: 8, power: 0.8 });
         G.sfx('sizzle', { vol: 0.6 });
@@ -181,7 +182,7 @@ ZH.registerGame({
         updateTaps();
 
         if (phase === 'intro') {
-          if (pT >= (roundNo === 1 ? 1.2 : 0.9)) startHum();
+          if (pT >= (roundNo === 1 ? 1.1 : 0.7)) startHum();
         } else if (phase === 'hum') {
           bodyJit = Math.min(1, pT / humLen);
           for (const f of fakes) {
@@ -197,9 +198,9 @@ ZH.registerGame({
           }
           if (pT >= humLen) startPop();
         } else if (phase === 'pop') {
-          if (pT >= 1.9) endPop();
+          if (pT >= 1.5) endPop();
         } else if (phase === 'result') {
-          if (pT >= 1.6) {
+          if (pT >= 1.2) {
             if (roundNo >= ROUNDS) { phase = 'done'; pT = 0; G.status('Тосты закончились!'); }
             else beginRound();
           }
@@ -337,13 +338,13 @@ ZH.registerGame({
           G.drawJelly(ctx, p, { emote });
         }
         // реакция под желе
-        if (phase === 'result' || phase === 'done' || phase === 'pop') {
+        if (phase === 'result' || phase === 'done' || phase === 'pop' || phase === 'hum') {
           for (const p of ps) {
             const d = p.data;
             let label = null, col = G.INK, fill = '#FFFFFF';
             if (d.burned) { label = 'Рано!'; col = '#D7263D'; }
             else if (d.pressed) { label = d.react + ' мс'; if (d.rank === 1) { fill = G.BUTTER; } }
-            else if (phase !== 'pop') { label = 'Проспал'; col = '#7A6A88'; }
+            else if (phase === 'result' || phase === 'done') { label = 'Проспал'; col = '#7A6A88'; }
             if (!label) continue;
             const x = px(d.idx);
             ctx.font = '26px Pangolin, cursive';

@@ -18,7 +18,7 @@
   const LEVEL = { easy: 0.35, normal: 0.65, hard: 0.92 };
   const ZERO = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
 
-  const T = { intro: 4.2, results: 4.2, scores: 3.6, final: 8 };
+  const T = { intro: 4.2, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -162,6 +162,7 @@
       color: flavorColor(look),
       inp: { x: 0, y: 0, a: false, b: false, aPressed: false, bPressed: false, aTaps: 0, bTaps: 0 },
       total: 0, shownTotal: 0, lastPoints: 0, place: 0,
+      stats: { taps: 0, dist: 0, air: 0, outs: 0, wins: 0, lasts: 0 },
       // в игре:
       score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {},
     };
@@ -200,7 +201,11 @@
   Party.prototype._sfx = function (n, o) { if (this.h.sfx) this.h.sfx(n, o); };
 
   Party.prototype._nextRound = function () {
-    if (this.round >= this.rounds) { this._enter('final'); return; }
+    if (this.round >= this.rounds) {
+      this.awards = this.rounds >= 2 ? pickAwards(this.players) : [];
+      this._enter(this.awards.length ? 'awards' : 'final');
+      return;
+    }
     this.def = this.queue[this.round];
     this.round++;
     for (const p of this.players) Object.assign(p, { score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {}, stun: 0 });
@@ -230,6 +235,10 @@
       }
     } else if (phase === 'scores') {
       this._sfx('blip', { vol: 0.5 });
+    } else if (phase === 'awards') {
+      this._pad({ layout: 'none', title: 'Награды вечеринки', phase: 'results' });
+      this._sfx('whistle', { vol: 0.5 });
+      this._awardShown = 0;
     } else if (phase === 'final') {
       this._pad({ layout: 'none', title: 'Итоги', phase: 'final' });
       this._sfx('fanfare', { vol: 0.8 });
@@ -259,6 +268,12 @@
       place += g.length;
     }
     this.ranking = groups;
+    const lastPlace = groups.length > 1 ? groups[groups.length - 1] : [];
+    for (const p of this.players) {
+      if (p.out) p.stats.outs++;
+      if (p.place === 1) p.stats.wins++;
+      if (this.players.length > 2 && lastPlace.includes(p)) p.stats.lasts++;
+    }
     this._enter('results');
   };
 
@@ -293,6 +308,15 @@
       if (this.t >= T.intro) { this._lastCount = null; G.frozen = false; this._enter('play'); }
     } else if (this.phase === 'play') {
       G._tick(dt, true);
+      for (const p of this.players) {
+        if (p.inp.aPressed || p.inp.bPressed) p.stats.taps++;
+        const b = p.body;
+        if (b && !p.out) {
+          const sp = Math.hypot(b.vx || 0, b.vy || 0);
+          if (sp < 4000) p.stats.dist += sp * dt;
+          if (b.grounded === false && !G.w?.topDown) p.stats.air += dt;
+        }
+      }
       if (G.left <= 0 && this.phase === 'play') {
         try { if (this.game.timeUp) this.game.timeUp(); } catch (e) { console.error(e); }
         if (this.phase === 'play') this._finishRound(null);
@@ -303,6 +327,11 @@
     } else if (this.phase === 'scores') {
       for (const p of this.players) p.shownTotal += (p.total - p.shownTotal) * Math.min(1, dt * 4);
       if (this.t >= T.scores) { for (const p of this.players) p.shownTotal = p.total; this._nextRound(); }
+    } else if (this.phase === 'awards') {
+      const n = this.awards.length;
+      const shown = Math.min(n, Math.floor((this.t - 0.5) / T.award) + 1);
+      if (this.t > 0.5 && shown > this._awardShown) { this._awardShown = shown; this._sfx('coin', { vol: 0.7, pitch: 1 + shown * 0.08 }); }
+      if (this.t >= 0.5 + n * T.award + 2.2) this._enter('final');
     } else if (this.phase === 'final') {
       if (this.finalFx) {
         if (this.t < 5 && Math.random() < dt * 6) this.finalFx.burst('confetti', rand(200, 1400), -20, { n: 20, power: 1 });
@@ -326,8 +355,93 @@
     if (ph === 'intro') this._drawIntro(ctx);
     if (ph === 'results') this._drawResults(ctx);
     if (ph === 'scores') this._drawScores(ctx);
+    if (ph === 'awards') this._drawAwards(ctx);
     if (ph === 'final') this._drawFinal(ctx);
   };
+
+  /* ---------------- шуточные награды ---------------- */
+  function plural(n, one, few, many) {
+    const m10 = n % 10, m100 = n % 100;
+    const w = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+    return n + ' ' + w;
+  }
+
+  const AWARDS = [
+    { id: 'taps', title: 'Кнопкодав', color: '#FF4F79', min: 30, pick: 'max', note: (s) => plural(s.taps, 'нажатие', 'нажатия', 'нажатий') + ' за вечер' },
+    { id: 'dist', title: 'Непоседа', color: '#4D6BFE', min: 1500, pick: 'max', note: (s) => 'намотал ' + Math.round(s.dist / 100) + ' м по скатерти' },
+    { id: 'air', title: 'Летучее желе', color: '#2EC4B6', min: 4, pick: 'max', note: (s) => 'провёл в полёте ' + Math.round(s.air) + ' с' },
+    { id: 'outs', title: 'Ныряльщик в варенье', color: '#D7263D', min: 2, pick: 'max', note: (s) => plural(s.outs, 'раз', 'раза', 'раз') + ' улетал с поля' },
+    { id: 'wins', title: 'Король раундов', color: '#FFD23F', min: 2, pick: 'max', note: (s) => plural(s.wins, 'победа', 'победы', 'побед') + ' в раундах' },
+    { id: 'lasts', title: 'Утешительная вишенка', color: '#8EDB4F', min: 2, pick: 'max', note: (s) => plural(s.lasts, 'раз', 'раза', 'раз') + ' последний, но с улыбкой' },
+    { id: 'taps', key: 'calm', title: 'Дзен-желе', color: '#B48BE0', min: 0, pick: 'min', note: (s) => 'всего ' + plural(s.taps, 'нажатие', 'нажатия', 'нажатий') + '. Само спокойствие' },
+  ];
+
+  function pickAwards(players) {
+    const used = new Set();
+    const out = [];
+    for (const a of shuffle(AWARDS)) {
+      if (out.length >= Math.min(3, players.length)) break;
+      const cand = players.filter((p) => !used.has(p));
+      if (!cand.length) break;
+      const val = (p) => p.stats[a.id];
+      const best = a.pick === 'max' ? Math.max(...cand.map(val)) : Math.min(...cand.map(val));
+      if (a.pick === 'max' && best < a.min) continue;
+      const top = cand.filter((p) => val(p) === best);
+      if (a.pick === 'min' && (top.length > 1 || best > 0.5 * Math.max(...players.map(val)))) continue;   // «самый спокойный» — один и заметно спокойнее всех
+      const human = top.find((p) => !p.bot);
+      const who = human || top[0];
+      used.add(who);
+      out.push({ title: a.title, color: a.color, note: a.note(who.stats), p: who });
+    }
+    return out;
+  }
+
+  Party.prototype._drawAwards = function (ctx) {
+    const list = this.awards || [];
+    ctx.fillStyle = 'rgba(43,26,61,0.2)'; ctx.fillRect(-400, -400, VW + 800, VH + 800);
+    draw.table(ctx, 820);
+    const k0 = popEase(this.t / 0.4);
+    ctx.save(); ctx.translate(VW / 2, 130); ctx.scale(k0, k0);
+    draw.text(ctx, 'Награды вечеринки', 0, 0, { size: 60, color: '#FFE14D', outline: 12 });
+    ctx.restore();
+    const n = list.length, cw = 400, gap = 56;
+    const x0 = VW / 2 - (n * cw + (n - 1) * gap) / 2;
+    list.forEach((a, i) => {
+      const k = popEase((this.t - 0.5 - i * T.award) / 0.45);
+      if (k <= 0) return;
+      const cx = x0 + i * (cw + gap) + cw / 2, cy = 500;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(k, k); ctx.rotate((i % 2 ? 1 : -1) * 0.025);
+      draw.panel(ctx, -cw / 2, -230, cw, 470, { r: 24, fill: PAPER, lw: 5 });
+      // лента-медаль
+      ctx.fillStyle = a.color;
+      draw.rr(ctx, -cw / 2 + 18, -214, cw - 36, 70, 14); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      let ts = 34;
+      ctx.font = ts + 'px "Dela Gothic One", sans-serif';
+      const tw = ctx.measureText(a.title).width + 16;
+      if (tw > cw - 56) ts = Math.max(20, Math.floor(ts * (cw - 56) / tw));
+      draw.text(ctx, a.title, 0, -168, { size: ts, color: '#FFF', outline: 8 });
+      const bob = Math.sin(this.time * 4 + i) * 6;
+      draw.portrait(ctx, a.p.look, 0, -20 + bob, 170, this.time + i);
+      draw.text(ctx, a.p.name, 0, 120, { size: 40, font: 'hand' });
+      wrapCenter(ctx, a.note, 0, 168, cw - 50, 32, { size: 26, font: 'hand', color: '#5D4E6D' });
+      ctx.restore();
+    });
+  };
+
+  function wrapCenter(ctx, str, x, y, maxW, lh, o) {
+    ctx.font = (o.size || 30) + 'px ' + (o.font === 'hand' ? 'Pangolin, cursive' : '"Dela Gothic One", sans-serif');
+    const words = String(str).split(' ');
+    const lines = [];
+    let line = '';
+    for (const w of words) {
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+    }
+    if (line) lines.push(line);
+    lines.forEach((l, i) => draw.text(ctx, l, x, y + i * lh, Object.assign({ align: 'center' }, o)));
+  }
 
   /* ---------------- HUD и заставки ---------------- */
   Party.prototype._drawHud = function (ctx) {

@@ -139,7 +139,8 @@ ZH.registerGame({
           st.active = true; st.sw = top.w; st.popT = 0;
           const R = rmax(st);
           st.sx = (Math.random() < 0.5 ? -1 : 1) * R; st.sdir = st.sx > 0 ? -1 : 1;
-          st.botWait = G.rand(1.0, 1.8) * (1.7 - G.level);     // боты «целятся» как люди, а не стреляют сразу
+          if (p.data.tempo == null) { p.data.tempo = G.rand(0.5, 1.45); p.data.acc = G.rand(0.55, 1.8); }   // у каждого бота свой темп и меткость
+          st.botWait = G.rand(1.0, 1.8) * (1.7 - G.level) * p.data.tempo;     // боты «целятся» как люди, а не стреляют сразу
           st.err = null; st.prevRel = null;
         }
       }
@@ -237,7 +238,13 @@ ZH.registerGame({
         if (!st || !st.active) { if (st) { st.err = null; st.prevRel = null; } return; }
         if (st.botWait > 0) { st.botWait -= dt; return; }
         const top = topOf(st);
-        if (st.err == null) st.err = (Math.random() * 2 - 1) * (0.03 + (1 - L) * 0.4) * st.sw;
+        if (st.err == null) {
+          const acc = p.data.acc || 1;
+          st.err = (Math.random() * 2 - 1) * (0.03 + (1 - L) * 0.4) * st.sw * acc;
+          if (Math.random() < (0.015 + (1 - L) * 0.1) * acc) st.err = (Math.random() < 0.5 ? -1 : 1) * G.rand(0.45, 0.75) * st.sw;   // зазевался
+          const R = rmax(st);
+          st.err = G.clamp(st.err, -R - top.x + 4, R - top.x - 4);   // цель должна быть достижима для слоя
+        }
         const rel = (st.sx - top.x) - st.err;
         const tol = Math.max(1.5, st.speed * dt * 0.55);
         if (Math.abs(rel) <= tol || (st.prevRel != null && st.prevRel * rel < 0)) { p.inp.a = true; st.err = null; st.prevRel = null; }

@@ -228,3 +228,67 @@ body[data-screen="game"] #sound-hint { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   #card, #toast, #guests, #menu .magnet { animation: none !important; }
 }
+
+/* ---------- игра с клавиатуры ---------- */
+#kb-join {
+  margin-top: 20px;
+  padding: 10px 16px 12px 38px;
+  font: inherit;
+  font-size: clamp(16px, 1.35vw, 22px);
+  background: #FFD23F;
+  line-height: 1.2;
+  text-align: left;
+  color: var(--plum);
+  cursor: pointer;
+  transform: rotate(2deg);
+}
+#kb-join::before { left: 10px; width: 10px; height: 10px; margin-top: -5px; }
+#kb-join:hover { background: #FFE14D; }
+#kb-join:active { transform: rotate(2deg) translate(3px, 3px); box-shadow: 2px 2px 0 var(--plum); }
+body[data-screen="game"] #kb-join { display: none; }
+
+#kbhint {
+  position: fixed;
+  left: 2vw;
+  bottom: 2.2vh;
+  max-width: min(560px, 44vw);
+  padding: 10px 16px 12px;
+  background: var(--paper);
+  border: var(--ink);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--plum);
+  font-size: clamp(14px, 1.05vw, 18px);
+  line-height: 1.3;
+  transform: rotate(-1deg);
+}
+#kbhint b { font-family: var(--f-display); font-weight: 400; }
+#kbhint kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 6px;
+  border: 2px solid var(--plum);
+  border-radius: 6px;
+  box-shadow: 0 2px 0 var(--plum);
+  background: var(--butter);
+  font: inherit;
+  font-size: 0.9em;
+  text-align: center;
+}
+body[data-screen="game"] #kbhint { opacity: 0.85; font-size: 14px; bottom: auto; top: 1.2vh; left: auto; right: 1.4vw; transform: none; }
+body:not([data-screen="lobby"]):not([data-screen="game"]) #kbhint { display: none; }
+
+/* ---------- экран игры открыт с телефона ---------- */
+#phone-gate {
+  position: fixed;
+  inset: auto 16px 50% 16px;
+  translate: 0 50%;
+  z-index: 50;
+  padding: 26px 22px 22px;
+  box-shadow: 6px 6px 0 var(--plum), 0 0 0 100vmax rgba(43, 26, 61, 0.55);
+  text-align: center;
+}
+#phone-gate h2 { font-family: var(--f-display); font-weight: 400; font-size: 28px; margin-bottom: 10px; }
+#phone-gate p { margin-bottom: 18px; }
+#phone-gate .magnet { display: block; margin: 0 auto 14px; text-decoration: none; font-size: 22px; }
+#phone-gate .gate-stay { background: none; border: 0; font: inherit; font-size: 16px; color: #5D4E6D; text-decoration: underline; cursor: pointer; }
+body.has-kb #kb-join { display: none; }

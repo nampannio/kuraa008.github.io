@@ -231,7 +231,7 @@ ZH.registerGame({
           d.seenId = stId; d.stT = 0;
           if (st === 'warn') {
             d.rt = Math.max(0.1, 0.52 - 0.3 * G.level + G.rand(-0.06, 0.16));
-            d.asleep = Math.random() < (1 - G.level) * 0.36 + 0.03;
+            d.asleep = Math.random() < 0.26 + (1 - G.level) * 0.7;   // зазевался: на сильном ~каждый 5-й цикл, на слабом чаще половины
           } else if (st === 'closed') {
             d.resume = G.rand(0.05, 0.22) + (1 - G.level) * G.rand(0, 0.45);
           }

@@ -69,9 +69,10 @@ ZH.registerGame({
         if (b.x > right - margin) dir = -1;
         p.inp.x = dir * (0.6 + G.level * 0.4);
         p.inp.b = false;
-        if (target && best < 140 && d.think <= 0) {
+        const room = Math.sign(target ? target.body.x - b.x : 1) > 0 ? right - b.x : b.x - left;   // сколько тарелки позади цели — рывок не должен унести самого бота за край
+        if (target && best < 140 && d.think <= 0 && G.time > 1.8 && room > (60 + G.level * 260) * Math.max(0.15, 1 - Math.max(0, G.time - 14) / 20)) {   // к концу осторожность тает — финал не затягивается
           d.think = 0.5 + (1 - G.level) * 1.2;
-          if (Math.random() < 0.4 + G.level * 0.5) { p.inp.x = Math.sign(target.body.x - b.x); p.inp.b = true; }
+          if (Math.random() < 0.35 + G.level * 0.45) { p.inp.x = Math.sign(target.body.x - b.x); p.inp.b = true; }
         }
         p.inp.a = Math.random() < dt * (0.3 + G.level);
       },

@@ -271,9 +271,10 @@
       lastPad = spec;
       if (host) host.broadcast(Object.assign({ t: 'pad' }, spec));
       musicFor(spec.phase);
+      renderKbHint();
     },
     sendTo: (pid, msg) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, msg); },
-    onEnd: () => { go('lobby'); for (const a of actors.values()) { a.ready = false; } renderGuests(); },
+    onEnd: () => { go('lobby'); for (const a of actors.values()) { a.ready = !!(a.player && a.player.local); } renderGuests(); },
   }) : null;
 
   let musicTrack = 'menu';
@@ -438,6 +439,115 @@
     else a.jelly.squash(0.6);
   }
 
+  // ---------------- игра с клавиатуры (без телефона) ----------------
+  const KB = {
+    kb1: { name: 'Клава', up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], a: ['Space'], b: ['ShiftLeft', 'KeyF'] },
+    kb2: { name: 'Стрелка', up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], a: ['ShiftRight', 'Slash'], b: ['ControlRight', 'Period'] },
+  };
+  const held = new Set();
+  const kbState = { kb1: { x: 0, y: 0, a: false, b: false }, kb2: { x: 0, y: 0, a: false, b: false } };
+
+  function kbOwner(code) {
+    for (const id in KB) {
+      if (!actors.has(id)) continue;
+      const k = KB[id];
+      if ([...k.up, ...k.down, ...k.left, ...k.right, ...k.a, ...k.b].includes(code)) return id;
+    }
+    return null;
+  }
+
+  function addKeyboardPlayer(id) {
+    if (actors.has(id)) return actors.get(id);
+    const look = window.WARDROBE ? WARDROBE.randomLook() : null;
+    const player = { pid: id, name: KB[id].name, look, local: true, online: true };
+    const a = addActor(id, { look, name: player.name, player });
+    if (!a) return null;
+    a.ready = true;
+    play('pop', { vol: 0.7 });
+    toast(player.name + ' за столом — играет с клавиатуры');
+    syncDemos();
+    renderGuests();
+    renderKbHint();
+    checkAllReady();
+    return a;
+  }
+
+  function keyName(code) {
+    const names = { Space: 'Пробел', ShiftLeft: 'Shift', ShiftRight: 'правый Shift', ControlRight: 'правый Ctrl', KeyF: 'F', Slash: '/', Period: '.' };
+    return names[code] || code;
+  }
+
+  function renderKbHint() {
+    const el = $('kbhint');
+    const ids = Object.keys(KB).filter((id) => actors.has(id));
+    document.body.classList.toggle('has-kb', ids.length > 0);
+    if (!ids.length) { el.hidden = true; return; }
+    el.hidden = false;
+    const inGame = screen === 'game';
+    const aName = (lastPad && lastPad.a) || 'Прыжок', bName = (lastPad && lastPad.b) || 'Толчок';
+    const lines = ids.map((id) => {
+      const k = KB[id];
+      const move = id === 'kb1' ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>' : 'стрелки';
+      return '<b>' + esc(actors.get(id).name) + ':</b> ' + move + ' — бег, <kbd>' + keyName(k.a[0]) + '</kbd> — ' + esc(inGame ? aName : 'прыжок') +
+        ', <kbd>' + keyName(k.b[0]) + '</kbd> — ' + esc(inGame ? bName : 'толчок');
+    });
+    if (!inGame) {
+      if (!actors.has('kb2')) lines.push('Второй игрок за этой же клавиатурой — нажми <kbd>правый Shift</kbd>');
+      lines.push('<kbd>Enter</kbd> — начать вечеринку');
+    }
+    el.innerHTML = lines.join('<br>');
+  }
+
+  function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  function kbApply(id) {
+    const a = actors.get(id);
+    if (!a) return;
+    const k = KB[id], st = kbState[id];
+    const on = (list) => list.some((c) => held.has(c));
+    const x = (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0);
+    const y = (on(k.down) ? 1 : 0) - (on(k.up) ? 1 : 0);
+    const A = on(k.a), B = on(k.b);
+    const inParty = screen === 'game' && party && party.active;
+    if (inParty) {
+      if (x !== st.x || y !== st.y) party.input(id, { t: 'in', x, y });
+      if (A !== st.a) party.input(id, { t: 'btn', b: 'jump', d: A });
+      if (B !== st.b) party.input(id, { t: 'btn', b: 'push', d: B });
+    } else if (screen === 'lobby') {
+      a.inp.x = x; a.inp.y = y;
+      if (A && !st.a) a.inp.jumpPressed = true;
+      a.inp.jump = A;
+      if (B && !st.b) a.inp.push = true;
+    } else {
+      a.inp.x = a.inp.y = 0; a.inp.jump = false;
+    }
+    st.x = x; st.y = y; st.a = A; st.b = B;
+  }
+
+  function kbKey(e, down) {
+    if (down) {
+      // второй игрок садится сам, когда нажимает свою кнопку в лобби
+      if (screen === 'lobby' && actors.has('kb1') && !actors.has('kb2') && (e.code === 'ShiftRight' || e.code === 'ControlRight')) {
+        addKeyboardPlayer('kb2');
+      }
+    }
+    const id = kbOwner(e.code);
+    if (!id || (screen !== 'lobby' && screen !== 'game')) return false;
+    if (down) held.add(e.code); else held.delete(e.code);
+    kbApply(id);
+    return true;
+  }
+
+  window.addEventListener('keyup', (e) => { if (kbKey(e, false)) e.preventDefault(); });
+  window.addEventListener('blur', () => { held.clear(); for (const id in KB) kbApply(id); });
+
+  $('kb-join').addEventListener('click', () => {
+    unlockSound();
+    addKeyboardPlayer('kb1');
+    if (screen !== 'lobby') go('lobby');
+    $('kb-join').blur();
+  });
+
   function realPlayers() {
     return [...actors.values()].filter((a) => a.player && !a.offline);
   }
@@ -451,7 +561,7 @@
       for (let i = 0; i < 6; i++) burst('confetti', 300 + i * 220, -20, { n: 30, power: 1 });
       list.forEach((p, i) => setTimeout(() => celebrate(p), i * 90));
       const v = host.vip();
-      toast('Все готовы! ' + (v ? v.name + ' жмёт «Начать вечеринку»' : ''));
+      toast('Все готовы! ' + (v ? v.name + ' жмёт «Начать вечеринку»' : 'Жми Enter, чтобы начать'));
     }
     if (!all) allReadyShown = false;
   }
@@ -490,6 +600,9 @@
     screen = s;
     document.body.dataset.screen = s;
     if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
+    for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
+    held.clear();
+    renderKbHint();
     renderMenu();
     renderCard();
     sendScreenAll();
@@ -577,6 +690,8 @@
 
   window.addEventListener('keydown', (e) => {
     unlockSound();
+    if (!e.repeat && kbKey(e, true)) { e.preventDefault(); return; }
+    if (e.repeat && kbOwner(e.code) && (screen === 'lobby' || screen === 'game')) { e.preventDefault(); return; }
     const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
     const dir = map[e.key];
     if (!dir) return;
@@ -625,6 +740,7 @@
           '<li>Нажми «Готов». Когда готовы все, главный начинает вечеринку из нескольких мини-игр.</li>' +
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
           '<li>Мышкой можно схватить любое желе на столе и бросить.</li>' +
+          '<li>Нет телефона? Нажми «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
         '</ol>' +
         '<p class="muted">Главный — тот, кто зашёл первым. Он управляет этим меню со своего телефона.</p>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
@@ -685,7 +801,12 @@
       name.className = 'gname';
       name.textContent = a.name;
       li.append(c, name);
-      if (a.player === v) {
+      if (a.player.local) {
+        const kb = document.createElement('span');
+        kb.className = 'vip';
+        kb.textContent = 'клавиатура';
+        li.append(kb);
+      } else if (a.player === v) {
         const vip = document.createElement('span');
         vip.className = 'vip';
         vip.textContent = 'главный';
@@ -782,7 +903,7 @@
       // давно ушедших (net удалил из списка) убираем со стола
       if (host) {
         for (const a of [...actors.values()]) {
-          if (a.player && !host.players.has(a.key)) { removeActor(a.key); renderGuests(); syncDemos(); }
+          if (a.player && !a.player.local && !host.players.has(a.key)) { removeActor(a.key); renderGuests(); syncDemos(); }
         }
       }
     }
@@ -1175,5 +1296,14 @@
   if (document.fonts) document.fonts.load('76px "Dela Gothic One"');
 
   // для отладки
+  // экран игры открыли с телефона — подсказать, что телефон здесь пульт
+  try {
+    const small = Math.min(window.screen.width, window.screen.height) < 600;
+    if (small && matchMedia('(pointer: coarse)').matches && !sessionStorage.getItem('zh-gate-stay')) {
+      $('phone-gate').hidden = false;
+      $('gate-stay').addEventListener('click', () => { $('phone-gate').hidden = true; sessionStorage.setItem('zh-gate-stay', '1'); });
+    }
+  } catch (e) {}
+
   window.__zh = { actors, world, letters, get screen() { return screen; }, go, settings, get host() { return host; }, get party() { return party; } };
 })();

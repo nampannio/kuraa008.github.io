@@ -26,11 +26,11 @@ ZH.registerGame({
     let done = false;
 
     const band = (w) => (w.type === 'low' ? LOW : HIGH);
-    const warnTime = () => Math.max(0.6, 1.25 - G.time * 0.011);
-    const speedNow = () => 900 + G.time * 10;
+    const warnTime = () => Math.max(0.55, 1.9 - G.time * 0.03);
+    const speedNow = () => 830 + G.time * 9;
 
     function makeWhisk(type, dir, delay) {
-      return { id: ++wid, type, dir, t: -(delay || 0), state: 'wait', warnT: warnTime(), speed: speedNow(), x: 0, spin: Math.random() * 6, dustT: 0 };
+      return { id: ++wid, type, dir, t: -(delay || 0), state: 'wait', warnT: waveN <= 1 ? 2.4 : (waveN === 2 ? 2.1 : warnTime()), speed: speedNow(), x: 0, spin: Math.random() * 6, dustT: 0 };
     }
 
     function nextWave() {
@@ -40,7 +40,7 @@ ZH.registerGame({
       if (waveN === 2) return [makeWhisk('high', -1)];
       if (waveN === 3) return [makeWhisk('low', -1)];
       const r = Math.random();
-      if (G.time < 14 || r < 0.42) return [makeWhisk(Math.random() < 0.6 ? 'low' : 'high', dir)];
+      if (G.time < 20 || r < 0.42) return [makeWhisk(Math.random() < 0.6 ? 'low' : 'high', dir)];
       if (r < 0.64) return [makeWhisk('low', dir), makeWhisk('high', dir, 1.05)];
       if (r < 0.82) return [makeWhisk('high', dir), makeWhisk('low', dir, 0.95)];
       // два низких подряд — прыжок, прыжок (с двух сторон сразу нельзя: бывает неперепрыгиваемо)
@@ -165,7 +165,7 @@ ZH.registerGame({
           G.spawn(p, x, BOARD_Y - 120 - (i % 2) * 30, { runSpeed: 0, accel: 0, airAccel: 0, jumpSpeed: 1250, jumpCut: 1.8 });
           p.data.homeX = x;
         });
-        gap = 1.0;
+        gap = 1.8;
       },
 
       idle(dt) {
@@ -192,7 +192,7 @@ ZH.registerGame({
           gap -= dt;
           if (gap <= 0) {
             whisks = nextWave();
-            gap = Math.max(0.35, 1.0 - G.time * 0.012);
+            gap = Math.max(0.4, 1.5 - G.time * 0.016);
             const types = whisks.map((w) => w.type);
             if (whisks.length === 1) G.status(types[0] === 'low' ? 'Низко — прыгай!' : 'Высоко — замри!');
             else if (types[0] === types[1]) G.status('Два низких — прыг, прыг!');
@@ -320,6 +320,9 @@ ZH.registerGame({
       ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(w.dir * -0.05);
       G.draw.panel(ctx, -105, -38, 210, 76, { r: 14, fill: B.color, lw: 4 });
       G.draw.text(ctx, B.sign, 0, 2, { size: 36, color: '#FFFFFF' });
+      // полоска-таймер: сколько осталось до проноса
+      const left = Math.max(0, 1 - w.t / w.warnT);
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(-90, 26, 180 * left, 6);
       ctx.restore();
     }
 

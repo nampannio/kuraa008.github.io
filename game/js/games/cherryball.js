@@ -11,7 +11,7 @@ ZH.registerGame({
   create(G) {
     const FLOOR = 800;
     const JAR_W = 200, JAR_H = 212;          // банка лежит на боку, горлышком к полю
-    const GOAL_DEPTH = 140;                  // вишня глубже этого — гол
+    const GOAL_DEPTH = 182;                  // вишня глубже этого — гол
     const BALL_R = 30;
     const BALL_TAG = { ball: true, bot: true, name: 'вишня' };   // bot:true — чтобы не слать вибрацию
     const TEAMS = [
@@ -30,6 +30,7 @@ ZH.registerGame({
     let shownScore = [0, 0];
     let jarWobble = [0, 0];
     let stuckT = 0;
+    let heatT = 0;          // таймер «вишню понесло»: к концу матча вишня разгоняется
 
     function addBall(x, y, vx) {
       ball = G.w.addBody({ x, y, r: BALL_R, mass: 0.45, restitution: 0.72, drag: 0.7, tag: BALL_TAG, vx: vx || 0 });
@@ -90,7 +91,7 @@ ZH.registerGame({
         pl.data.kick = b.pushHit;
         const dx = b.pushDirX || (ball.x > b.x ? 1 : -1);
         const up = pl.inp.y < -0.4, down = pl.inp.y > 0.4;
-        ball.vx = Math.sign(dx || 1) * (up ? 1150 : 1550);
+        ball.vx = Math.sign(dx || 1) * (up ? 1150 : 1550) * (1 + Math.min(0.25, G.time / 75 * 0.25));   // к концу удар сильнее
         ball.vy = up ? -1300 : down ? -160 : -560;
         G.burst('stars', ball.x, ball.y, { n: 6, power: 0.9, angle: dx > 0 ? 0 : Math.PI });
         G.sfx('pop', { vol: 0.8, pitch: 0.75 });
@@ -190,6 +191,17 @@ ZH.registerGame({
           G.burst('dust', ball.x, ball.y + BALL_R, { n: 6, power: 0.6 });
         }
         // гол
+        // вишню разгоняет, пока счёт маленький: через 6-11 с — рывок к одной из банок
+        heatT += dt;
+        const lowScore = score[0] + score[1] < 1 + G.time / 25;
+        if (G.time > 18 && heatT > (lowScore ? 6 : 11)) {
+          heatT = 0;
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          ball.vx = dir * G.rand(1100, 1400); ball.vy = -G.rand(500, 800);
+          G.sfx('boing', { vol: 0.6, pitch: 1.1 }); G.shake(3);
+          G.burst('stars', ball.x, ball.y, { n: 8, power: 0.8, angle: dir > 0 ? 0 : Math.PI });
+          G.status('Вишню понесло!');
+        }
         if (ball.y > FLOOR - JAR_H + 20) {
           if (ball.x < GOAL_DEPTH) goal(0);
           else if (ball.x > 1600 - GOAL_DEPTH) goal(1);
