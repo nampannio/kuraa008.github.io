@@ -61,7 +61,21 @@ html, body { overflow: hidden; }
 body[data-screen="lobby"] #menu,
 body[data-screen="oven"] #menu { display: none; }
 body[data-screen="lobby"] #guests,
-body[data-screen="oven"] #guests { display: block; }
+body[data-screen="oven"] #guests { display: block; animation: note-stick 0.45s cubic-bezier(0.3, 1.5, 0.6, 1); }
+body[data-screen="title"] #menu .magnet { animation: magnet-snap 0.4s cubic-bezier(0.3, 1.6, 0.6, 1) backwards; }
+body[data-screen="title"] #menu .magnet:nth-child(2) { animation-delay: 0.06s; }
+body[data-screen="title"] #menu .magnet:nth-child(3) { animation-delay: 0.12s; }
+
+/* записку с гостями прилепляют к дверце: прилетает чуть повёрнутой и прижимается */
+@keyframes note-stick {
+  from { transform: translateY(-40px) rotate(-6deg) scale(1.08); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+/* магниты защёлкиваются на дверце по очереди */
+@keyframes magnet-snap {
+  from { transform: translateX(-60px) rotate(var(--rot, 0deg)); opacity: 0; }
+  to   { transform: rotate(var(--rot, 0deg)); opacity: 1; }
+}
 
 /* ---------- чек с QR ---------- */
 #join {
@@ -188,5 +202,5 @@ body[data-screen="oven"] #guests { display: block; }
 #sound-hint[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  #card, #toast { animation: none; }
+  #card, #toast, #guests, #menu .magnet { animation: none !important; }
 }

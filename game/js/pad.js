@@ -1,5 +1,5 @@
 /* ЖЕЛЕЙКИ — пульт (телефон).
-   Экраны: вход, гардероб, пульт (джойстик, кнопки, эмоции, «Готов»), настройки партии для главного.
+   Экраны: вход, гардероб, пульт (джойстик-капля, кнопки, живое желе, эмоции, «Готов»), настройки партии для главного.
    Использует: NET, WARDROBE, Jelly, JELLY, SFX (по SPEC.md). Любой модуль может отсутствовать —
    пульт тогда деградирует, но кнопки и джойстик продолжают работать. */
 (function () {
@@ -7,6 +7,8 @@
 
   const $ = (id) => document.getElementById(id);
   const DONE_KEY = 'zheleyki-wardrobe-done';
+  const HINT_KEY = 'zheleyki-stick-seen';
+  const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   const EMOTES = [
     { id: 'hi', text: 'Привет!' },
@@ -28,6 +30,15 @@
     { key: 'music', label: 'Музыка', opts: [[true, 'Вкл'], [false, 'Выкл']] }
   ];
 
+  /* состояния экрана «подключение» */
+  const MSG = {
+    search: { mood: 'search', text: 'Подключаемся…', retry: false, other: true },
+    notfound: { mood: 'huh', text: 'Комната не найдена', sub: 'Проверь четыре буквы на большом экране или попробуй ещё раз', retry: true, other: true },
+    slow: { mood: 'huh', text: 'Комната молчит', sub: 'Проверь код и интернет', retry: true, other: true },
+    full: { mood: 'huh', text: 'Комната полная', sub: 'Подожди, пока кто-нибудь выйдет', retry: true, other: true },
+    lost: { mood: 'sleep', text: 'Связь пропала', sub: 'Желе задремало. Разбудим?', retry: true, other: true }
+  };
+
   const S = {
     profile: null,
     look: null,
@@ -40,6 +51,7 @@
     vip: false,
     screen: '',
     ready: false,
+    offline: false,
     settings: { rounds: 5, bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true },
     cat: '',
     wardBuilt: false
@@ -93,18 +105,25 @@
     if (v !== 'pad') closeSheet(true);
     S.view = v;
     Object.keys(VIEWS).forEach((k) => $(VIEWS[k]).classList.toggle('is-on', k === v));
-    if (v === 'ward') { buildWardrobe(); fitPreview(); }
-    if (v === 'pad') { renderPad(); layoutStick(); }
+    if (v === 'ward') { buildWardrobe(); fitPreview(); renderNow(); }
+    if (v === 'pad') { renderPad(); layoutStick(); fitLive(); }
     if (v === 'ward' || v === 'pad') lockOn(); else lockOff();
   }
 
-  function showMsg(text, retry) {
-    $('msg-text').textContent = text;
-    $('retry').hidden = !retry;
-    $('msg-other').hidden = !retry;
-    $('blob').classList.toggle('is-idle', !!retry);
+  function showMsg(state, sub) {
+    const m = MSG[state] || MSG.lost;
+    $('msg-text').textContent = m.text;
+    const subText = sub != null ? sub : (state === 'search' && S.code ? 'Комната ' + S.code : (m.sub || ''));
+    $('msg-sub').textContent = subText;
+    $('msg-sub').hidden = !subText;
+    $('retry').hidden = !m.retry;
+    $('msg-other').hidden = !m.other;
+    const blob = $('blob');
+    blob.dataset.mood = m.mood;
+    blob.style.setProperty('--blob', flavorColor(S.look));
+    $('v-msg').dataset.state = state;
     showView('msg');
-    if (retry) $('retry').focus({ preventScroll: true });
+    if (m.retry) $('retry').focus({ preventScroll: true });
   }
 
   function loginError(text, focusId) {
@@ -143,9 +162,16 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
   }
 
+  /* плашка «связь пропала»: желе наверху засыпает, управление тускнеет */
   function showConn(text) {
     const c = $('conn');
     if (text) { c.textContent = text; c.hidden = false; } else { c.hidden = true; }
+    const off = !!text;
+    if (off !== S.offline) {
+      S.offline = off;
+      $('v-pad').classList.toggle('is-offline', off);
+      syncLive();
+    }
   }
 
   /* ---------- связь ---------- */
@@ -162,11 +188,11 @@
     closeClient();
     S.code = code;
     S.ready = false;
-    showMsg('Стучимся в комнату ' + code + '…', false);
+    showMsg('search');
     const id = ++S.connId;
     const alive = (fn) => function () { if (id === S.connId) return fn.apply(null, arguments); };
     S.joinTimer = setTimeout(() => {
-      if (id === S.connId && !S.joined && S.view === 'msg') showMsg('Комната долго не отвечает. Проверь код и интернет.', true);
+      if (id === S.connId && !S.joined && S.view === 'msg') showMsg('slow');
     }, 16000);
     try {
       S.cl = window.NET.createClient({
@@ -179,7 +205,7 @@
       });
     } catch (e) {
       console.error(e);
-      showMsg('Не получилось подключиться. Проверь интернет.', true);
+      showMsg('slow', 'Не получилось запустить связь. Проверь интернет.');
     }
   }
 
@@ -199,13 +225,13 @@
   }
 
   function onStatus(text, kind) {
-    if (kind === 'lost' || (kind === 'connecting' && S.joined)) {
-      if (S.joined) showConn('Связь пропала. Пробую вернуться…');
-    } else if (kind === 'ok') {
-      showConn('');
-    } else if (!S.joined && S.view === 'msg' && text) {
-      $('msg-text').textContent = text;
+    if (S.joined) {
+      if (kind === 'lost' || kind === 'connecting') showConn('Связь пропала, переподключаемся…');
+      else if (kind === 'ok') showConn('');
+      return;
     }
+    if (kind === 'ok') { showConn(''); return; }
+    if (kind === 'error' && S.view === 'msg' && text) $('msg-sub').textContent = text;
   }
 
   function onClose(reason) {
@@ -215,13 +241,13 @@
     releaseInput();
     showConn('');
     if (reason === 'not-found') {
-      loginError('Комнаты ' + S.code + ' нет — проверь код на экране', 'in-room');
+      showMsg('notfound');
     } else if (reason === 'full') {
-      loginError('Комната полная', 'in-room');
+      showMsg('full');
     } else if (reason === 'kicked') {
       loginError('Тебя убрали из комнаты', 'in-room');
     } else {
-      showMsg('Связь потеряна', true);
+      showMsg('lost');
     }
   }
 
@@ -229,7 +255,7 @@
     if (!msg || typeof msg !== 'object') return;
     switch (msg.t) {
       case 'screen': applyScreen(msg); break;
-      case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); break;
+      case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); liveBuzz(); break;
       case 'toast': if (msg.text) toast(msg.text); break;
       default: break;
     }
@@ -262,7 +288,7 @@
   }
 
   /* ---------- гардероб ---------- */
-  const W = { cv: null, ctx: null, dpr: 1, w: 0, h: 0, cx: 0, cy: 0, r: 40, jelly: null, nextPoke: 0, broken: false };
+  const W = { cv: null, ctx: null, dpr: 1, w: 0, h: 0, cx: 0, cy: 0, r: 40, jelly: null, nextPoke: 0, broken: false, spin: null };
 
   function itemsFor(cat) {
     const wd = window.WARDROBE;
@@ -270,11 +296,16 @@
     if (cat === 'flavor') return wd.flavors || [];
     return (wd.items && wd.items[cat]) || [];
   }
+  function catList() { return (window.WARDROBE && window.WARDROBE.categories) || []; }
+  function itemName(cat, id) {
+    const it = itemsFor(cat).find((x) => x.id === id);
+    return it ? (it.name || it.id) : '';
+  }
 
   function buildWardrobe() {
     if (S.wardBuilt) return;
     S.wardBuilt = true;
-    const cats = (window.WARDROBE && window.WARDROBE.categories) || [];
+    const cats = catList();
     if (!S.cat && cats.length) S.cat = cats[0].id;
     const tabs = $('w-tabs');
     tabs.textContent = '';
@@ -284,7 +315,7 @@
       b.dataset.cat = c.id;
       tabs.appendChild(b);
     });
-    renderGrid();
+    renderGrid(0);
   }
 
   function renderTabs() {
@@ -295,16 +326,27 @@
     });
   }
 
-  function renderGrid() {
+  /* что сейчас надето в выбранной категории — подпись в шапке */
+  function renderNow() {
+    const c = catList().find((x) => x.id === S.cat);
+    const now = $('w-now');
+    now.textContent = '';
+    if (!c) return;
+    now.appendChild(el('small', null, c.name));
+    now.appendChild(el('span', null, itemName(S.cat, S.look[S.cat]) || '—'));
+  }
+
+  function renderGrid(dir) {
     renderTabs();
     const grid = $('w-grid');
     grid.textContent = '';
     grid.scrollTop = 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    itemsFor(S.cat).forEach((it) => {
+    itemsFor(S.cat).forEach((it, i) => {
       const b = el('button', 'cell');
       b.type = 'button';
       b.dataset.id = it.id;
+      b.style.setProperty('--i', String(Math.min(i, 9)));
       const cv = document.createElement('canvas');
       cv.width = Math.round(64 * dpr);
       cv.height = Math.round(64 * dpr);
@@ -312,7 +354,13 @@
       b.appendChild(el('span', null, it.name || it.id));
       grid.appendChild(b);
     });
+    grid.classList.remove('is-swap-l', 'is-swap-r');
+    if (dir) {
+      void grid.offsetWidth;
+      grid.classList.add(dir > 0 ? 'is-swap-r' : 'is-swap-l');
+    }
     refreshGrid();
+    renderNow();
   }
 
   function refreshGrid() {
@@ -365,14 +413,15 @@
         if (!opts || !opts.quiet) { W.jelly.squash(0.35); W.jelly.poke(0, -1, 0.35); }
       } catch (e) { W.broken = true; }
     }
+    syncLive();
     sfx('cloth');
     vib(10);
     refreshGrid();
-    $('stick').style.setProperty('--knob', flavorColor(S.look));
-    drawMiniPortrait(performance.now() / 1000);
+    renderNow();
   }
 
   function setPart(cat, id) {
+    if (W.spin) return;
     if (S.look[cat] === id) {
       if (W.jelly) { try { W.jelly.poke(0, -1, 0.4); } catch (e) { /* ничего */ } }
       sfx('wobble');
@@ -381,6 +430,17 @@
     const next = Object.assign({}, S.look);
     next[cat] = id;
     applyLook(next);
+  }
+
+  /* «Случайно»: желе крутится вокруг оси и на пол-обороте меняет наряд */
+  function startSpin() {
+    if (W.spin) return;
+    const next = randomLook();
+    if (!W.jelly || W.broken || REDUCED) { applyLook(next); return; }
+    W.spin = { t: 0, next: next, swapped: false };
+    $('w-rand').classList.add('is-busy');
+    sfx('whoosh', { vol: 0.7 });
+    vib(14);
   }
 
   function fitPreview() {
@@ -404,29 +464,27 @@
     } catch (e) { console.error(e); W.broken = true; }
   }
 
-  function drawPlate(ctx) {
-    const px = W.cx;
-    const py = W.cy + W.r * 0.95;
-    const rx = W.r * 1.85;
-    const ry = W.r * 0.5;
+  function drawPlate(ctx, px, py, rx, ry, dash) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#2B1A3D';
     ctx.fillStyle = '#2B1A3D';
     ctx.beginPath();
-    ctx.ellipse(px + 0, py + 7, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + (dash ? 7 : 5), rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#B9D7F0';
-    ctx.setLineDash([8, 7]);
-    ctx.beginPath();
-    ctx.ellipse(px, py, rx * 0.72, ry * 0.68, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (dash) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#B9D7F0';
+      ctx.setLineDash([8, 7]);
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx * 0.72, ry * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
   function drawWardrobe(dt, t) {
@@ -434,18 +492,43 @@
     const ctx = W.ctx;
     ctx.setTransform(W.dpr, 0, 0, W.dpr, 0, 0);
     ctx.clearRect(0, 0, W.w, W.h);
-    drawPlate(ctx);
+    drawPlate(ctx, W.cx, W.cy + W.r * 0.95, W.r * 1.85, W.r * 0.5, true);
     if (W.jelly && !W.broken) {
       try {
         W.jelly.update(dt, { x: W.cx, y: W.cy, vx: 0, vy: 0, grounded: true, facing: 1 });
-        if (t > W.nextPoke) {
+        if (t > W.nextPoke && !W.spin) {
           const a = Math.random() * Math.PI * 2;
           W.jelly.poke(Math.cos(a), Math.sin(a), 0.16);
           W.nextPoke = t + 2 + Math.random() * 2.5;
         }
+        let sx = 1;
+        let lift = 0;
+        const sp = W.spin;
+        if (sp) {
+          sp.t += dt;
+          const p = Math.min(1, sp.t / 0.75);
+          const ease = 1 - Math.pow(1 - p, 2.2);
+          sx = Math.cos(ease * Math.PI * 4);
+          lift = Math.sin(p * Math.PI) * W.r * 0.45;
+          if (!sp.swapped && p > 0.3) { sp.swapped = true; applyLook(sp.next, { quiet: true }); }
+          if (Math.abs(sx) < 0.05) sx = sx < 0 ? -0.05 : 0.05;
+          if (p >= 1) {
+            W.spin = null;
+            $('w-rand').classList.remove('is-busy');
+            W.jelly.squash(0.6);
+            W.jelly.poke(0, -1, 0.5);
+            if (typeof W.jelly.celebrate === 'function') W.jelly.celebrate();
+            sx = 1; lift = 0;
+          }
+        }
+        ctx.save();
+        ctx.translate(W.cx, W.cy - lift);
+        ctx.scale(sx, 1);
+        ctx.translate(-W.cx, -W.cy);
         W.jelly.draw(ctx, { name: '', alpha: 1, emote: null, ready: false, scale: 1 });
+        ctx.restore();
         return;
-      } catch (e) { console.error(e); W.broken = true; }
+      } catch (e) { console.error(e); W.broken = true; W.spin = null; }
     }
     // запасной вариант: простой шарик нужного цвета
     ctx.lineWidth = 3;
@@ -458,6 +541,7 @@
   }
 
   function pokePreview(e) {
+    if (!W.cv) return;
     const rect = W.cv.getBoundingClientRect();
     let nx = e.clientX - rect.left - W.cx;
     let ny = e.clientY - rect.top - W.cy;
@@ -468,50 +552,168 @@
     vib(8);
   }
 
-  /* ---------- портрет в шапке пульта ---------- */
-  const miniCv = $('me-portrait');
-  const miniCtx = miniCv.getContext('2d');
-  const miniDpr = Math.min(window.devicePixelRatio || 1, 3);
-  miniCv.width = Math.round(56 * miniDpr);
-  miniCv.height = Math.round(56 * miniDpr);
+  /* ---------- своё живое желе наверху пульта ---------- */
+  const HOP_G = 3200;
+  const M = {
+    cv: $('me-live'), ctx: null, dpr: 1, w: 0, h: 0, cx: 0, cy: 0, r: 22,
+    jelly: null, broken: false, face: 1,
+    hop: { y: 0, vy: 0, air: false },
+    dash: { x: 0, vx: 0 }
+  };
+  M.ctx = M.cv.getContext('2d');
 
-  function drawMiniPortrait(t) {
-    miniCtx.setTransform(miniDpr, 0, 0, miniDpr, 0, 0);
-    miniCtx.clearRect(0, 0, 56, 56);
-    try {
-      if (window.JELLY && window.JELLY.drawPortrait) {
-        window.JELLY.drawPortrait(miniCtx, S.look, 28, 32, 44, t);
-        return;
-      }
-    } catch (e) { /* запасной портрет */ }
-    miniCtx.lineWidth = 3;
-    miniCtx.strokeStyle = '#2B1A3D';
-    miniCtx.fillStyle = flavorColor(S.look);
-    miniCtx.beginPath();
-    miniCtx.arc(28, 31, 18, 0, Math.PI * 2);
-    miniCtx.fill();
-    miniCtx.stroke();
+  function liveLook() {
+    return S.offline ? Object.assign({}, S.look, { eyes: 'sleepy', mouth: 'flat' }) : S.look;
+  }
+  function syncLive() {
+    if (!M.jelly) return;
+    try { M.jelly.setLook(liveLook()); } catch (e) { M.broken = true; }
   }
 
-  /* ---------- главный цикл рисования ---------- */
+  function fitLive() {
+    const rect = M.cv.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const cw = Math.round(rect.width * dpr);
+    const ch = Math.round(rect.height * dpr);
+    if (M.cv.width !== cw || M.cv.height !== ch) { M.cv.width = cw; M.cv.height = ch; }
+    M.dpr = dpr;
+    M.w = rect.width;
+    M.h = rect.height;
+    const r = Math.max(15, Math.min(M.w * 0.22, M.h * 0.27));
+    M.cx = M.w / 2;
+    M.cy = M.h - r - Math.max(9, r * 0.55);
+    if (!M.jelly || Math.abs(M.r - r) > 0.5) {
+      M.r = r;
+      M.jelly = null;
+      M.broken = false;
+      try {
+        if (window.Jelly) {
+          M.jelly = new window.Jelly(liveLook(), { r: r });
+          if (typeof M.jelly.spawn === 'function') M.jelly.spawn();
+        }
+      } catch (e) { console.error(e); M.broken = true; }
+    }
+  }
+
+  function liveJump() {
+    if (S.offline) return;
+    const h = M.hop;
+    if (h.air) return;
+    h.air = true;
+    h.vy = -Math.sqrt(2 * HOP_G * M.r * 0.62);
+    if (M.jelly) { try { M.jelly.squash(0.18); } catch (e) { M.broken = true; } }
+  }
+  function livePush() {
+    if (S.offline) return;
+    const dir = Math.abs(IN.x) > 0.3 ? (IN.x > 0 ? 1 : -1) : M.face;
+    M.face = dir;
+    M.dash.vx = dir * M.r * 17;
+    if (M.jelly) { try { M.jelly.poke(dir, 0, 0.65); } catch (e) { M.broken = true; } }
+  }
+  function liveBuzz() {
+    if (M.jelly) { try { M.jelly.poke(Math.random() < 0.5 ? -1 : 1, 0.3, 0.7); } catch (e) { M.broken = true; } }
+  }
+  function liveCheer() {
+    if (!S.offline && M.jelly && typeof M.jelly.celebrate === 'function') { try { M.jelly.celebrate(); } catch (e) { M.broken = true; } return; }
+    liveJump();
+    if (M.jelly && S.offline) { try { M.jelly.poke(0, -1, 0.3); } catch (e) { M.broken = true; } }
+  }
+
+  function drawLive(dt, t) {
+    if (!M.w) return;
+    const ctx = M.ctx;
+    ctx.setTransform(M.dpr, 0, 0, M.dpr, 0, 0);
+    ctx.clearRect(0, 0, M.w, M.h);
+    const r = M.r;
+    drawPlate(ctx, M.cx, M.cy + r * 0.92, r * 1.75, r * 0.4, false);
+
+    // прыжок и рывок — простые пружинки вокруг желе
+    const h = M.hop;
+    let landed = false;
+    if (h.air) {
+      h.vy += HOP_G * dt;
+      h.y += h.vy * dt;
+      if (h.y >= 0) { h.y = 0; h.vy = 0; h.air = false; landed = true; }
+    }
+    const d = M.dash;
+    d.vx += (-260 * d.x - 13 * d.vx) * dt;
+    d.x += d.vx * dt;
+    if (Math.abs(d.x) < 0.01 && Math.abs(d.vx) < 0.5) { d.x = 0; d.vx = 0; }
+
+    const sx = S.offline ? 0 : IN.x;
+    if (Math.abs(sx) > 0.3) M.face = sx > 0 ? 1 : -1;
+
+    if (M.jelly && !M.broken) {
+      try {
+        if (typeof M.jelly.lookAt === 'function') {
+          if (!S.offline && (IN.x || IN.y)) M.jelly.lookAt(M.cx + d.x + IN.x * r * 4, M.cy + h.y + IN.y * r * 3 - r * 0.3);
+          else M.jelly.lookAt(null);
+        }
+        M.jelly.update(dt, {
+          x: M.cx + d.x, y: M.cy + h.y,
+          vx: d.vx + sx * r * 12, vy: h.air ? h.vy * 1.5 : 0,
+          grounded: !h.air, facing: M.face
+        });
+        if (landed) { M.jelly.squash(0.55); M.jelly.poke(0, 1, 0.25); }
+        M.jelly.draw(ctx, { name: '', alpha: 1, emote: null, ready: false, scale: 1 });
+        if (S.offline) drawZ(ctx, t);
+        return;
+      } catch (e) { console.error(e); M.broken = true; }
+    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#2B1A3D';
+    ctx.fillStyle = flavorColor(S.look);
+    ctx.beginPath();
+    ctx.arc(M.cx + d.x, M.cy + h.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  function drawZ(ctx, t) {
+    ctx.fillStyle = '#2B1A3D';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 2; i++) {
+      const p = ((t * 0.5 + i * 0.5) % 1);
+      ctx.globalAlpha = Math.sin(p * Math.PI);
+      ctx.font = (11 + p * 8) + 'px "Dela Gothic One", sans-serif';
+      ctx.fillText('z', M.cx + M.r * (0.7 + p * 0.5), M.cy - M.r * (0.9 + p * 0.7));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function pokeLive(e) {
+    if (!M.jelly) return;
+    const rect = M.cv.getBoundingClientRect();
+    let nx = e.clientX - rect.left - M.cx;
+    let ny = e.clientY - rect.top - M.cy;
+    const len = Math.hypot(nx, ny) || 1;
+    nx /= len; ny /= len;
+    try { M.jelly.poke(nx, ny, 0.8); } catch (err) { M.broken = true; }
+    sfx('wobble', { vol: 0.6 });
+    vib(8);
+  }
+
+  /* ---------- главный цикл рисования (только пока вкладка видна) ---------- */
   let lastTs = 0;
-  let miniAcc = 0;
   function loop(ts) {
     requestAnimationFrame(loop);
+    if (document.hidden) { lastTs = ts; return; }
     const dt = clamp((ts - lastTs) / 1000, 0, 0.05);
     lastTs = ts;
     if (S.view === 'ward') {
       drawWardrobe(dt, ts / 1000);
     } else if (S.view === 'pad') {
-      miniAcc += dt;
-      if (miniAcc > 0.08) { miniAcc = 0; drawMiniPortrait(ts / 1000); }
+      drawLive(dt, ts / 1000);
+      drawStick(dt, ts / 1000);
     }
   }
 
   /* ---------- пульт: интерфейс ---------- */
   function renderPad() {
     $('me-name').textContent = S.profile.name || '';
-    $('me-room').textContent = S.code ? 'Комната ' + S.code : '';
+    $('me-room').textContent = S.code ? 'Код ' + S.code : '';
     const rb = $('b-ready');
     rb.classList.toggle('is-on', S.ready);
     rb.setAttribute('aria-pressed', S.ready ? 'true' : 'false');
@@ -522,14 +724,13 @@
     $('vip-lobby').hidden = !vipLobby;
     $('vipbar').hidden = !(hint || vipLobby);
     if (!vipLobby) closeSheet(true);
-    $('stick').style.setProperty('--knob', flavorColor(S.look));
-    drawMiniPortrait(performance.now() / 1000);
   }
 
   function toggleReady() {
     S.ready = !S.ready;
     send({ t: 'ready', v: S.ready });
     vib(S.ready ? 20 : 10);
+    if (S.ready) liveCheer();
     renderPad();
   }
 
@@ -551,6 +752,7 @@
         emoteAt = now;
         send({ t: 'emote', id: b.dataset.id });
         vib(12);
+        liveCheer();
       }
       closeEmotes();
     });
@@ -647,12 +849,15 @@
     if (!silent && sheetOpener && sheetOpener.focus) { try { sheetOpener.focus({ preventScroll: true }); } catch (e) { /* ничего */ } }
   }
 
-  /* ---------- ввод: джойстик ---------- */
+  /* ---------- ввод: джойстик-капля ---------- */
   const IN = { x: 0, y: 0, sx: 0, sy: 0, last: 0, timer: 0 };
-  const ST = { pid: null, ox: 0, oy: 0, bd: 140, ks: 60, travel: 48 };
+  // ox/oy — где палец лёг (центр «шайбы»), fx/fy — смещение пальца от центра, ограниченное ходом
+  const ST = { pid: null, ox: 0, oy: 0, fx: 0, fy: 0, bd: 140, ks: 60, travel: 48 };
+  // SV — то, что рисуется: ox/oy — где стоит основание, kx/ky — смещение капли, v — скорость пружины
+  const SV = { w: 0, h: 0, dpr: 1, hx: 0, hy: 0, ox: 0, oy: 0, kx: 0, ky: 0, vx: 0, vy: 0, ba: 0, ready: false };
   const stick = $('stick');
-  const base = $('stick-base');
-  const knob = $('stick-knob');
+  const scv = $('stick-cv');
+  const sctx = scv.getContext('2d');
 
   function r2(v) { return Math.round(v * 100) / 100; }
 
@@ -687,8 +892,15 @@
     ST.bd = Math.round(clamp(plate * 0.86, 104, 176));
     ST.ks = Math.round(clamp(ST.bd * 0.42, 46, 70));
     ST.travel = ST.bd / 2 - ST.ks * 0.3;
-    base.style.width = base.style.height = ST.bd + 'px';
-    knob.style.width = knob.style.height = ST.ks + 'px';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const cw = Math.round(r.width * dpr);
+    const ch = Math.round(r.height * dpr);
+    if (scv.width !== cw || scv.height !== ch) { scv.width = cw; scv.height = ch; }
+    const first = !SV.ready;
+    SV.dpr = dpr; SV.w = r.width; SV.h = r.height;
+    SV.hx = r.width / 2; SV.hy = r.height / 2;
+    if (first || ST.pid === null) { SV.ox = SV.hx; SV.oy = SV.hy; }
+    SV.ready = true;
   }
 
   function moveStick(e) {
@@ -697,7 +909,7 @@
     let dy = e.clientY - r.top - ST.oy;
     const len = Math.hypot(dx, dy);
     if (len > ST.travel) { dx = dx / len * ST.travel; dy = dy / len * ST.travel; }
-    knob.style.transform = 'translate(' + (ST.ox + dx - ST.ks / 2) + 'px,' + (ST.oy + dy - ST.ks / 2) + 'px)';
+    ST.fx = dx; ST.fy = dy;
     const m = Math.min(1, len / ST.travel);
     const DEAD = 0.14;
     if (m < DEAD) { setStick(0, 0); return; }
@@ -709,6 +921,7 @@
   function endStick() {
     if (ST.pid === null) return;
     ST.pid = null;
+    ST.fx = 0; ST.fy = 0;
     stick.classList.remove('is-active');
     releaseStickSend();
   }
@@ -723,8 +936,15 @@
       const half = ST.bd / 2;
       ST.ox = Math.min(Math.max(e.clientX - r.left, half), Math.max(half, r.width - half));
       ST.oy = Math.min(Math.max(e.clientY - r.top, half), Math.max(half, r.height - half));
-      base.style.transform = 'translate(' + (ST.ox - half) + 'px,' + (ST.oy - half) + 'px)';
+      // капля остаётся где была и тянется к пальцу
+      SV.kx += SV.ox - ST.ox;
+      SV.ky += SV.oy - ST.oy;
+      SV.ox = ST.ox; SV.oy = ST.oy;
       stick.classList.add('is-active');
+      if (!stick.classList.contains('hint-off')) {
+        stick.classList.add('hint-off');
+        lsSet(HINT_KEY, '1');
+      }
       moveStick(e);
     });
     stick.addEventListener('pointermove', (e) => { if (e.pointerId === ST.pid) { e.preventDefault(); moveStick(e); } });
@@ -734,32 +954,136 @@
     stick.addEventListener('lostpointercapture', up);
   }
 
+  function ell(ctx, x, y, rx, ry, ang) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, Math.max(1, rx), Math.max(1, ry), ang, 0, Math.PI * 2);
+  }
+
+  // пружинка капли + рисование: основание (тарелочка под пальцем) и капля с «шеей»
+  function drawStick(dt, t) {
+    if (!SV.ready || !SV.w) return;
+    const act = ST.pid !== null;
+    let tx = 0;
+    let ty = 0;
+    if (act) { tx = ST.fx; ty = ST.fy; }
+    else if (IN.x || IN.y) { tx = IN.x * ST.travel; ty = IN.y * ST.travel; } // клавиатура
+
+    if (!act) {
+      const k = Math.min(1, dt * 12);
+      const nx = SV.ox + (SV.hx - SV.ox) * k;
+      const ny = SV.oy + (SV.hy - SV.oy) * k;
+      // капля едет домой вместе с основанием
+      SV.kx += SV.ox - nx;
+      SV.ky += SV.oy - ny;
+      SV.ox = nx; SV.oy = ny;
+    }
+    const K = act ? 650 : 330;
+    const C = act ? 34 : 10;
+    const n = 2;
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      SV.vx += (-K * (SV.kx - tx) - C * SV.vx) * h;
+      SV.vy += (-K * (SV.ky - ty) - C * SV.vy) * h;
+      SV.kx += SV.vx * h;
+      SV.ky += SV.vy * h;
+    }
+    let dd = Math.hypot(SV.kx, SV.ky);
+    const lim = Math.max(ST.travel * 1.3, 60);
+    if (dd > lim && act) { SV.kx *= lim / dd; SV.ky *= lim / dd; dd = lim; }
+    SV.ba += ((act ? 1 : 0) - SV.ba) * Math.min(1, dt * 14);
+
+    const ctx = sctx;
+    ctx.setTransform(SV.dpr, 0, 0, SV.dpr, 0, 0);
+    ctx.clearRect(0, 0, SV.w, SV.h);
+    const PLUM = '#2B1A3D';
+
+    // основание под пальцем
+    if (SV.ba > 0.03) {
+      const R = ST.bd / 2;
+      ctx.globalAlpha = SV.ba;
+      ctx.fillStyle = PLUM;
+      ell(ctx, SV.ox, SV.oy + 6, R, R, 0); ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = PLUM;
+      ctx.lineWidth = 3;
+      ell(ctx, SV.ox, SV.oy, R, R, 0); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#B9D7F0';
+      ctx.setLineDash([8, 7]);
+      ell(ctx, SV.ox, SV.oy, R * 0.8, R * 0.8, 0); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+
+    // капля
+    const rk = ST.ks / 2;
+    const m = Math.min(1, dd / ST.travel);
+    const breath = (!act && dd < 2) ? 1 + 0.035 * Math.sin(t * 2.4) : 1;
+    const R = rk * breath * (1 - 0.05 * m);
+    const rx = R * (1 + 0.14 * m);
+    const ry = R * (1 - 0.1 * m);
+    const neck = R * 0.5 * (1 - 0.3 * m);
+    const anchor = R * 0.6;
+    const ang = Math.atan2(SV.ky, SV.kx);
+    const px = SV.ox;
+    const py = SV.oy;
+    const kx = px + SV.kx;
+    const ky = py + SV.ky;
+
+    function shapes(pad, color, dy) {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.lineCap = 'round';
+      if (dd > 3) {
+        ctx.lineWidth = neck * 2 + pad * 2;
+        ctx.beginPath();
+        ctx.moveTo(px, py + dy);
+        ctx.lineTo(kx, ky + dy);
+        ctx.stroke();
+      }
+      ell(ctx, px, py + dy, anchor + pad, anchor + pad, 0); ctx.fill();
+      ell(ctx, kx, ky + dy, rx + pad, ry + pad, ang); ctx.fill();
+    }
+    shapes(3, PLUM, 5);         // жёсткая тень
+    shapes(3, PLUM, 0);         // обводка
+    shapes(0, flavorColor(S.look), 0); // заливка
+    ctx.fillStyle = '#FFFFFF';
+    ell(ctx, kx - R * 0.3, ky - R * 0.38, R * 0.3, R * 0.17, -0.45); ctx.fill();
+  }
+
   /* ---------- ввод: кнопки ---------- */
   const held = {};
-  function bindBtn(el, name) {
+  function bindBtn(btn, name, onDown, buzz) {
     let pid = null;
     function press(id) {
       if (pid !== null) return;
       pid = id;
-      el.classList.add('is-pressed');
-      vib(14);
+      btn.classList.remove('is-spring');
+      btn.classList.add('is-pressed');
+      vib(buzz);
       send({ t: 'btn', b: name, d: true });
+      try { onDown(); } catch (e) { /* реакция желе не важна для управления */ }
     }
     function release(id) {
       if (pid === null || (id !== undefined && id !== pid)) return;
       pid = null;
-      el.classList.remove('is-pressed');
+      btn.classList.remove('is-pressed');
+      if (!REDUCED) {
+        btn.classList.remove('is-spring');
+        void btn.offsetWidth;
+        btn.classList.add('is-spring');
+      }
       send({ t: 'btn', b: name, d: false });
     }
-    el.addEventListener('pointerdown', (e) => {
+    btn.addEventListener('animationend', () => btn.classList.remove('is-spring'));
+    btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (pid !== null) return;
-      try { el.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
       press(e.pointerId);
     });
-    el.addEventListener('pointerup', (e) => release(e.pointerId));
-    el.addEventListener('pointercancel', (e) => release(e.pointerId));
-    el.addEventListener('lostpointercapture', (e) => release(e.pointerId));
+    btn.addEventListener('pointerup', (e) => release(e.pointerId));
+    btn.addEventListener('pointercancel', (e) => release(e.pointerId));
+    btn.addEventListener('lostpointercapture', (e) => release(e.pointerId));
     held[name] = { press: () => press('key'), release: () => release() };
   }
 
@@ -816,6 +1140,7 @@
       S.profile = window.NET.loadProfile() || {};
       S.look = validLook(S.profile.look || defaultLook());
     }
+    if (lsGet(HINT_KEY)) stick.classList.add('hint-off');
 
     // первое касание — разбудить звук
     const unlock = () => {
@@ -826,8 +1151,9 @@
     document.addEventListener('pointerdown', unlock, true);
     document.addEventListener('keydown', unlock, true);
 
-    // никаких контекстных меню и выделения; запрет жестов зума
+    // никаких контекстных меню, выделения и перетаскивания; запрет жестов зума
     document.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.addEventListener('dragstart', (e) => e.preventDefault());
     document.addEventListener('selectstart', (e) => { if (!(e.target && e.target.tagName === 'INPUT')) e.preventDefault(); });
     ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
     $('v-pad').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
@@ -847,15 +1173,25 @@
     if (!window.NET) loginError('Не загрузился модуль связи — обнови страницу');
 
     // сообщения / переподключение
-    $('retry').addEventListener('click', () => { if (S.code) connect(S.code); });
-    $('msg-other').addEventListener('click', () => { closeClient(); loginError(''); });
+    $('retry').addEventListener('click', () => {
+      if (S.code && window.NET) connect(S.code);
+      else loginError('');
+    });
+    $('msg-other').addEventListener('click', () => {
+      closeClient();
+      $('in-room').value = '';
+      loginError('', 'in-room');
+    });
 
     // гардероб
     $('w-tabs').addEventListener('click', (e) => {
       const b = e.target.closest('.cat');
       if (!b || b.dataset.cat === S.cat) return;
+      const cats = catList();
+      const from = cats.findIndex((c) => c.id === S.cat);
+      const to = cats.findIndex((c) => c.id === b.dataset.cat);
       S.cat = b.dataset.cat;
-      renderGrid();
+      renderGrid(REDUCED ? 0 : (to > from ? 1 : -1));
       sfx('blip');
       vib(6);
       try { b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (err) { /* ничего */ }
@@ -864,7 +1200,7 @@
       const b = e.target.closest('.cell');
       if (b) setPart(S.cat, b.dataset.id);
     });
-    $('w-rand').addEventListener('click', () => applyLook(randomLook()));
+    $('w-rand').addEventListener('click', startSpin);
     $('w-done').addEventListener('click', () => {
       lsSet(DONE_KEY, '1');
       sfx('select');
@@ -873,9 +1209,13 @@
     $('w-canvas').addEventListener('pointerdown', pokePreview);
     if (window.ResizeObserver) {
       new ResizeObserver(() => { if (S.view === 'ward') fitPreview(); }).observe($('w-prev'));
-      new ResizeObserver(layoutStick).observe(stick);
+      new ResizeObserver(() => { if (S.view === 'pad') layoutStick(); }).observe(stick);
+      new ResizeObserver(() => { if (S.view === 'pad') fitLive(); }).observe($('me-frame'));
     } else {
-      window.addEventListener('resize', () => { if (S.view === 'ward') fitPreview(); layoutStick(); });
+      window.addEventListener('resize', () => {
+        if (S.view === 'ward') fitPreview();
+        if (S.view === 'pad') { layoutStick(); fitLive(); }
+      });
     }
 
     // пульт
@@ -886,11 +1226,12 @@
     $('b-set').addEventListener('click', openSheet);
     $('sheet-close').addEventListener('click', () => closeSheet(false));
     $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(false); });
+    $('me-frame').addEventListener('pointerdown', pokeLive);
     buildEmotes();
     buildSheet();
     bindStick();
-    bindBtn($('b-jump'), 'jump');
-    bindBtn($('b-push'), 'push');
+    bindBtn($('b-jump'), 'jump', liveJump, 14);
+    bindBtn($('b-push'), 'push', livePush, 22);
     layoutStick();
 
     // отпускать всё, когда экран уходит из фокуса
@@ -900,6 +1241,18 @@
     });
     window.addEventListener('blur', releaseInput);
     window.addEventListener('pagehide', releaseInput);
+
+    // кнопка «Случайно» и прочие магниты в гардеробе тоже пружинят
+    ['w-rand', 'w-done'].forEach((id) => {
+      const b = $(id);
+      b.addEventListener('animationend', () => b.classList.remove('is-spring'));
+      b.addEventListener('pointerup', () => {
+        if (REDUCED) return;
+        b.classList.remove('is-spring');
+        void b.offsetWidth;
+        b.classList.add('is-spring');
+      });
+    });
 
     requestAnimationFrame(loop);
   }

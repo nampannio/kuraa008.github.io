@@ -107,21 +107,57 @@
     L.vsk += (dir || (Math.random() - 0.5)) * 4 * power;
   }
 
+  // ---------------- частицы ----------------
+  const fx = window.FX ? FX.create() : null;
+  if (fx) {
+    fx.floorY = TABLE_Y;
+    fx.surfaces = ['board', 'spoon', 'jar'].map((k) => ({ x: PROPS[k].x, y: PROPS[k].y, w: PROPS[k].w }));
+  }
+  function burst(kind, x, y, opts) { if (fx) try { fx.burst(kind, x, y, opts || {}); } catch (e) {} }
+  function flavorColor(look) {
+    try { return WARDROBE.flavorColor(look.flavor); } catch (e) { return '#FF4F79'; }
+  }
+
+  // ---------------- вишня-мяч ----------------
+  const BALL_R = 26;
+  const ball = world ? { body: null, angle: 0 } : null;
+  if (ball) {
+    ball.body = world.addBody({ x: 830, y: 300, r: BALL_R, mass: 0.35, restitution: 0.55, drag: 1.2, tag: null });
+    ball.body.tag = ball;
+  }
+
+  // ---------------- банка с джемом: отсюда вылетают новые гости ----------------
+  const jarLid = { t: 0, open: 0 };   // open: 0..1 — крышка подскочила
+
   // ---------------- желейки на столе ----------------
   const actors = new Map(); // key -> actor
   let shake = 0;
+  const JR = 48;   // радиус желейки — крупно, чтобы видно с дивана
 
   function addActor(key, { look, name, demo, player }) {
     if (!world || !window.Jelly) return null;
-    const x = 520 + Math.random() * 700;
-    const body = world.addBody({ x, y: -80 - Math.random() * 120, r: 34, mass: 1, restitution: 0.2, tag: null });
+    // гости вылетают из банки с джемом, демо падают сверху
+    const fromJar = !demo;
+    const j = PROPS.jar;
+    const body = world.addBody({
+      x: fromJar ? j.x + j.w / 2 : 520 + Math.random() * 700,
+      y: fromJar ? j.y - JR - 4 : -80 - Math.random() * 120,
+      r: JR, mass: 1, restitution: 0.2, tag: null,
+    });
+    if (fromJar) {
+      body.vx = -420 - Math.random() * 520;
+      body.vy = -1350 - Math.random() * 200;
+      jarLid.open = 1;
+      burst('ring', j.x + j.w / 2, j.y, { color: '#FF6F91', power: 1 });
+      burst('drops', j.x + j.w / 2, j.y, { color: '#FF6F91', n: 14, power: 0.8 });
+    }
     const ctrl = new PHYS.Controller(body, world, {
-      runSpeed: 520, accel: 4200, airAccel: 2400, jumpSpeed: 1050, coyote: 0.1, buffer: 0.12, pushSpeed: 900, pushCooldown: 0.7,
+      runSpeed: 560, accel: 4400, airAccel: 2600, jumpSpeed: 1220, coyote: 0.1, buffer: 0.12, pushSpeed: 950, pushCooldown: 0.7,
     });
     const a = {
       key, name, demo: !!demo, player: player || null,
       body, ctrl,
-      jelly: new Jelly(look, { r: 34 }),
+      jelly: new Jelly(look, { r: JR }),
       inp: { x: 0, y: 0, jump: false, jumpPressed: false, push: false },
       ready: false, offline: false,
       emote: null, emoteT: 0,
@@ -130,8 +166,12 @@
     };
     body.tag = a;
     ctrl.onJump = () => play('boing', { vol: 0.5, pitch: 0.9 + Math.random() * 0.2 });
-    ctrl.onPush = () => play('whoosh', { vol: 0.6 });
+    ctrl.onPush = () => {
+      play('whoosh', { vol: 0.6 });
+      burst('dust', body.x - a.ctrl.facing * JR * 0.6, body.y + JR * 0.6, { dir: -a.ctrl.facing, n: 6, power: 0.5 });
+    };
     actors.set(key, a);
+    if (a.jelly.spawn) a.jelly.spawn();
     return a;
   }
 
@@ -164,8 +204,13 @@
     }
     ai.hold = Math.max(0, (ai.hold || 0) - dt);
     a.inp.jump = ai.hold > 0;
-    if (a.body.x < 450) ai.dir = 1;
-    if (a.body.x > 1440) ai.dir = -1;
+    if (a.body.x < 460) ai.dir = 1;
+    if (a.body.x > 1420) ai.dir = -1;
+    // иногда пинает вишню
+    if (ball && Math.abs(ball.body.x - a.body.x) < 120 && Math.abs(ball.body.y - a.body.y) < 80 && Math.random() < dt * 1.5) {
+      ai.dir = ball.body.x > a.body.x ? 1 : -1;
+      a.inp.push = true;
+    }
     a.inp.x = ai.dir * 0.7;
     a.inp.y = 0;
   }
@@ -173,13 +218,21 @@
   if (world) {
     world.on('land', (body, speed, solid) => {
       const a = body.tag;
-      if (a && a.jelly) {
+      const feet = body.y + body.r;
+      if (a === ball) {
+        if (speed > 500) play('bump', { vol: Math.min(0.5, speed / 2400), pitch: 1.5 });
+      } else if (a && a.jelly) {
         a.jelly.squash(Math.min(1, speed / 1400));
         if (speed > 1150) {
           play('splat', { vol: 0.5 });
           if (settings.shake) shake = Math.min(14, shake + speed / 160);
           if (a.player) buzz(a, 60);
-        } else if (speed > 450) play('bump', { vol: 0.25, pitch: 1.2 });
+          burst('drops', body.x, feet - 6, { color: flavorColor(a.jelly.look || (a.player && a.player.look) || {}), n: 10, power: Math.min(1, speed / 1800) });
+          burst('dust', body.x, feet, { n: 10, power: 0.9 });
+        } else if (speed > 450) {
+          play('bump', { vol: 0.25, pitch: 1.2 });
+          burst('dust', body.x, feet, { n: 5, power: 0.4 });
+        }
       }
       if (solid && solid.tag && solid.tag.ch) wobbleLetter(solid.tag, Math.min(1, speed / 1200));
     });
@@ -192,11 +245,18 @@
         if (b1.tag) buzz(b1.tag, 40);
         if (b2.tag) buzz(b2.tag, 40);
       }
+      if (impulse > 700) {
+        const mx = (b1.x * b2.r + b2.x * b1.r) / (b1.r + b2.r);
+        const my = (b1.y * b2.r + b2.y * b1.r) / (b1.r + b2.r);
+        burst('stars', mx, my, { n: 5, power: Math.min(1, impulse / 1500) });
+        if (settings.shake) shake = Math.min(12, shake + impulse / 220);
+      }
     });
     world.on('bounce', (body) => {
       play('boing', { vol: 0.6, pitch: 0.7 });
       if (body.tag && body.tag.jelly) body.tag.jelly.squash(0.7);
       plateWob = 1;
+      burst('ring', body.x, PROPS.plate.y + 10, { color: '#4D6BFE', power: 0.6 });
     });
   }
   let plateWob = 0;
@@ -314,12 +374,17 @@
           a.emote = EMOTES[msg.id];
           a.emoteT = 2.6;
           play('emote', { vol: 0.5 });
+          if (msg.id === 'love') burst('hearts', a.body.x, a.body.y - JR, { n: 6 });
+          if (msg.id === 'go' || msg.id === 'lol') celebrate(a);
         }
         break;
       case 'ready':
         a.ready = !!msg.v;
         play(a.ready ? 'ready' : 'unready', { vol: 0.6 });
-        if (a.ready) a.jelly.squash(0.5);
+        if (a.ready) {
+          celebrate(a);
+          burst('confetti', a.body.x, a.body.y - JR * 1.5, { n: 18, power: 0.5 });
+        } else a.jelly.squash(0.5);
         renderGuests();
         sendScreen(p);
         checkAllReady();
@@ -332,6 +397,12 @@
     }
   }
 
+  function celebrate(a) {
+    if (!a || !a.jelly) return;
+    if (a.jelly.celebrate) a.jelly.celebrate();
+    else a.jelly.squash(0.6);
+  }
+
   function realPlayers() {
     return [...actors.values()].filter((a) => a.player && !a.offline);
   }
@@ -342,6 +413,8 @@
     if (all && !allReadyShown && screen === 'lobby') {
       allReadyShown = true;
       play('fanfare', { vol: 0.7 });
+      for (let i = 0; i < 6; i++) burst('confetti', 300 + i * 220, -20, { n: 30, power: 1 });
+      list.forEach((p, i) => setTimeout(() => celebrate(p), i * 90));
       const v = host.vip();
       toast('Все готовы! ' + (v ? v.name + ' жмёт «Начать вечеринку»' : ''));
     }
@@ -574,6 +647,7 @@
           L.landed = true;
           wobbleLetter(L, 1, (L.i % 2 ? 1 : -1));
           play('splat', { vol: 0.35, pitch: 0.8 + L.i * 0.06 });
+          burst('drops', L.x + L.w / 2, L.y + L.h - 4, { color: L.color, n: 8, power: 0.6 });
           if (settings.shake) shake = Math.min(10, shake + 5);
         }
       }
@@ -601,6 +675,14 @@
         if (b.y > VH + 200 || b.x < -200 || b.x > VW + 200) { b.x = 800; b.y = -60; b.vx = b.vy = 0; }
         a.jelly.update(dt, { x: b.x, y: b.y, vx: b.vx, vy: b.vy, grounded: b.grounded, facing: a.ctrl.facing });
         if (a.emoteT > 0) { a.emoteT -= dt; if (a.emoteT <= 0) a.emote = null; }
+        if (a.jelly.lookAt) lookAround(a, dt);
+      }
+
+      // вишня: укатилась — возвращаем на доску; вращение по скорости
+      if (ball) {
+        const bb = ball.body;
+        if (bb.y > VH + 200 || bb.x < -200 || bb.x > VW + 200) { bb.x = 830; bb.y = -40; bb.vx = bb.vy = 0; }
+        ball.angle += (bb.vx / BALL_R) * dt;
       }
 
       // давно ушедших (net удалил из списка) убираем со стола
@@ -613,6 +695,27 @@
 
     plateWob = Math.max(0, plateWob - dt * 2.5);
     shake = Math.max(0, shake - dt * 30);
+    jarLid.open = Math.max(0, jarLid.open - dt * 1.6);
+    if (fx) fx.update(dt);
+  }
+
+  // желе смотрит на соседа или на вишню, иногда — в сторону
+  function lookAround(a, dt) {
+    a.lookT = (a.lookT || 0) - dt;
+    if (a.lookT > 0) return;
+    a.lookT = 0.4 + Math.random() * 1.2;
+    let best = null, bd = 520;
+    for (const o of actors.values()) {
+      if (o === a || o.offline) continue;
+      const d = Math.hypot(o.body.x - a.body.x, o.body.y - a.body.y);
+      if (d < bd) { bd = d; best = { x: o.body.x, y: o.body.y - JR * 0.3 }; }
+    }
+    if (ball) {
+      const d = Math.hypot(ball.body.x - a.body.x, ball.body.y - a.body.y);
+      if (d < 380 && (Math.abs(ball.body.vx) > 80 || !best)) best = { x: ball.body.x, y: ball.body.y };
+    }
+    if (Math.random() < 0.2) best = null;   // задумался
+    a.jelly.lookAt(best ? best.x : null, best ? best.y : null);
   }
 
   // ---------------- рисование ----------------
@@ -657,8 +760,17 @@
     ctx.stroke();
   }
 
+  // жёсткая смещённая тень — как у магнитов и бирок в HTML
+  const SHADOW = 'rgba(43,26,61,0.22)';
+  function hardShadow(x, y, w, h, r) {
+    ctx.fillStyle = SHADOW;
+    rr(x + 9, y + 9, w, h, r);
+    ctx.fill();
+  }
+
   function drawFridge() {
     const f = PROPS.fridge;
+    hardShadow(f.x, f.y, f.w, f.h - 6, [34, 34, 10, 10]);
     // ножки
     ctx.fillStyle = INK;
     ctx.fillRect(f.x + 26, TABLE_Y - 6, 26, 6);
@@ -685,6 +797,7 @@
 
   function drawBoard() {
     const b = PROPS.board;
+    hardShadow(b.x, b.y, b.w + 40, b.h, 8);
     rr(b.x, b.y, b.w, b.h, 8);
     inked('#E2B07A');
     // ручка доски с дыркой
@@ -726,10 +839,18 @@
 
   function drawJar() {
     const j = PROPS.jar;
+    hardShadow(j.x, j.y + 14, j.w, j.h - 14, [18, 18, 10, 10]);
     rr(j.x, j.y + 14, j.w, j.h - 14, [18, 18, 10, 10]);
     inked('rgba(255,111,145,0.85)');
-    rr(j.x - 6, j.y, j.w + 12, 22, 6);
+    // крышка подпрыгивает, когда из банки вылетает гость
+    const o = jarLid.open;
+    const lift = Math.sin(Math.min(1, (1 - o) * 1.4) * Math.PI) * o * 70;
+    ctx.save();
+    ctx.translate(j.x + j.w / 2, j.y + 11 - lift);
+    ctx.rotate(-o * 0.5 * Math.sin((1 - o) * 9));
+    rr(-j.w / 2 - 6, -11, j.w + 12, 22, 6);
     inked('#FFE14D');
+    ctx.restore();
     // этикетка
     rr(j.x + 12, j.y + 60, j.w - 24, 54, 4);
     inked('#FFFFFF', 2.5);
@@ -741,12 +862,41 @@
     rr(j.x + 10, j.y + 30, 8, 24, 4); ctx.fill();
   }
 
+  function drawBall() {
+    if (!ball) return;
+    const b = ball.body;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    // тень-клякса
+    ctx.fillStyle = SHADOW;
+    ctx.beginPath(); ctx.arc(7, 7, BALL_R, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(ball.angle);
+    // хвостик
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = INK; ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(0, -BALL_R + 4); ctx.quadraticCurveTo(6, -BALL_R - 14, 16, -BALL_R - 22); ctx.stroke();
+    ctx.strokeStyle = '#5BAA3A'; ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(20, -BALL_R - 20, 11, 5, -0.5, 0, Math.PI * 2);
+    inked('#8EDB4F', 2.5);
+    // ягода
+    ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, Math.PI * 2);
+    inked('#D7263D');
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.ellipse(-9, -10, 6, 9, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.lineCap = 'butt';
+  }
+
   function drawLetter(L) {
     const x = L.x + L.w / 2, base = L.y + L.h + L.drop;
     ctx.save();
     ctx.translate(x, base);
     ctx.transform(1, 0, L.sk * 0.25, 1, 0, 0);
     ctx.scale(1 + (1 - L.sy) * 0.6, L.sy);
+    ctx.fillStyle = SHADOW;
+    rr(-L.w / 2 + 8, -L.h + 8, L.w, L.h, 22);
+    ctx.fill();
     // тело-кубик
     rr(-L.w / 2, -L.h, L.w, L.h, 22);
     ctx.globalAlpha = 0.9;
@@ -789,6 +939,7 @@
     drawPlate();
     drawBoard();
     letters.forEach(drawLetter);
+    drawBall();
 
     const list = [...actors.values()].sort((a, b) => (b.offline - a.offline));
     for (const a of list) {
@@ -802,6 +953,7 @@
         });
       } catch (e) { /* художник ещё рисует */ }
     }
+    if (fx) try { fx.draw(ctx); } catch (e) {}
   }
 
   let last = performance.now();

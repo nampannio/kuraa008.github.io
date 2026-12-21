@@ -181,7 +181,7 @@
       var x = (R() * 2 - 1) * S.w, y = S.top + R() * (1 - S.top);
       if (!insideInner(S, x, y)) continue;
       if (cfg.avoid) {
-        var fx = (x - S.face[0]) / 0.66, fy = (y - (S.face[1] + 0.08)) / 0.4;
+        var fx = (x - S.face[0]) / 0.74, fy = (y - (S.face[1] + 0.08)) / 0.46;
         if (fx * fx + fy * fy < 1) continue;
       }
       var ok = true;
@@ -366,7 +366,16 @@
     line(c, e * 0.27);
   }
 
+  function eyeX(c, x, y, e) {
+    var s = e * 0.48;
+    c.beginPath();
+    c.moveTo(x - s, y - s); c.lineTo(x + s, y + s);
+    c.moveTo(x + s, y - s); c.lineTo(x - s, y + s);
+    line(c, e * 0.27);
+  }
+
   /* ---------------- рты ---------------- */
+  var OPENABLE = { smile: 1, grin: 1, beam: 1, o: 1 };
   function dMouth(c, x, y, w, d, e, teeth, tongue) {
     var p = new Path2D();
     p.moveTo(x - w, y);
@@ -864,7 +873,7 @@
   };
 
   /* ---------------- класс Jelly ---------------- */
-  var GX = 0, GY = 0, WX = 0, WY = 0;
+  var GX = 0, GY = 0, WX = 0, WY = 0, CH = 0, CR = 0;
 
   function Jelly(look, o) {
     o = o || {};
@@ -882,6 +891,11 @@
     this.ouch = 0; this.airT = 0; this.groundY = null; this.spin = Math.random() * 6;
     this._init = false; this._emote = null; this._emoteAge = 9;
     this._wl = 0; this._wr = 0;
+    // живость: взгляд, реакции, рот, появление, радость
+    this.gx = 0; this.gy = 0; this._look = null;
+    this.glanceT = 1 + Math.random() * 3; this.glx = 0; this.gly = 0;
+    this.faceOff = 0; this.squint = 0; this.ouchKind = 1; this.mouthOpen = 0;
+    this.stepPh = 0; this.spawnT = -1; this.celebT = -1; this.celebDir = 1;
     this._st = { lx: 0, ly: 0, side: 1, pal: null, t: 0, rim: false, open: 0 };
     this._g = { EX: 0, EY: 0, MY: 0, lw: 2, A: 1, cyc: false, pal: null };
     this._hs = { t: 0, facing: 1, sw: 0, spin: 0, pal: null };
@@ -908,10 +922,53 @@
 
   Jelly.prototype.squash = function (amount) {
     var a = clamp(+amount || 0, 0, 1);
-    this.sqv = Math.max(this.sqv, a * 6);
+    this.sqv = Math.max(this.sqv, a * 7.5);
     var S = this.S;
-    for (var i = 0; i < N; i++) this.vx[i] += S.rx[i] * a * 1.1;
+    // растекание: низ разъезжается сильнее, чем верх
+    for (var i = 0; i < N; i++) {
+      this.vx[i] += S.rx[i] * a * (0.9 + 0.9 * (1 - S.wt[i]));
+    }
     this.hatAV += (Math.random() - 0.5) * a * 6;
+    if (a >= 0.55) this.squint = Math.max(this.squint, 0.18 + a * 0.3);
+  };
+
+  /* смотреть на точку (мировые координаты) или lookAt(null) — снова смотрит куда бежит */
+  Jelly.prototype.lookAt = function (x, y) {
+    if (x == null || y == null || !isFinite(+x) || !isFinite(+y)) { this._look = null; return; }
+    if (!this._look) this._look = { x: 0, y: 0 };
+    this._look.x = +x; this._look.y = +y;
+  };
+
+  var SPAWN_D = 0.62, CELEB_D = 0.85;
+  /* появление: выплюхивается из лужицы с перелётом пружины */
+  Jelly.prototype.spawn = function () {
+    this.spawnT = 0; this.celebT = -1;
+    this.sq = 0; this.sqv = 0; this.hatAV += 3;
+    this.blink = 0; this.ouch = 0; this.squint = 0;
+  };
+  /* радость: подпрыгнуть на месте с оборотом (только картинка, физика не трогается) */
+  Jelly.prototype.celebrate = function () {
+    if (this.spawnT >= 0) return;
+    this.celebT = 0;
+    this.celebDir = this.facing < 0 ? -1 : 1;
+  };
+  Object.defineProperty(Jelly.prototype, 'spawning', { get: function () { return this.spawnT >= 0; } });
+  Object.defineProperty(Jelly.prototype, 'celebrating', { get: function () { return this.celebT >= 0; } });
+
+  var BLINK_D = 0.15;
+  Jelly.prototype._blinkAmt = function () {
+    if (this.spawnT >= 0) return this.spawnT / SPAWN_D < 0.5 ? 1 : 0;
+    if (this.blink <= 0) return 0;
+    return Math.sin(PI * clamp(1 - this.blink / BLINK_D, 0, 1));
+  };
+  // визуальная высота подскока и поворот при радости
+  Jelly.prototype._celeb = function () {
+    var c = this.celebT / CELEB_D;
+    if (this.celebT < 0 || c < 0.16 || c >= 0.8) { CH = 0; CR = 0; return; }
+    var u = (c - 0.16) / 0.64;
+    CH = Math.sin(u * PI) * this.r * 1.15;
+    var e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+    CR = this.celebDir * TAU * e;
   };
 
   Jelly.prototype.poke = function (nx, ny, power) {
@@ -928,7 +985,11 @@
     this.leanv += nx * p * 3.8;
     this.sqv += ny * p * 3;
     this.hatAV += nx * p * 9;
-    if (p > 0.3) this.ouch = Math.max(this.ouch, 0.25 + p * 0.4);
+    if (p >= 0.6) {
+      // «ой»: глаза-крестики на сильный удар, зажмуренные — на средний
+      if (this.ouch <= 0) this.ouchKind = p >= 0.85 ? 2 : 1;
+      this.ouch = Math.max(this.ouch, 0.42 + (p - 0.6) * 0.4);
+    } else if (p > 0.3) this.squint = Math.max(this.squint, 0.12 + p * 0.25);
   };
 
   Jelly.prototype._resetBody = function () {
@@ -951,7 +1012,11 @@
     var dvx = vx - this.bvx, dvy = vy - this.bvy;
     var landed = grounded && !this.grounded;
     if (landed && this.bvy > 220) this.squash(clamp((this.bvy - 150) / 1500, 0.15, 1));
-    if (!grounded && this.grounded && vy < -250) this.sqv -= 2.6;
+    if (!grounded && this.grounded && vy < -250) {
+      // отрыв: резко вытянуться, верх «догоняет» с опозданием
+      this.sqv -= 4.4;
+      for (i = 0; i < N; i++) this.vy[i] += S.wt[i] * 0.9;
+    }
     if (Math.abs(dvx) + Math.abs(dvy) < 6000) {
       var ix = -dvx / r * 0.05, iy = landed ? 0 : -dvy / r * 0.035;
       for (i = 0; i < N; i++) { this.vx[i] += ix * S.wt[i]; this.vy[i] += iy * S.wt[i]; }
@@ -961,21 +1026,88 @@
     if (grounded) { this.groundY = y + r; this.airT = 0; } else this.airT += dt;
 
     this.t += dt;
+    // моргание раз в 2–5 с, иногда двойное
     this.blinkT -= dt; this.blink -= dt;
     if (this.blinkT <= 0) {
-      this.blink = 0.13;
-      this.blinkT = Math.random() < 0.18 ? 0.28 : 1.6 + Math.random() * 3.8;
+      this.blink = BLINK_D;
+      this.blinkT = Math.random() < 0.2 ? 0.3 : 2 + Math.random() * 3;
     }
     if (this.ouch > 0) this.ouch -= dt;
+    if (this.squint > 0) this.squint -= dt;
     this._emoteAge += dt;
     this.spin += dt * (7 + Math.abs(vy) / 70 + Math.abs(vx) / 120);
     this.faceDir += (this.facing - this.faceDir) * Math.min(1, dt * 9);
 
+    // взгляд
+    var still = grounded && Math.abs(vx) < 40, tgx, tgy;
+    if (this._look) {
+      var ex = this._look.x - x, ey = this._look.y - (y + (S.face[1] - 0.3) * r);
+      var ed = Math.sqrt(ex * ex + ey * ey) || 1, em = Math.min(1, ed / (r * 2.2));
+      tgx = ex / ed * em; tgy = ey / ed * em;
+    } else {
+      tgx = this.facing * 0.55 + vx / 900; tgy = vy / 1400;
+      if (still) {
+        this.glanceT -= dt;
+        if (this.glanceT <= 0) {
+          this.glanceT = 1.2 + Math.random() * 3;
+          if (Math.random() < 0.6) { this.glx = Math.random() * 1.6 - 0.8 - this.facing * 0.3; this.gly = Math.random() * 0.9 - 0.55; }
+          else { this.glx = 0; this.gly = 0; }
+        }
+        tgx += this.glx; tgy += this.gly;
+      } else { this.glx = this.gly = 0; }
+    }
+    tgx = clamp(tgx, -1, 1); tgy = clamp(tgy, -1, 1);
+    var gk = Math.min(1, dt * 16);
+    this.gx += (tgx - this.gx) * gk; this.gy += (tgy - this.gy) * gk;
+    var foT = this._look ? this.gx * 0.16 : this.faceDir * 0.16;
+    this.faceOff += (foT - this.faceOff) * Math.min(1, dt * 8);
+
+    // рот: открывается в прыжке, на радость и когда «говорит» облачком
+    var mo = grounded ? 0 : (vy < 0 ? 1 : 0.45);
+    if (this.celebT >= 0) mo = 1;
+    if (this._emote && this._emoteAge < 0.6) mo = Math.max(mo, 0.7 * Math.abs(Math.sin(this._emoteAge * 17)));
+    this.mouthOpen += (mo - this.mouthOpen) * Math.min(1, dt * 16);
+
     var sqT, leanT = clamp(-vx / r * 0.009, -0.22, 0.22);
     if (grounded) {
       var run = Math.min(1, Math.abs(vx) / 450);
-      sqT = Math.sin(this.t * 2.3) * 0.018 + Math.sin(this.t * 15) * 0.04 * run;
-    } else sqT = -Math.min(0.2, Math.abs(vy) / 5200);
+      // дыхание и лёгкое покачивание в покое
+      sqT = Math.sin(this.t * 2.3) * 0.032 * (1 - run) + Math.sin(this.t * 15) * 0.045 * run;
+      if (still) leanT += Math.sin(this.t * 1.15) * 0.03;
+      // дрожание желе на бегу: каждый «шаг» — толчок
+      if (run > 0.15) {
+        this.stepPh += dt * (4.5 + 6 * run);
+        if (this.stepPh >= 1) {
+          this.stepPh -= 1;
+          this.sqv += 1.5 * run;
+          for (i = 0; i < N; i++) {
+            this.vx[i] += (Math.random() - 0.5) * 0.7 * run * S.wt[i];
+            this.vy[i] += (Math.random() - 0.3) * 0.5 * run * S.wt[i];
+          }
+          this.hatAV += (Math.random() - 0.5) * 2.5 * run;
+        }
+      } else this.stepPh = 0.5;
+    } else {
+      // вверх — вытянут сильно, на спуске — чуть меньше
+      sqT = vy < 0 ? -Math.min(0.27, -vy / 3800) : -Math.min(0.14, vy / 6000);
+    }
+
+    // появление
+    if (this.spawnT >= 0) {
+      this.spawnT += dt;
+      if (this.spawnT >= SPAWN_D) { this.spawnT = -1; this.sqv += 1.2; }
+    }
+    // радость: присесть — подпрыгнуть с оборотом — шлёпнуться
+    if (this.celebT >= 0) {
+      var c0 = this.celebT / CELEB_D;
+      this.celebT += dt;
+      var c1 = this.celebT / CELEB_D;
+      if (c1 < 0.16) sqT = 0.3;
+      else if (c1 < 0.8) sqT = -0.22;
+      if (c0 < 0.16 && c1 >= 0.16) { this.sqv -= 4; this.hatAV += this.celebDir * 4; }
+      if (c0 < 0.8 && c1 >= 0.8) this.squash(0.5);
+      if (c1 >= 1) this.celebT = -1;
+    }
 
     var n = Math.ceil(dt / H - 1e-6);
     if (n > 6) n = 6;
@@ -1010,8 +1142,8 @@
     }
     this.sqv += (-170 * (this.sq - sqT) - 6.2 * this.sqv) * h;
     this.sq += this.sqv * h;
-    if (this.sq > 0.45) { this.sq = 0.45; if (this.sqv > 0) this.sqv = 0; }
-    if (this.sq < -0.3) { this.sq = -0.3; if (this.sqv < 0) this.sqv = 0; }
+    if (this.sq > 0.5) { this.sq = 0.5; if (this.sqv > 0) this.sqv = 0; }
+    if (this.sq < -0.32) { this.sq = -0.32; if (this.sqv < 0) this.sqv = 0; }
     this.leanv += (-110 * (this.lean - leanT) - 4.6 * this.leanv) * h;
     this.lean = clamp(this.lean + this.leanv * h, -0.45, 0.45);
     this._gl(S.rx[1], S.ry[1]); var x1 = GX + dx[1], y1 = GY + dy[1];
@@ -1056,17 +1188,24 @@
     this._wl = mn; this._wr = mx;
   };
 
-  Jelly.prototype._path = function () {
-    var p = new Path2D(), px = this.px, py = this.py;
-    p.moveTo(px[0], py[0]);
+  Jelly.prototype._pathInto = function (p, ox, oy) {
+    var px = this.px, py = this.py;
+    p.moveTo(px[0] + ox, py[0] + oy);
     for (var i = 0; i < N; i++) {
       var i0 = (i + N - 1) % N, i2 = (i + 1) % N, i3 = (i + 2) % N;
       p.bezierCurveTo(
-        px[i] + (px[i2] - px[i0]) / 6, py[i] + (py[i2] - py[i0]) / 6,
-        px[i2] - (px[i3] - px[i]) / 6, py[i2] - (py[i3] - py[i]) / 6,
-        px[i2], py[i2]);
+        px[i] + (px[i2] - px[i0]) / 6 + ox, py[i] + (py[i2] - py[i0]) / 6 + oy,
+        px[i2] - (px[i3] - px[i]) / 6 + ox, py[i2] - (py[i3] - py[i]) / 6 + oy,
+        px[i2] + ox, py[i2] + oy);
     }
     p.closePath();
+    return p;
+  };
+  Jelly.prototype._path = function () { return this._pathInto(new Path2D(), 0, 0); };
+  // полумесяц внутри тела: контур минус контур, сдвинутый на (ox, oy)
+  Jelly.prototype._crescent = function (ox, oy) {
+    var p = new Path2D();
+    this._pathInto(p, 0, 0); this._pathInto(p, ox, oy);
     return p;
   };
 
@@ -1083,59 +1222,86 @@
     var A = ctx.globalAlpha * al;
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
 
-    // тень на столе
+    // появление: из лужицы с перелётом пружины; радость: подскок с оборотом
+    var spX = 1, spY = 1, spA = 1, hatK = 1, tagA = 1;
+    if (this.spawnT >= 0) {
+      var sk = clamp(this.spawnT / SPAWN_D, 0, 1);
+      spY = 0.08 + 0.92 * (1 - Math.exp(-6 * sk) * Math.cos(10 * sk));
+      spX = 1 + (1 - spY) * 0.9;
+      spA = clamp(sk / 0.08, 0, 1);
+      hatK = backOut(clamp((sk - 0.3) / 0.45, 0, 1));
+      tagA = clamp((sk - 0.45) / 0.4, 0, 1);
+    }
+    this._celeb();
+    var hop = CH, rot = CR;
+
+    // тень на столе: сжимается и бледнеет с высотой; желе отбрасывает цветной блик
     var shY = o.shadowY != null ? o.shadowY : (this.grounded ? by : this.groundY);
     if (shY != null && !o.noShadow) {
-      var hgt = shY - by;
+      var hgt = shY - by + hop;
       if (hgt > -3) {
-        var k = clamp(1 - hgt / (r * 7), 0.3, 1);
-        ctx.globalAlpha = A * 0.18 * (0.35 + 0.65 * k);
+        var k = clamp(1 - hgt / (r * 6), 0.25, 1);
+        var shW = r * S.w * 1.12 * (1 + this.sq * 0.7) * k * sc * spX, shH = r * 0.2 * k * sc;
+        var shX = bx + this.lean * r * 0.1;
+        ctx.globalAlpha = A * spA * 0.2 * (0.25 + 0.75 * k);
         ctx.fillStyle = PLUM;
-        ell(ctx, bx + this.lean * r * 0.1, shY, r * S.w * 1.12 * (1 + this.sq * 0.7) * k * sc, r * 0.2 * k * sc);
-        ctx.fill();
+        ell(ctx, shX, shY, shW, shH); ctx.fill();
+        ctx.globalAlpha = A * spA * 0.32 * k * k;
+        ctx.fillStyle = pal.base;
+        ell(ctx, shX + shW * 0.12, shY - shH * 0.1, shW * 0.5, shH * 0.45); ctx.fill();
       }
     }
 
-    ctx.translate(bx, by);
+    ctx.translate(bx, by - hop * sc);
     if (sc !== 1) ctx.scale(sc, sc);
     this._computePoints();
     var path = this._path();
     var LW = Math.max(1.8, 3 * r / 34);
 
-    // тело
-    ctx.globalAlpha = A * 0.86; ctx.fillStyle = pal.base; ctx.fill(path);
+    ctx.save();
+    if (spX !== 1 || spY !== 1) ctx.scale(spX, spY);
+    if (rot) { var rcy = -r * (1 - S.top) * 0.5; ctx.translate(0, rcy); ctx.rotate(rot); ctx.translate(0, -rcy); }
+    var BA = A * spA;
+
+    // тело: просвечивает, внутри начинка, блики и тень
+    ctx.globalAlpha = BA * 0.84; ctx.fillStyle = pal.base; ctx.fill(path);
     ctx.save(); ctx.clip(path);
-    this._drawInside(ctx, A, LW);
+    this._drawInside(ctx, BA, LW);
     ctx.restore();
-    ctx.globalAlpha = A; ctx.strokeStyle = PLUM; ctx.lineWidth = LW; ctx.stroke(path);
+    ctx.globalAlpha = BA; ctx.strokeStyle = PLUM; ctx.lineWidth = LW; ctx.stroke(path);
 
     // лицо и аксессуары
-    if (!o.noFace) this._drawFace(ctx, A, LW, path);
+    if (!o.noFace) this._drawFace(ctx, BA, LW, path);
 
     // шапка
     var hat = HATS[L.hat];
-    if (hat) {
+    if (hat && hatK > 0.01) {
       var hs = this._hs;
       hs.t = this.t; hs.facing = this.faceDir >= 0 ? 1 : -1; hs.sw = clamp(-this.hatAV * 0.06, -1, 1); hs.spin = this.spin; hs.pal = pal;
       ctx.save();
       ctx.translate(this.px[0], this.py[0]); ctx.rotate(this.hatA); ctx.translate(0, r * 0.05);
-      ctx.globalAlpha = A; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      if (hatK !== 1) ctx.scale(hatK / spX, hatK / spY);
+      ctx.globalAlpha = BA; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       hat(ctx, r, LW * 0.9, hs);
       ctx.restore();
     }
+    ctx.restore();
 
-    // бирка, галочка, облачко
-    var headTop = -(1 - S.top) * r * (1 - this.sq * 0.5);
-    var top = headTop - (HAT_H[L.hat] || 0) * r - r * 0.22;
+    // бирка, галочка, облачко — не крутятся и не сплющиваются; размер шрифта от r (читается на ТВ)
+    var headTop = -(1 - S.top) * r * (1 - this.sq * 0.5) * spY;
+    var top = headTop - (HAT_H[L.hat] || 0) * r * hatK - r * 0.22;
     var cx = this.lean * (1 - S.top) * 0.5 * r;
-    ctx.globalAlpha = A;
-    if (o.name != null && o.name !== '') {
-      top = drawTag(ctx, String(o.name), cx, top, headTop, Math.max(13, r * 0.46), !!o.ready, -0.05 + this.lean * 0.25) - r * 0.12;
-    } else if (o.ready) {
-      drawCheck(ctx, cx, top - r * 0.3, Math.max(13, r * 0.46) * 0.62);
-      top -= r * 0.65;
+    var tagFs = Math.max(14, r * 0.5);
+    ctx.globalAlpha = A * tagA;
+    if (tagA > 0.01) {
+      if (o.name != null && o.name !== '') {
+        top = drawTag(ctx, String(o.name), cx, top, headTop, tagFs, !!o.ready, -0.05 + this.lean * 0.25) - r * 0.12;
+      } else if (o.ready) {
+        drawCheck(ctx, cx, top - r * 0.3, tagFs * 0.62);
+        top -= r * 0.65;
+      }
+      if (this._emote) drawBubble(ctx, String(this._emote), cx, top, Math.max(15, r * 0.56), backOut(clamp(this._emoteAge / 0.22, 0, 1)), this.t);
     }
-    if (this._emote) drawBubble(ctx, String(this._emote), cx, top, Math.max(14, r * 0.5), backOut(clamp(this._emoteAge / 0.22, 0, 1)), this.t);
 
     ctx.restore();
   };
@@ -1175,10 +1341,21 @@
       ctx.globalAlpha = A * 0.36; ctx.fillStyle = pal.base; ctx.fillRect(-2 * r, -3 * r, 4 * r, 4 * r);
     }
 
-    // тёмная полоса снизу
-    ctx.globalAlpha = A * 0.5; ctx.fillStyle = pal.dark;
+    // свет проходит насквозь: середина светлее (плоское пятно, не градиент)
+    this._warp(S.face[0] * 0.5 - 0.12, (S.top + 1) * 0.5 - 0.05);
+    ctx.globalAlpha = A * 0.2; ctx.fillStyle = pal.light;
+    ell(ctx, WX, WY, r * S.w * 0.62 * (1 + this.sq * 0.5), r * (1 - S.top) * 0.3 * (1 - this.sq * 0.5), this.lean * 0.4);
+    ctx.fill();
+
+    // тёмная полоса снизу + густая тень по нижнему краю (полумесяц по контуру)
+    ctx.globalAlpha = A * 0.42; ctx.fillStyle = pal.dark;
     ell(ctx, this.lean * r * 0.1, r * 0.78, r * 1.75 * (1 + this.sq * 0.7), r * 1.08 * (1 - this.sq * 0.8));
     ctx.fill();
+    ctx.globalAlpha = A * 0.4; ctx.fillStyle = pal.deep;
+    ctx.fill(this._crescent(-r * 0.06, -r * 0.17), 'evenodd');
+    // светлый ободок по верхнему краю — толща мармелада
+    ctx.globalAlpha = A * 0.38; ctx.fillStyle = pal.pale;
+    ctx.fill(this._crescent(r * 0.07, r * 0.1), 'evenodd');
 
     // сироп у пудинга
     if (S.syrup) {
@@ -1231,30 +1408,44 @@
       circ(ctx, WX - b.rr * r * 0.35, WY - b.rr * r * 0.35, b.rr * r * 0.28); ctx.globalAlpha = A * 0.9 * ba; ctx.fillStyle = WHITE; ctx.fill();
     }
 
-    // один блик
+    // яркий блик: «фасолина» + точка рядом
     this._warp(S.hl[0], S.hl[1]);
-    ctx.globalAlpha = A * 0.92; ctx.fillStyle = WHITE;
-    ell(ctx, WX, WY, r * 0.21 * S.hlS * (1 + this.sq * 0.4), r * 0.1 * S.hlS * (1 - this.sq * 0.4), S.hlA + this.lean * 0.4);
+    var ha = S.hlA + this.lean * 0.4, hcx = WX, hcy = WY;
+    ctx.globalAlpha = A * 0.95; ctx.fillStyle = WHITE;
+    ell(ctx, hcx, hcy, r * 0.23 * S.hlS * (1 + this.sq * 0.4), r * 0.105 * S.hlS * (1 - this.sq * 0.4), ha);
     ctx.fill();
+    var ca = Math.cos(ha), sa = Math.sin(ha), dd = r * 0.36 * S.hlS;
+    circ(ctx, hcx + ca * dd, hcy + sa * dd, r * 0.05 * S.hlS);
+    ctx.fill();
+    // отражение снизу справа — короткая дуга
+    this._warp(-S.hl[0] * 0.95, 0.72);
+    ctx.beginPath();
+    ctx.arc(WX - r * 0.5, WY - r * 0.55, r * 0.62, 0.32, 0.95);
+    ctx.globalAlpha = A * 0.5; ctx.strokeStyle = WHITE; ctx.lineWidth = r * 0.06; ctx.stroke();
     ctx.globalAlpha = A;
   };
 
   Jelly.prototype._drawFace = function (ctx, A, LW, path) {
     var S = this.S, r = this.r, L = this.look, pal = this.pal;
-    var e = 0.13 * r * S.fs;
-    var fx = S.face[0] + this.faceDir * 0.16 + clamp(this.bvx / 2500, -0.07, 0.07);
-    var fy = S.face[1] + clamp(this.bvy / 7000, -0.07, 0.07);
+    var e = 0.152 * r * S.fs;
+    var fx = S.face[0] + this.faceOff + clamp(this.bvx / 2500, -0.07, 0.07) + this.gx * 0.04;
+    var fy = S.face[1] + clamp(this.bvy / 7000, -0.07, 0.07) + this.gy * 0.035;
     this._warp(fx, fy);
     var FX = WX, FY = WY;
     var g = this._g, st = this._st;
     g.EX = e * 2.3; g.EY = -e * 0.35; g.MY = e * 1.9; g.lw = LW * 0.85; g.A = A; g.pal = pal;
-    var eyesId = this.ouch > 0 ? 'ouch' : L.eyes;
-    if (!EYES[eyesId] && eyesId !== 'ouch') eyesId = 'big';
+    var celeb = this.celebT >= 0, spawning = this.spawnT >= 0;
+    // реакции: «ой» (крестики или зажмурился), зажмуривание, радость (^^)
+    var eyesId = L.eyes;
+    if (!EYES[eyesId]) eyesId = 'big';
+    if (this.ouch > 0) eyesId = this.ouchKind === 2 ? 'xx' : 'ouch';
+    else if (this.squint > 0) eyesId = 'ouch';
+    else if (celeb) eyesId = 'happy';
     g.cyc = L.eyes === 'cyclops';
-    st.lx = clamp(this.faceDir * 0.6 + this.bvx / 900, -1, 1);
-    st.ly = clamp(this.bvy / 1400, -1, 1);
+    st.lx = clamp(this.gx * 1.25, -1.25, 1.25);
+    st.ly = clamp(this.gy * 1.2, -1.2, 1.2);
     st.pal = pal; st.t = this.t; st.rim = pal.dim;
-    st.open = this.grounded ? 0 : clamp(this.airT * 5, 0, 1) * (this.bvy < 0 ? 1 : 0.6);
+    st.open = spawning ? clamp(this.spawnT / SPAWN_D * 2 - 0.6, 0, 0.8) : this.mouthOpen;
 
     HALO = pal.dim ? pal.pale : null;
     ctx.save();
@@ -1265,24 +1456,43 @@
 
     if (FACE_PRE[L.acc]) FACE_PRE[L.acc](ctx, e, g);
 
-    // глаза
-    var closed = this.blink > 0 && eyesId !== 'happy' && eyesId !== 'ouch';
+    // глаза: моргание — веко сплющивает глаз, на пике закрыт
+    var special = eyesId === 'happy' || eyesId === 'ouch' || eyesId === 'xx';
+    var bAmt = special ? 0 : this._blinkAmt();
+    var closed = bAmt > 0.62;
+    var persp = this.faceOff / 0.16;
     if (eyesId === 'cyclops') {
       if (closed) eyeClosed(ctx, 0, g.EY, e * 1.6);
-      else { st.side = 1; EYES.cyclops(ctx, 0, g.EY - e * 0.1, e, st); }
+      else {
+        st.side = 1;
+        if (bAmt > 0.02) { ctx.save(); ctx.translate(0, g.EY); ctx.scale(1, 1 - bAmt); ctx.translate(0, -g.EY); }
+        EYES.cyclops(ctx, 0, g.EY - e * 0.1, e, st);
+        if (bAmt > 0.02) ctx.restore();
+      }
+    } else if (g.cyc && eyesId === 'happy') {
+      EYES.happy(ctx, 0, g.EY, e * 1.5, st);
     } else {
       for (var i = 0; i < 2; i++) {
         var side = i ? 1 : -1, x = side * g.EX;
-        var ek = e * (1 - 0.07 * this.faceDir * -side);
+        var ek = e * (1 - 0.07 * persp * -side);
         st.side = side;
         if (eyesId === 'ouch') eyeOuch(ctx, x, g.EY, ek, side);
+        else if (eyesId === 'xx') eyeX(ctx, x, g.EY, ek);
         else if (closed) eyeClosed(ctx, x, g.EY, ek);
-        else EYES[eyesId](ctx, x, g.EY, ek, st);
+        else if (bAmt > 0.02) {
+          ctx.save(); ctx.translate(x, g.EY); ctx.scale(1, 1 - bAmt); ctx.translate(-x, -g.EY);
+          EYES[eyesId](ctx, x, g.EY, ek, st);
+          ctx.restore();
+        } else EYES[eyesId](ctx, x, g.EY, ek, st);
       }
     }
-    // рот
-    var mId = this.ouch > 0 ? 'ouch' : L.mouth;
-    (MOUTHS[mId] || MOUTHS.smile)(ctx, 0, g.MY, e, st);
+    // рот: «ой» при ударе; в прыжке/на радость открывается (у кого рот не открывается — круглое «о»)
+    var mId = L.mouth;
+    if (!MOUTHS[mId]) mId = 'smile';
+    if (this.ouch > 0) mId = 'ouch';
+    else if (celeb && !OPENABLE[mId]) mId = 'smile';
+    else if (st.open > 0.45 && !OPENABLE[mId]) mId = 'o';
+    MOUTHS[mId](ctx, 0, g.MY, e, st);
 
     if (FACE_ACC[L.acc]) FACE_ACC[L.acc](ctx, e, g);
     ctx.restore();
@@ -1363,7 +1573,12 @@
     this.sq = Math.sin(t * 2.2) * 0.025;
     this.faceDir = 0; this.facing = 1; this.ouch = 0; this.airT = 0;
     this.t = t; this.spin = t * 5 + 0.7;
-    this.blink = (t % 4.3) > 4.15 ? 1 : 0;
+    this.blink = (t % 4.3) > 4.15 ? BLINK_D / 2 : 0;
+    this.squint = 0; this.mouthOpen = 0; this.spawnT = -1; this.celebT = -1;
+    this.faceOff = 0; this._look = null;
+    // портрет иногда косится в сторону
+    var gp = t % 6.1;
+    this.gx = gp > 3.2 && gp < 4.4 ? 0.55 : (gp > 4.4 && gp < 5.2 ? -0.45 : 0); this.gy = 0;
     this._emote = null;
   };
   var scratch = null;

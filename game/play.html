@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=4">
-  <link rel="stylesheet" href="css/pad.css?v=4">
+  <link rel="stylesheet" href="css/kitchen.css?v=6">
+  <link rel="stylesheet" href="css/pad.css?v=6">
 </head>
 <body class="gingham">
 
@@ -48,10 +48,17 @@
   <!-- подключение / ошибки -->
   <main id="v-msg" class="view">
     <div class="msg-inner">
-      <div id="blob" class="blob" aria-hidden="true"></div>
-      <p id="msg-text" class="tag" role="status">Подключаюсь…</p>
-      <button id="retry" class="magnet" type="button" hidden>Переподключиться</button>
-      <button id="msg-other" class="magnet sm" type="button" hidden>Другая комната</button>
+      <div id="blob" class="blob" data-mood="search" aria-hidden="true">
+        <i class="bub bub-z">z</i><i class="bub bub-z b2">z</i><i class="bub bub-q">?</i>
+      </div>
+      <div id="msg-card" class="tag" role="status">
+        <strong id="msg-text">Подключаемся…</strong>
+        <span id="msg-sub"></span>
+      </div>
+      <div class="msg-actions">
+        <button id="retry" class="magnet" type="button" hidden>Попробовать снова</button>
+        <button id="msg-other" class="magnet sm" type="button" hidden>Ввести другой код</button>
+      </div>
     </div>
   </main>
 
@@ -59,7 +66,7 @@
   <main id="v-ward" class="view">
     <header id="w-head">
       <h2 class="tag">Гардероб</h2>
-      <span class="w-sub">Тапни по желе — оно затрясётся</span>
+      <p id="w-now" class="w-sub" aria-live="polite"></p>
     </header>
     <section id="w-prev">
       <canvas id="w-canvas" aria-label="Твоё желе"></canvas>
@@ -77,12 +84,15 @@
   <!-- 3. Пульт -->
   <main id="v-pad" class="view">
     <header id="bar">
-      <div id="me-frame"><canvas id="me-portrait" width="56" height="56" aria-hidden="true"></canvas></div>
-      <div id="me-tag" class="tag"><span id="me-name"></span><small id="me-room"></small></div>
-      <button id="b-ward" class="magnet sm" type="button">Гардероб</button>
-      <span class="break" aria-hidden="true"></span>
-      <button id="b-ready" class="magnet ready" type="button" aria-pressed="false"><span class="check" aria-hidden="true"></span><span>Готов</span></button>
-      <button id="b-emote" class="magnet sm" type="button" aria-expanded="false" aria-controls="emotes">Эмоции</button>
+      <div class="bar-l">
+        <div id="me-tag" class="tag"><span id="me-name"></span><small id="me-room"></small></div>
+        <button id="b-ward" class="magnet sm" type="button">Гардероб</button>
+      </div>
+      <div id="me-frame"><canvas id="me-live" aria-hidden="true"></canvas></div>
+      <div class="bar-r">
+        <button id="b-ready" class="magnet ready" type="button" aria-pressed="false"><span class="check" aria-hidden="true"></span><span>Готов</span></button>
+        <button id="b-emote" class="magnet sm" type="button" aria-expanded="false" aria-controls="emotes">Эмоции</button>
+      </div>
     </header>
 
     <section id="vipbar" hidden>
@@ -95,10 +105,10 @@
 
     <section id="play" class="boards">
       <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
-      <div id="stick" aria-label="Джойстик">
-        <div id="stick-hint">Води пальцем здесь</div>
-        <div id="stick-base"></div>
-        <div id="stick-knob"></div>
+      <div id="stick" role="group" aria-label="Джойстик">
+        <div id="stick-plate"></div>
+        <canvas id="stick-cv" aria-hidden="true"></canvas>
+        <div id="stick-hint" class="tag">Води пальцем здесь</div>
       </div>
       <div id="btns">
         <button id="b-push" class="magnet" type="button">Толчок</button>
@@ -120,11 +130,11 @@
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=4"></script>
-  <script src="js/physics.js?v=4"></script>
-  <script src="js/wardrobe.js?v=4"></script>
-  <script src="js/jelly.js?v=4"></script>
-  <script src="js/net.js?v=4"></script>
-  <script src="js/pad.js?v=4"></script>
+  <script src="js/sfx.js?v=6"></script>
+  <script src="js/physics.js?v=6"></script>
+  <script src="js/wardrobe.js?v=6"></script>
+  <script src="js/jelly.js?v=6"></script>
+  <script src="js/net.js?v=6"></script>
+  <script src="js/pad.js?v=6"></script>
 </body>
 </html>
