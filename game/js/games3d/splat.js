@@ -168,10 +168,10 @@
 
       /* ---------------- варенье на полу: холст 256×256 + сетка владения для подсчёта ---------------- */
       var PC = document.createElement('canvas'); PC.width = PC.height = 256;
-      var pc = PC.getContext('2d');
+      var pc = PC.getContext('2d', { willReadFrequently: true });
       var ptex = new THREE.CanvasTexture(PC);
       ptex.encoding = THREE.sRGBEncoding; ptex.minFilter = THREE.LinearFilter; ptex.generateMipmaps = false;
-      var pmat = new THREE.MeshStandardMaterial({ map: ptex, transparent: true, roughness: 0.18, metalness: 0, depthWrite: false,
+      var pmat = K.lit({ map: ptex, transparent: true, roughness: 0.18, metalness: 0, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       var pmesh = new THREE.Mesh(new THREE.PlaneGeometry(AW, AD), pmat);
       pmesh.rotation.x = -Math.PI / 2; pmesh.position.y = 0.025; pmesh.receiveShadow = true; pmesh.renderOrder = -1;
@@ -207,7 +207,7 @@
 
       /* ---------------- капли варенья: один InstancedMesh ---------------- */
       var shotGeo = new THREE.SphereGeometry(0.25, 10, 8);
-      var shotMat = new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0 });
+      var shotMat = K.lit({ roughness: 0.12, metalness: 0 });
       var inst = new THREE.InstancedMesh(shotGeo, shotMat, MAXP);
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       inst.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 3), 3);

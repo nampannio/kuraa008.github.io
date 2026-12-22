@@ -497,14 +497,27 @@
     return [c.r, c.g, c.b];
   }
 
+  /* ---------- лёгкий материал ----------
+     Принимает те же параметры, что MeshStandard/PhysicalMaterial, но без PBR и карты окружения: на встроенной
+     видеокарте PBR съедал половину кадра. Матовое → Lambert, глянцевое → Phong с маленьким бликом.
+     Свет комнаты, который раньше давала envTex, прибавлен к полусферной лампе в lights(). */
+  function lit(p) {
+    var q = {}, k, rough = p && p.roughness != null ? p.roughness : 1, coat = p && p.clearcoat;
+    for (k in p) if (k !== 'roughness' && k !== 'metalness' && k !== 'envMapIntensity' && k !== 'clearcoat' && k !== 'clearcoatRoughness') q[k] = p[k];
+    if (rough >= 0.5 && !coat) return new THREE.MeshLambertMaterial(q);
+    q.shininess = coat ? 140 : 30 + (0.5 - Math.max(0, rough)) * 200;
+    q.specular = new THREE.Color().setScalar(coat ? 0.1 : 0.05);
+    return new THREE.MeshPhongMaterial(q);
+  }
+
   var VCMAT = null, VCSHINY = null, matCache = {};
-  function vcMat() { return VCMAT || (VCMAT = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 }))); }
-  function vcShiny() { return VCSHINY || (VCSHINY = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.05 }))); }
+  function vcMat() { return VCMAT || (VCMAT = keep(lit({ vertexColors: true, roughness: 0.55, metalness: 0 }))); }
+  function vcShiny() { return VCSHINY || (VCSHINY = keep(lit({ vertexColors: true, roughness: 0.22, metalness: 0.05 }))); }
   function mat(hex, o) {
     o = o || {};
     var key = hex + '|' + (o.rough == null ? '' : o.rough) + '|' + (o.metal || 0) + '|' + (o.emissive || '') + '|' + (o.ei || '');
     if (matCache[key]) return matCache[key];
-    var m = new THREE.MeshStandardMaterial({ color: C(hex), roughness: o.rough == null ? 0.55 : o.rough, metalness: o.metal || 0 });
+    var m = lit({ color: C(hex), roughness: o.rough == null ? 0.55 : o.rough, metalness: o.metal || 0 });
     if (o.emissive) { m.emissive = C(o.emissive); m.emissiveIntensity = o.ei || 1; }
     return (matCache[key] = keep(m));
   }
@@ -743,7 +756,11 @@
   function lights(scene, o) {
     o = o || {};
     var size = o.size || 24, mapSize = o.mapSize || 1024;
-    var hemi = new THREE.HemisphereLight(C('#FFF4E0'), C('#B9825A'), o.hemi != null ? o.hemi : 0.85);
+    // к лампе прибавлен свет комнаты (замерен с envTex): верх, низ — в линейных цветах
+    var hk = o.hemi != null ? o.hemi : 0.85;
+    var hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+    hemi.color.copy(C('#FFF4E0')).multiplyScalar(hk); hemi.color.r += 0.95; hemi.color.g += 0.78; hemi.color.b += 0.59;
+    hemi.groundColor.copy(C('#B9825A')).multiplyScalar(hk); hemi.groundColor.r += 0.35; hemi.groundColor.g += 0.14; hemi.groundColor.b += 0.05;
     var sun = new THREE.DirectionalLight(C('#FFF1DA'), o.sun != null ? o.sun : 1.55);
     var off = new V3(-0.42, 1, 0.5).normalize().multiplyScalar(60);
     sun.position.copy(off);
@@ -770,7 +787,6 @@
     if (o.bg === undefined) scene.background = bgTex();
     else if (o.bg && o.bg.isTexture) scene.background = o.bg;
     else if (o.bg) scene.background = C(o.bg);
-    scene.environment = envTex();
     if (o.fog !== false) scene.fog = new THREE.Fog(C(o.fogColor || '#FFDDB8'), o.fogNear || 60, o.fogFar || 170);
     // пропорции окна сразу: первый «снимок» камеры (snap на старте) уже под реальный экран, без отъезда на первых кадрах
     var camera = new THREE.PerspectiveCamera(o.fov || 40, (window.innerWidth / Math.max(1, window.innerHeight)) || 16 / 9, 0.1, 600);
@@ -789,7 +805,7 @@
     drop:  { w: 0.98, yc: 0.30, ht: 1.55, nt: 2, nb: 4, taper: 0, drop: true, face: [0, 0.28], fs: 0.95, hatS: 0.85, sink: 0.16 },
     flan:  { w: 0.98, yc: 0.25, ht: 0.98, nt: 7, nb: 7, taper: 0.22, syrup: true, face: [0, 0.34], fs: 0.95, hatS: 0.95, sink: 0.04 }
   };
-  var PN = 36, SEG = 56;
+  var PN = 28, SEG = 48; // хватает на размер желейки в кадре; каждая рисуется 4 раза (тело, изнанка, обводка, тень)
   function prof(d, t) {
     var c = Math.cos(t), s = Math.sin(t), x, y;
     if (Math.abs(c) < 1e-9) c = 0;
@@ -910,7 +926,7 @@
   }
 
   // лицо: кусок поверхности спереди + планарная развёртка под холст FACE_PX
-  var FACE_PX = 320, FACE_SPAN = 1.6, FACE_TOP = 0.55, FACE_HALF = 0.8;
+  var FACE_PX = 256, FACE_SPAN = 1.6, FACE_TOP = 0.55, FACE_HALF = 0.8;
   function facePatch(info, r) {
     var key = 'f|' + info.id + '|' + r;
     if (GEO[key]) return GEO[key];
@@ -1190,6 +1206,8 @@
   }
 
   /* ---------- рисование лица на холст ---------- */
+  var faceAt = -1;
+  function faceSlot() { var n = performance.now(); if (n - faceAt < 12) return false; faceAt = n; return true; }
   function paintFace(J, st) {
     var c = J.fctx, S = FACE_PX, L = J.look, pal = J.pal, info = J.info;
     var k = S / FACE_SPAN, e = info.e * k, LW = 3 * k / 34;
@@ -1266,6 +1284,11 @@
           'jFr = jFr * jFr;',
           'diffuseColor.a = mix(diffuseColor.a, 1.0, jFr * 0.92);',
           'outgoingLight = mix(outgoingLight, outgoingLight * 0.68, jFr * 0.7);',
+          // «окно» в мармеладе: дешёвая замена карты окружения
+          'vec3 jR = reflect(-normalize(vViewPosition), normal);',
+          'float jW = smoothstep(0.30, 0.42, jR.y) * (1.0 - smoothstep(0.72, 0.84, jR.y)) * (1.0 - smoothstep(0.30, 0.46, abs(jR.x + 0.12)));',
+          'outgoingLight += vec3(1.0, 0.96, 0.88) * jW * (0.10 + 0.25 * jFr);',
+          'diffuseColor.a = min(1.0, diffuseColor.a + jW * 0.12);',
           '#include <output_fragment>'].join('\n'));
       }
     };
@@ -1287,13 +1310,13 @@
     this.hatG = new THREE.Group(); this.hatPivot.add(this.hatG);
     var U = this.U = { uWob: { value: 0 }, uWobT: { value: Math.random() * 10 }, uWobH: { value: 2 * r } };
 
-    this.mOuter = new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.64, roughness: 0.16, metalness: 0,
+    this.mOuter = lit({ vertexColors: true, transparent: true, opacity: 0.64, roughness: 0.16, metalness: 0,
       clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.9 });
     this.mOuter.onBeforeCompile = wobInject(U, true);
-    this.mInner = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.BackSide, roughness: 0.6, metalness: 0, emissiveIntensity: 0.3, envMapIntensity: 0.3 });
+    this.mInner = lit({ vertexColors: true, side: THREE.BackSide, roughness: 0.6, metalness: 0, emissiveIntensity: 0.3, envMapIntensity: 0.3 });
     this.mInner.onBeforeCompile = wobInject(U, false);
     this.mLine = makeOutlineMat(0.055 * r, PLUM, U);
-    this.fcan = cnv(FACE_PX, FACE_PX); this.fctx = this.fcan.getContext('2d');
+    this.fcan = cnv(FACE_PX, FACE_PX); this.fctx = this.fcan.getContext('2d', { willReadFrequently: true }); // холст в памяти: копия «видеокарта → видеокарта» останавливала кадр
     this.ftex = ctex(this.fcan); this.ftex.generateMipmaps = false; this.ftex.minFilter = THREE.LinearFilter;
     this.mFace = new THREE.MeshBasicMaterial({ map: this.ftex, transparent: true, depthWrite: false, toneMapped: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
@@ -1661,8 +1684,13 @@
     var anim = eyes === 'stars' || eyes === 'hearts' || eyes === 'spiral';
     var key = eyes + mouth + fs.lx + '|' + fs.ly + '|' + fs.blink + '|' + fs.open;
     this.faceAge += dt;
-    if (key !== this.faceKey && (this.faceAge > 0.03 || this.faceKey === '' || fs.blink > 0)) { this.faceKey = key; this.faceAge = 0; paintFace(this, fs); }
-    else if (anim && this.faceAge > 0.08) { this.faceAge = 0; paintFace(this, fs); }
+    // лица — самая дорогая мелочь: каждая перерисовка заливает текстуру. Не больше одной за кадр на всех,
+    // взгляд обновляется реже, моргание, удар и рот — сразу, как дойдёт очередь.
+    var big = eyes + mouth + fs.blink + '|' + fs.open;
+    if (this.faceKey === '') { this.faceKey = key; this.faceBig = big; this.faceAge = 0; paintFace(this, fs); }
+    else if ((key !== this.faceKey && (this.faceAge > 0.12 || (big !== this.faceBig && this.faceAge > 0.03))) || (anim && this.faceAge > 0.14)) {
+      if (faceSlot()) { this.faceKey = key; this.faceBig = big; this.faceAge = 0; paintFace(this, fs); }
+    }
   };
   var _M = new THREE.Matrix4();
 
@@ -1872,8 +1900,8 @@
       scene.add(m);
       return { mesh: m, list: [] };
     }
-    var blobs = pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0 }));
-    var conf = pool(new THREE.BoxGeometry(1, 0.28, 0.5), new THREE.MeshStandardMaterial({ roughness: 0.5 }));
+    var blobs = pool(new THREE.IcosahedronGeometry(1, 1), lit({ roughness: 0.2, metalness: 0 }));
+    var conf = pool(new THREE.BoxGeometry(1, 0.28, 0.5), lit({ roughness: 0.5 }));
     var stars = pool(starGeom(1, 0.45, 0.35), new THREE.MeshBasicMaterial({ toneMapped: false }));
     var hearts = pool(heartGeom(1, 0.4), new THREE.MeshBasicMaterial({ toneMapped: false }));
     var rings = [];
@@ -2000,7 +2028,7 @@
   function table(w, d, o) {
     w = w || 16; d = d || 10; o = o || {};
     var h = o.h == null ? 6 : o.h, G = grp('table');
-    var cloth = new THREE.MeshStandardMaterial({ map: gingham(o.color || CLOTH, 8).clone(), roughness: 0.85 });
+    var cloth = lit({ map: gingham(o.color || CLOTH, 8).clone(), roughness: 0.85 });
     cloth.map.repeat.set((w + 0.3) / 5, (d + 0.3) / 5); cloth.map.needsUpdate = true;
     var cm = sh(new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.12, d + 0.3), cloth), false, true); cm.position.y = -0.06;
     addOutline(cm, 0.05);
@@ -2034,7 +2062,7 @@
     var jam = sh(new THREE.Mesh(cyl(0.72, 0.72, 1.3, 24), mat(c, { rough: 0.25 })));
     jam.position.y = 0.7; G.add(jam);
     var glass = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.82, 0], [0.86, 0.1], [0.86, 1.7], [0.7, 1.85], [0.7, 2.0]].map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 28),
-      new THREE.MeshPhysicalMaterial({ color: C('#EAF6FF'), transparent: true, opacity: 0.32, roughness: 0.05, clearcoat: 1, envMapIntensity: 1.5, depthWrite: false }));
+      lit({ color: C('#EAF6FF'), transparent: true, opacity: 0.32, roughness: 0.05, clearcoat: 1, envMapIntensity: 1.5, depthWrite: false }));
     G.add(glass);
     var ol = new THREE.Mesh(glass.geometry, olMat(0.04)); smoothNormals(glass.geometry); G.add(ol);
     var lid = build([P(cyl(0.8, 0.8, 0.32, 24), CLOTH, [0, 2.1, 0]), P(cyl(0.95, 0.95, 0.08, 24), '#FFFFFF', [0, 2.28, 0])], { outline: 0.035 });
@@ -2128,11 +2156,11 @@
   function kitchenRoom(o) {
     o = o || {};
     var W = o.w || 60, D = o.d || 40, Hh = o.h || 16, G = grp('kitchenRoom'), solids = [];
-    var floorM = new THREE.MeshStandardMaterial({ map: tilesTex().clone(), roughness: 0.7 });
+    var floorM = lit({ map: tilesTex().clone(), roughness: 0.7 });
     floorM.map.repeat.set(W / 4, D / 4); floorM.map.needsUpdate = true;
     var floor = sh(new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorM), false, true);
     floor.rotation.x = -PI / 2; G.add(floor);
-    var wallM = new THREE.MeshStandardMaterial({ map: wallTex().clone(), roughness: 0.9 });
+    var wallM = lit({ map: wallTex().clone(), roughness: 0.9 });
     wallM.map.repeat.set(W / 6, Hh / 6); wallM.map.needsUpdate = true;
     var back = sh(new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), wallM), false, true);
     back.position.set(0, Hh / 2, -D / 2); G.add(back);
@@ -2173,7 +2201,7 @@
       P(rbox(0.5, wh, 0.5, 0.15, 2), '#FFFFFF', [wx - ww / 2, wy, -D / 2 + 0.2]), P(rbox(0.5, wh, 0.5, 0.15, 2), '#FFFFFF', [wx + ww / 2, wy, -D / 2 + 0.2]),
       P(rbox(0.3, wh, 0.3, 0.1, 2), '#FFFFFF', [wx, wy, -D / 2 + 0.2]), P(rbox(ww, 0.3, 0.3, 0.1, 2), '#FFFFFF', [wx, wy, -D / 2 + 0.2])];
     // занавески в клетку
-    var curM = new THREE.MeshStandardMaterial({ map: gingham(CLOTH, 8).clone(), roughness: 0.9 });
+    var curM = lit({ map: gingham(CLOTH, 8).clone(), roughness: 0.9 });
     curM.map.repeat.set(2, 3); curM.map.needsUpdate = true;
     for (i = 0; i < 2; i++) {
       var sd = i ? 1 : -1;
@@ -2291,6 +2319,7 @@
     shapeInfo: shapeInfo,
     body: body, step: step, move: move,
     partyCam: partyCam,
+    lit: lit,
     fx: makeFX,
     table: table, plate: plate, cup: cup, jar: jar, spoon: spoon, fork: fork, cuttingBoard: cuttingBoard,
     cookie: cookie, berry: berry, cherry: cherry, cake: cake, donut: donut, pan: pan, toaster: toaster, kitchenRoom: kitchenRoom,

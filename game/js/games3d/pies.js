@@ -107,7 +107,7 @@
         return t;
       }
       var rugT = keep(rugTex(MAP.rug));
-      var rugM = keep(new THREE.MeshStandardMaterial({ map: rugT, roughness: SLIP ? 0.12 : 0.85, metalness: 0 }));
+      var rugM = keep(K.lit({ map: rugT, roughness: SLIP ? 0.12 : 0.85, metalness: 0 }));
       var rug = new THREE.Mesh(new THREE.PlaneGeometry(AW + 0.8, AD + 0.8), rugM);
       rug.rotation.x = -PI / 2; rug.position.y = 0.012; rug.receiveShadow = true; scene.add(rug);
       // бортик по краю — видно, где кончается арена
@@ -229,7 +229,7 @@
       var puddles = MAP.puddles || [];
       var pudM = null;
       if (puddles.length) {
-        pudM = keep(new THREE.MeshStandardMaterial({ color: K.color('#8FD3FF'), transparent: true, opacity: 0.5, roughness: 0.02, metalness: 0.1, depthWrite: false }));
+        pudM = keep(K.lit({ color: K.color('#8FD3FF'), transparent: true, opacity: 0.5, roughness: 0.02, metalness: 0.1, depthWrite: false }));
         var pudG = keep(new THREE.CircleGeometry(1, 28));
         puddles.forEach(function (q, i) {
           var m = new THREE.Mesh(pudG, pudM); m.rotation.x = -PI / 2; m.position.set(q[0], 0.02, q[1]);
@@ -250,8 +250,8 @@
       var olGeo = crustGeo.clone(), op = olGeo.attributes.position, on = olGeo.attributes.normal;
       for (ci = 0; ci < op.count; ci++) op.setXYZ(ci, op.getX(ci) + on.getX(ci) * 0.045, op.getY(ci) + on.getY(ci) * 0.045, op.getZ(ci) + on.getZ(ci) * 0.045);
       var fillGeo = new THREE.SphereGeometry(1, 10, 5); fillGeo.scale(0.34, 0.08, 0.1); fillGeo.translate(0, 0.43, 0);
-      var crustMat = new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0 });   // блестит, как смазанный яйцом
-      var fillMat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0 });
+      var crustMat = K.lit({ roughness: 0.32, metalness: 0 });   // блестит, как смазанный яйцом
+      var fillMat = K.lit({ roughness: 0.25, metalness: 0 });
       var olMat = new THREE.MeshBasicMaterial({ color: K.color('#2B1A3D'), side: THREE.BackSide });
       function imesh(geo, mt, shadow) {
         var m = new THREE.InstancedMesh(geo, mt, MAXI);

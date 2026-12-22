@@ -36,6 +36,7 @@
   }
 
   /* ---------------- рисовалки (общие для игр и заставок) ---------------- */
+  const PORTRAITS = new WeakMap();   // облик → размер → картинка
   const draw = {
     rr(ctx, x, y, w, h, r) {
       ctx.beginPath();
@@ -84,7 +85,24 @@
       ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
     },
     portrait(ctx, look, cx, cy, size, t) {
-      try { JELLY.drawPortrait(ctx, look, cx, cy, size, t || 0); } catch (e) {
+      try {
+        if (size > 60 || !look || typeof look !== 'object') { JELLY.drawPortrait(ctx, look, cx, cy, size, t || 0); return; }
+        // мелкие портреты в счёте — из картинки: сама желейка это ~40 заливок, а их 8–16 штук в каждом кадре.
+        // Перерисовываем 8 раз в секунду, чтобы моргали и дышали.
+        const k = Math.min(2, Math.max(1, ctx.getTransform().a)), B = size * 2.4, px = Math.ceil(B * k), now = performance.now();
+        let bySize = PORTRAITS.get(look);
+        if (!bySize) PORTRAITS.set(look, bySize = new Map());
+        let s = bySize.get(size);
+        if (!s) { bySize.set(size, s = { c: document.createElement('canvas'), at: -1e9, every: 110 + Math.random() * 30 }); s.x = s.c.getContext('2d'); }
+        if (now - s.at > s.every || s.c.width !== px) {
+          if (s.c.width !== px) s.c.width = s.c.height = px;
+          s.x.setTransform(1, 0, 0, 1, 0, 0); s.x.clearRect(0, 0, px, px);
+          s.x.setTransform(px / B, 0, 0, px / B, 0, 0);
+          JELLY.drawPortrait(s.x, look, B / 2, B * 0.58, size, t || 0);
+          s.at = now;
+        }
+        ctx.drawImage(s.c, cx - B / 2, cy - B * 0.58, B, B);
+      } catch (e) {
         ctx.beginPath(); ctx.arc(cx, cy, size * 0.45, 0, Math.PI * 2); ctx.fillStyle = flavorColor(look); ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
       }

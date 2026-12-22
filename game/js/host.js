@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, gfx: 'auto', sfx: 0.7, music: true };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -27,6 +27,7 @@
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
     { key: 'music', label: 'Мелодия', values: [true, false] },
     { key: 'shake', label: 'Тряска экрана', values: [true, false] },
+    { key: 'gfx', label: 'Графика 3D', values: ['auto', 'low', 'high'] },
   ];
 
   function showValue(key, v) {
@@ -34,6 +35,7 @@
     if (key === 'botLevel') return { easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
     if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
+    if (key === 'gfx') return { auto: 'сама подстроится', low: 'быстрая', high: 'красивая' }[v];
     if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
     if (key === 'music' || key === 'shake') return v ? 'вкл' : 'выкл';
     return String(v);
@@ -48,8 +50,14 @@
     settings[key] = value;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
     applySound();
+    applyGfx();
     if (screen === 'settings') renderCard();
     sendScreenAll();
+  }
+
+  function applyGfx() {
+    if (window.STAGE3D && STAGE3D.setQuality) STAGE3D.setQuality(settings.gfx);
+    resize();
   }
 
   // ---------------- звук ----------------
@@ -698,7 +706,7 @@
 
   // ---------------- пауза во время партии ----------------
   let paused = false, pauseIndex = 0, pauseView = 'main';
-  const PAUSE_SET = ['sfx', 'music', 'shake', 'botLevel'];
+  const PAUSE_SET = ['sfx', 'music', 'gfx', 'shake', 'botLevel'];
 
   function pauseItems() {
     if (pauseView === 'settings') {
@@ -1468,15 +1476,20 @@
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
     update(dt);
+    if (window.STAGE3D && STAGE3D.visible !== hudOver3d) resize();
     draw();
     requestAnimationFrame(loop);
   }
 
+  let hudOver3d = false;
   function resize() {
     W = window.innerWidth;
     H = window.innerHeight;
     // на 4K-телевизоре холст не больше ~2560 px по ширине — иначе падает FPS
     DPR = Math.min(window.devicePixelRatio || 1, 2, 2560 / Math.max(1, W));
+    // поверх 3D лежат только подписи и счёт: видеокарту бережём для сцены
+    hudOver3d = !!(window.STAGE3D && STAGE3D.visible);
+    if (hudOver3d) DPR = Math.min(DPR, { high: 1920, low: 1280 }[settings.gfx] / Math.max(1, W) || 1600 / Math.max(1, W));
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     S = Math.min(W / VW, H / VH);
@@ -1499,6 +1512,7 @@
   resize();
   settings.sfx = typeof settings.sfx === 'number' ? clamp(settings.sfx, 0, 1) : DEFAULTS.sfx;
   applySound();
+  applyGfx();
   syncDemos();
   renderMenu();
   renderGuests();

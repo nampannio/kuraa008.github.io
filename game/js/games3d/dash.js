@@ -58,8 +58,8 @@
       const PLATE_G = keepG(new THREE.LatheGeometry([[0, 0], [0.62, 0], [0.7, 0.04], [0.72, 0.1], [0.95, 0.2], [1, 0.24], [0.96, 0.27], [0.7, 0.16], [0, 0.16]].map((p) => new THREE.Vector2(p[0], p[1])), 32));
       const WHISK_G = keepG(new THREE.TorusGeometry(0.85, 0.07, 6, 26)); WHISK_G.rotateX(PI / 2); WHISK_G.scale(1, 1, 4.2);
 
-      const jellyMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.84, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
-      const glassMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.6, roughness: 0.08, clearcoat: 1, depthWrite: false });
+      const jellyMat = K.lit({ vertexColors: true, transparent: true, opacity: 0.84, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
+      const glassMat = K.lit({ vertexColors: true, transparent: true, opacity: 0.6, roughness: 0.08, clearcoat: 1, depthWrite: false });
       const basicVC = new THREE.MeshBasicMaterial({ vertexColors: true });
 
       const TP = [], TS = [], TG = [], BG = [], BL = [];   // детали: матовые, блестящие, стекло, фон, фон-свет
@@ -128,7 +128,7 @@
         TP.push(P(G_CYL8, '#FFFFFF', [fxp, pad.y + 2, -3.9], null, [0.1, 4, 0.1]));
         TP.push(P(G_SPH, '#FFD23F', [fxp, pad.y + 4.05, -3.9], null, 0.2));
         const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(1.9, -0.6); sh.lineTo(0, -1.25); sh.closePath();
-        const cloth = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: K.color('#C9C0D3'), side: THREE.DoubleSide, roughness: 0.8 }));
+        const cloth = new THREE.Mesh(new THREE.ShapeGeometry(sh), K.lit({ color: K.color('#C9C0D3'), side: THREE.DoubleSide, roughness: 0.8 }));
         cloth.position.set(fxp + 0.08, pad.y + 3.9, -3.9);
         scene.add(cloth);
         cp.flag = cloth;
@@ -367,7 +367,7 @@
         for (let i = 0; i < 3; i++) {
           const bx = x0 + 8 + i * 7.5, bw = 3.6;
           TS.push(P(G_CYL, '#2B1A3D', [bx, Y + 0.05, 0], null, [bw / 2, 0.12, 3.2]));
-          const ringM = new THREE.MeshStandardMaterial({ color: K.color('#5A4A6A'), emissive: K.color('#FF4F1F'), emissiveIntensity: 0, roughness: 0.4 });
+          const ringM = K.lit({ color: K.color('#5A4A6A'), emissive: K.color('#FF4F1F'), emissiveIntensity: 0, roughness: 0.4 });
           const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 6, 28), ringM);
           ring.rotation.x = PI / 2; ring.scale.set(bw / 2 - 0.3, 3.0, 1); ring.position.set(bx, Y + 0.14, 0);
           scene.add(ring);
@@ -571,7 +571,7 @@
       fcx.fillStyle = TH.tileA; fcx.fillRect(0, 0, 128, 128); fcx.fillStyle = TH.tileB; fcx.fillRect(0, 0, 64, 64); fcx.fillRect(64, 64, 64, 64);
       fcx.strokeStyle = 'rgba(43,26,61,0.3)'; fcx.lineWidth = 3; for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) fcx.strokeRect(i * 64 + 1.5, k * 64 + 1.5, 61, 61);
       const ftex = new THREE.CanvasTexture(fc); ftex.encoding = THREE.sRGBEncoding; ftex.wrapS = ftex.wrapT = THREE.RepeatWrapping; ftex.repeat.set(BW / 8, 80 / 8);
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(BW, 80), new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.75 }));
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(BW, 80), K.lit({ map: ftex, roughness: 0.75 }));
       floor.rotation.x = -PI / 2; floor.position.set(BCX, FLOOR, 0); floor.receiveShadow = true; scene.add(floor); dyn.push(floor);
 
       function addBuilt(list, o) { if (!list.length) return; const m = K.build(list, o); scene.add(m); dyn.push(m); return m; }

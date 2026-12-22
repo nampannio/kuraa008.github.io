@@ -28,6 +28,7 @@
     { key: 'bots', label: 'Боты', opts: [['auto', 'Авто'], [0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']] },
     { key: 'botLevel', label: 'Сложность ботов', opts: [['easy', 'Лёгкие'], ['normal', 'Обычные'], ['hard', 'Сложные']] },
     { key: 'shake', label: 'Тряска экрана', opts: [[true, 'Вкл'], [false, 'Выкл']] },
+    { key: 'gfx', label: 'Графика 3D', opts: [['auto', 'Авто'], ['low', 'Быстрая'], ['high', 'Красивая']] },
     { key: 'sfx', label: 'Громкость', range: true },
     { key: 'music', label: 'Музыка', opts: [[true, 'Вкл'], [false, 'Выкл']] }
   ];
@@ -54,7 +55,7 @@
     screen: '',
     ready: false,
     offline: false,
-    settings: { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, sfx: 0.7, music: true },
+    settings: { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, gfx: 'auto', sfx: 0.7, music: true },
     cat: '',
     wardBuilt: false,
     pad: null,      // схема пульта от экрана во время мини-игры (null — лобби)
