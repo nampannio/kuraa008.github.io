@@ -50,6 +50,8 @@
       S3.ok = true;
       resize();
       window.addEventListener('resize', resize);
+      // после потери контекста старый запрос времени не ответит никогда
+      c.addEventListener('webglcontextrestored', () => { query = null; qBusy = false; extTried = false; ext = null; });
     } catch (e) {
       console.warn('3D недоступно:', e);
       S3.ok = false;
@@ -71,23 +73,27 @@
     q = q === 'high' || q === 'low' ? q : 'auto';
     if (q === S3.quality) return;
     S3.quality = q;
+    resetTune(performance.now());   // замеры, набранные на другом разрешении, не годятся
     resize();
   };
 
   /* ---------- автоподстройка ----------
      Меряем время видеокарты (EXT_disjoint_timer_query). Если браузер его не даёт — смотрим на интервал кадров:
-     только вниз, и если уменьшение не помогло (телевизор 50 Гц, медленный процессор) — возвращаемся и больше не трогаем. */
-  let ext = null, extTried = false, query = null, qBusy = false, samples = [], gaps = [], lastT = 0, lastChange = 0, upVotes = 0, stuck = false, before = null;
+     пробуем шаг вниз или вверх и проверяем, что вышло. Не помог шаг вниз (телевизор 50 Гц, медленный процессор) —
+     возвращаемся и вниз больше не идём; не вышел шаг вверх — возвращаемся и две минуты не пробуем. */
+  let ext = null, extTried = false, query = null, qBusy = false, samples = [], gaps = [], lastT = 0, lastChange = 0, upVotes = 0;
+  let probe = null, noDown = false, noUpUntil = 0, smoothMs = 21;   // до 21 мс считаем плавным: телевизор 50 Гц — это 20
+  function resetTune(now) { samples = []; gaps = []; upVotes = 0; probe = null; lastChange = now; }
   function setAuto(v, now) {
     auto = Math.round(Math.max(MIN, Math.min(1, v)) * 20) / 20;
-    lastChange = now; samples = []; gaps = []; upVotes = 0;
+    resetTune(now);
     try { localStorage.setItem(KEY, String(auto)); } catch (e) {}
     resize();
   }
   const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
   function tune(now) {
     const gap = now - lastT; lastT = now;
-    if (gap > 250) { gaps = []; samples = []; lastChange = now; return; }   // вкладку прятали или игра только началась
+    if (gap > 250) { resetTune(now); return; }   // вкладку прятали или игра только началась
     gaps.push(gap); if (gaps.length > 60) gaps.shift();
     if (S3.quality !== 'auto' || now - lastChange < 900) return;
     if (ext) {
@@ -99,15 +105,22 @@
       else upVotes = 0;
       return;
     }
-    if (stuck || gaps.length < 50) return;
-    const ms = median(gaps);
-    if (before && ms > before.ms * 0.94) { stuck = true; setAuto(before.scale, now); before = null; return; }
-    before = null;
-    if (ms > 19.5 && auto > MIN) { const b = { ms, scale: auto }; setAuto(auto - 0.15, now); before = b; }
+    if (gaps.length < 50) return;
+    const ms = median(gaps), p = probe;
+    probe = null;
+    if (p && p.up && ms > Math.max(21, p.ms * 1.06)) { noUpUntil = now + 120000; setAuto(p.scale, now); return; }
+    if (p && !p.up && ms > p.ms * 0.94) {
+      // кадры идут ступеньками (16.7 → 33): одного шага может не хватить — пробуем до самого низа и только потом сдаёмся
+      if (auto > MIN) { setAuto(auto - 0.15, now); probe = p; return; }
+      noDown = true; smoothMs = Math.max(21, p.ms * 1.03); setAuto(p.scale, now); return;
+    }
+    const was = auto;
+    if (!noDown && ms > 21 && auto > MIN) { setAuto(auto - 0.15, now); probe = { ms, scale: was, up: false }; }
+    else if (auto < 1 && ms < smoothMs && now > noUpUntil && now - lastChange > 8000) { setAuto(auto + 0.1, now); probe = { ms, scale: was, up: true }; }
   }
   function beginQuery(gl) {
     if (!extTried) { extTried = true; try { ext = S3.renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null; } catch (e) { ext = null; } }
-    if (!ext) return false;
+    if (!ext || S3.quality !== 'auto') return false;
     if (qBusy) {
       if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return false;
       qBusy = false;

@@ -159,11 +159,12 @@ ZH.registerGame({
         G.w.addSolid({ x: BOARD_X0, y: BOARD_Y, w: BOARD_X1 - BOARD_X0, h: 70, kind: 'solid', tag: 'board' });
         if (G.fx) G.fx.surfaces = [{ x: BOARD_X0, y: BOARD_Y, w: BOARD_X1 - BOARD_X0 }];
         const n = G.players.length;
-        const sp = Math.min(165, 1150 / Math.max(1, n));
+        const sp = Math.min(165, (n > 6 ? 1300 : 1150) / Math.max(1, n));
         G.players.forEach((p, i) => {
           const x = 800 + (i - (n - 1) / 2) * sp;
           G.spawn(p, x, BOARD_Y - 120 - (i % 2) * 30, { runSpeed: 0, accel: 0, airAccel: 0, jumpSpeed: 1250, jumpCut: 1.8 });
           p.data.homeX = x;
+          p.data.nerve = G.rand(0.4, 1.6);     // выдержка бота: у всех разная
         });
         gap = 1.8;
       },
@@ -226,14 +227,16 @@ ZH.registerGame({
           const dist = (edge - fromX) * w.dir;
           const tA = (w.state === 'warn' ? Math.max(0, w.warnT - w.t) : 0) + dist / w.speed;
           const plan = { at: Infinity };
+          // к концу раунда боты устают (каждый по-своему), иначе сильные доживают все вместе и делят первое место
+          const f = G.clamp((G.time - 16) / 44, 0, 1), tired = f * f * (0.05 + L * 0.34) * (d.nerve || 1);
           if (w.type === 'low') {
-            const miss = Math.random() < 0.015 + (1 - L) * 0.16;
+            const miss = Math.random() < 0.015 + (1 - L) * 0.16 + tired;
             const noise = (Math.random() * 2 - 1) * (0.06 + (1 - L) * 0.14);
             let at = G.time + tA - 0.24 + noise;
             // один прыжок на два близких венчика
             for (const k in d.plans) if (Math.abs(d.plans[k].at - at) < 0.3) { at = Infinity; break; }
             if (!miss) plan.at = at;
-          } else if (Math.random() < (1 - L) * 0.2) {
+          } else if (Math.random() < (1 - L) * 0.2 + tired * 0.4) {
             plan.at = G.time + tA - G.rand(0.1, 0.4);   // с перепугу прыгнул под высокий
           }
           d.plans[w.id] = plan;
@@ -252,7 +255,9 @@ ZH.registerGame({
 
       draw(ctx) {
         G.draw.table(ctx, 770);
-        drawBoard(ctx);
+        const k = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
+        const board = k ? JELLY.sprite('whisk-board', BOARD_X0 - 6, BOARD_Y - 6, BOARD_X1 - BOARD_X0 + 22, 92, k, drawBoard) : null;
+        if (board) JELLY.stamp(ctx, board); else drawBoard(ctx);
         // подсказки и тени
         for (const w of whisks) if (w.state === 'warn' || w.state === 'sweep') drawGuide(ctx, w);
         for (const w of whisks) if (w.state !== 'wait') drawWhisk(ctx, w);

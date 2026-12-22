@@ -15,6 +15,7 @@ ZH.registerGame({
     const GRACE = 0.24;       // сколько после открытия можно ещё не успеть замереть
     const FR_X = 1330, FR_W = 250, FR_TOP = 120, FR_BOT = 836;   // холодильник
     const DOOR_TOP = 372, DOOR_BOT = 830;
+    const FLOOR_Y0 = 290, FLOOR_Y1 = 840;   // пол
     const EYE = { x: 1455, y: 248 };
 
     let n = 1, laneH = 90, top0 = 300, r = 36;
@@ -248,38 +249,16 @@ ZH.registerGame({
       draw(ctx) {
         const D = G.draw;
         const t = G.time;
-        // пол: клетчатая плитка
-        const fy0 = 290, fy1 = 840;
-        ctx.fillStyle = '#F4F1F8'; ctx.fillRect(20, fy0, 1400, fy1 - fy0);
-        const ts = 55;
-        ctx.fillStyle = '#C9D8EC';
-        for (let yy = 0; fy0 + yy * ts < fy1; yy++) {
-          for (let xx = (yy % 2); 20 + xx * ts < 1420; xx += 2) {
-            const w = Math.min(ts, 1420 - (20 + xx * ts)), h = Math.min(ts, fy1 - (fy0 + yy * ts));
-            if (w > 0 && h > 0) ctx.fillRect(20 + xx * ts, fy0 + yy * ts, w, h);
-          }
-        }
-        ctx.strokeStyle = G.INK; ctx.lineWidth = 4; ctx.strokeRect(20, fy0, 1400, fy1 - fy0);
-        // линии дорожек
-        ctx.strokeStyle = 'rgba(43,26,61,0.18)'; ctx.lineWidth = 2; ctx.setLineDash([14, 12]);
-        ctx.beginPath();
-        for (let i = 0; i <= n; i++) { const y = top0 + i * laneH + laneH * 0.9; ctx.moveTo(X0 - 60, y); ctx.lineTo(FIN + 70, y); }
-        ctx.stroke(); ctx.setLineDash([]);
-        // старт и коврик
-        for (let k = 0; k < 14; k++) { ctx.fillStyle = k % 2 ? G.INK : '#FFFFFF'; ctx.fillRect(X0 - 62, top0 + 4 + k * ((laneH * n) / 14), 12, (laneH * n) / 14); }
-        D.slab(ctx, FIN - 24, top0 + 6, 126, laneH * n + 8, '#FFFFFF', 6);
-        ctx.fillStyle = '#D7263D';
-        for (let yy = 0; yy * 24 < laneH * n + 8; yy++) for (let xx = (yy % 2); xx < 5; xx += 2) {
-          const h = Math.min(24, laneH * n + 8 - yy * 24);
-          ctx.fillRect(FIN - 24 + xx * 25.2, top0 + 6 + yy * 24, 25.2, h);
-        }
-        ctx.strokeStyle = G.INK; ctx.lineWidth = 3; ctx.strokeRect(FIN - 24, top0 + 6, 126, laneH * n + 8);
+        // пол, дорожки, старт и коврик не меняются — одна картинка
+        const k = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
+        const floor = k ? JELLY.sprite('freeze-floor|' + n + '|' + laneH + '|' + top0, 14, 282, 1414, 566, Math.min(k, 2), game._floor) : null;
+        if (floor) JELLY.stamp(ctx, floor); else game._floor(ctx);
 
         // свет из открытой дверцы
         if (open > 0.5) {
           ctx.fillStyle = 'rgba(255,233,168,0.38)';
           ctx.beginPath(); ctx.moveTo(FR_X + 4, DOOR_TOP + 10); ctx.lineTo(FR_X + 4, DOOR_BOT - 10);
-          ctx.lineTo(FIN - 150, fy1); ctx.lineTo(FIN - 150, fy0 + 30); ctx.closePath(); ctx.fill();
+          ctx.lineTo(FIN - 150, FLOOR_Y1); ctx.lineTo(FIN - 150, FLOOR_Y0 + 30); ctx.closePath(); ctx.fill();
         }
 
         // холодильник
@@ -362,12 +341,49 @@ ZH.registerGame({
         for (const p of ps) {
           const d = p.data;
           const emote = d.fly || d.dizzy > 0.2 ? 'Ой!' : null;
-          G.drawJelly(ctx, p, { emote });
+          // впятером-вшестером и больше дорожки узкие: бирки налезали бы на соседа — имя пишем сбоку
+          const side = n >= 6;
+          G.drawJelly(ctx, p, side ? { name: false, emote } : { emote });
+          if (side && p.jelly) {
+            const jx = p.jelly.x, jy = p.jelly.y;
+            ctx.font = '18px Pangolin, cursive';
+            const behind = jx - r - 10 - ctx.measureText(p.name).width > 30;   // на старте сзади места нет — пишем впереди
+            G.draw.text(ctx, p.name, behind ? jx - r - 10 : jx + r + 10, jy + r * 0.2, { size: 18, font: 'hand', align: behind ? 'right' : 'left', color: '#FFF8E7', outline: 5 });
+          }
         }
 
         // крупная подсказка
         if (st === 'open') D.text(ctx, 'Замри!', 700, 215, { size: 84, color: '#D7263D', outline: 14, outlineColor: '#FFFFFF' });
         else if (st === 'warn') D.text(ctx, 'Дверца дрожит…', 700, 215, { size: 54, color: G.INK, outline: 10, outlineColor: '#FFE9A8' });
+      },
+
+      _floor(ctx) {
+        const D = G.draw;
+        // пол: клетчатая плитка
+        ctx.fillStyle = '#F4F1F8'; ctx.fillRect(20, FLOOR_Y0, 1400, FLOOR_Y1 - FLOOR_Y0);
+        const ts = 55;
+        ctx.fillStyle = '#C9D8EC';
+        for (let yy = 0; FLOOR_Y0 + yy * ts < FLOOR_Y1; yy++) {
+          for (let xx = (yy % 2); 20 + xx * ts < 1420; xx += 2) {
+            const w = Math.min(ts, 1420 - (20 + xx * ts)), h = Math.min(ts, FLOOR_Y1 - (FLOOR_Y0 + yy * ts));
+            if (w > 0 && h > 0) ctx.fillRect(20 + xx * ts, FLOOR_Y0 + yy * ts, w, h);
+          }
+        }
+        ctx.strokeStyle = G.INK; ctx.lineWidth = 4; ctx.strokeRect(20, FLOOR_Y0, 1400, FLOOR_Y1 - FLOOR_Y0);
+        // линии дорожек
+        ctx.strokeStyle = 'rgba(43,26,61,0.18)'; ctx.lineWidth = 2; ctx.setLineDash([14, 12]);
+        ctx.beginPath();
+        for (let i = 0; i <= n; i++) { const y = top0 + i * laneH + laneH * 0.9; ctx.moveTo(X0 - 60, y); ctx.lineTo(FIN + 70, y); }
+        ctx.stroke(); ctx.setLineDash([]);
+        // старт и коврик
+        for (let k = 0; k < 14; k++) { ctx.fillStyle = k % 2 ? G.INK : '#FFFFFF'; ctx.fillRect(X0 - 62, top0 + 4 + k * ((laneH * n) / 14), 12, (laneH * n) / 14); }
+        D.slab(ctx, FIN - 24, top0 + 6, 126, laneH * n + 8, '#FFFFFF', 6);
+        ctx.fillStyle = '#D7263D';
+        for (let yy = 0; yy * 24 < laneH * n + 8; yy++) for (let xx = (yy % 2); xx < 5; xx += 2) {
+          const h = Math.min(24, laneH * n + 8 - yy * 24);
+          ctx.fillRect(FIN - 24 + xx * 25.2, top0 + 6 + yy * 24, 25.2, h);
+        }
+        ctx.strokeStyle = G.INK; ctx.lineWidth = 3; ctx.strokeRect(FIN - 24, top0 + 6, 126, laneH * n + 8);
       },
 
       _eye(ctx, t) {

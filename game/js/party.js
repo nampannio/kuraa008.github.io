@@ -119,7 +119,7 @@
       else if (layout === 'run') { stick(); btn(10, 10, 38, 70, '#FFB627'); }
       else if (layout === 'stick') { ctx.beginPath(); ctx.arc(0, 14, 30, 0, Math.PI * 2); ctx.fillStyle = '#FFE14D'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(); }
       else if (layout === 'tap') { btn(-44, -56, 88, 140, '#FFB627'); }
-      else if (layout === 'mash') { btn(-50, -40, 46, 120, '#FF4F79'); btn(4, -40, 46, 120, '#2EC4B6'); }
+      else if (layout === 'mash') { btn(-50, -40, 46, 120, '#FF4F79'); btn(4, -40, 46, 120, '#FFB627'); }
       ctx.restore();
     },
   };
@@ -180,6 +180,7 @@
     this.queue.length = this.rounds;
     this.round = 0;
     this._rankOrder = null;
+    this.joinQ = [];
     this.active = true;
     this.curtain = null;
     this._advance();
@@ -260,6 +261,34 @@
     }
   };
 
+  // зашёл посреди партии: со следующего раунда садится на место самого слабого бота (с его очками).
+  // who — живой объект { pid, name, look }: имя и вид берём в момент посадки, человек мог успеть переодеться
+  Party.prototype.join = function (who) {
+    if (!this.active || !who || this.findPlayer(who.pid) || this.round >= this.rounds) return false;
+    this.joinQ = this.joinQ.filter((q) => q.pid !== who.pid);
+    const bots = this.players.filter((p) => p.bot).length;
+    if (this.joinQ.length >= bots + Math.max(0, 8 - this.players.length)) return false;   // мест нет
+    this.joinQ.push(who);
+    return true;
+  };
+  Party.prototype._seatJoined = function () {
+    if (this.round >= this.rounds) return;
+    for (const w of this.joinQ.splice(0)) {
+      if (w.online === false) continue;
+      const bot = this.players.filter((p) => p.bot).sort((a, b) => a.total - b.total)[0];
+      const p = this._makePlayer(w.pid, w.name, w.look, false);
+      if (bot) {
+        p.total = p.shownTotal = bot.total;
+        this.players[this.players.indexOf(bot)] = p;
+      } else if (this.players.length < 8) {
+        p.total = p.shownTotal = Math.min(...this.players.map((q) => q.total));
+        this.players.push(p);
+      } else continue;
+      this._rankOrder = null;
+      this._sfx('pop', { vol: 0.7 });
+    }
+  };
+
   Party.prototype.setOnline = function (pid, online) {
     const p = this.findPlayer(pid);
     if (!p) return;
@@ -291,6 +320,7 @@
 
   // следующий шаг после очков: голосование, раунд или награды
   Party.prototype._advance = function () {
+    if (this.joinQ.length) { this._destroyGame(); this.game = null; this._seatJoined(); }
     if (this.round < this.rounds && this.voting) this._openVote();
     else this._nextRound();
   };
@@ -367,6 +397,7 @@
     const want = this._mapPick || (this.opts && this.opts.map);
     this._map = maps.find((m) => m.id === want) ? want : (maps.length ? pick(maps).id : null);
     this._mapPick = null;
+    this._pickTwist();
     for (const p of this.players) Object.assign(p, { score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {}, stun: 0 });
     this.G = makeAPI(this);
     try { this.game = this.def.create(this.G) || {}; } catch (e) { console.error(e); this.game = {}; }
@@ -396,10 +427,10 @@
       this._sfx('whistle', { vol: 0.5 });
     } else if (phase === 'intro') {
       for (const p of this.players) p.introReady = false;
-      this._pad({ layout: pad.layout, a: pad.a, b: pad.b, title: d.name, goal: d.goal, phase: 'intro' });
+      this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'intro' });
       this._sfx('select', { vol: 0.7 });
     } else if (phase === 'play') {
-      this._pad({ layout: pad.layout, a: pad.a, b: pad.b, title: d.name, goal: d.goal, phase: 'play' });
+      this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'play' });
       this._sfx('go', { vol: 0.7 });
     } else if (phase === 'results') {
       this._rowsShown = 0;
@@ -455,6 +486,7 @@
       }
       place += g.length;
     });
+    this._applyTwist();
     this.ranking = groups;
     const lastPlace = groups.length > 1 ? groups[groups.length - 1] : [];
     for (const p of this.players) {
@@ -463,6 +495,48 @@
       if (this.players.length > 2 && lastPlace.includes(p)) p.stats.lasts++;
     }
     this._enter('results');
+  };
+
+  /* ---------------- сюрприз раунда: меняет только очки, поэтому годится для любой игры ---------------- */
+  const TWISTS = {
+    gold: { name: 'Золотой раунд', note: 'очки ×2 всем', color: '#FFD23F' },
+    chase: { name: 'Догоняшки', note: 'отстающим очки ×2', color: '#8EDB4F' },
+    crown: { name: 'Охота на корону', note: 'обгони лидера и получи +2', color: '#FF8FA8' },
+  };
+  // последний раунд — всегда золотой, до конца есть за что бороться; в середине сюрприз бывает примерно через раз
+  Party.prototype._pickTwist = function () {
+    const was = this.twist;
+    this.twist = null; this.twistFor = [];
+    if (this.rounds < 3 || (this.opts && this.opts.twists === false) || this.players.length < 2) return;
+    if (this.round === this.rounds) { this.twist = 'gold'; return; }
+    if (this.round < 3 || was || Math.random() < 0.45) return;
+    const totals = this.players.map((p) => p.total), top = Math.max(...totals), low = Math.min(...totals);
+    if (top === low) return;
+    const kind = Math.random() < 0.5 ? 'chase' : 'crown';
+    this.twistFor = this.players.filter((p) => p.total === (kind === 'chase' ? low : top));
+    if (this.twistFor.length > Math.max(1, this.players.length / 2)) { this.twistFor = []; return; }
+    this.twist = kind;
+  };
+  Party.prototype._applyTwist = function () {
+    const lead = this.twist === 'crown' ? Math.min(...this.twistFor.map((p) => p.place)) : 0;
+    for (const p of this.players) {
+      p.bonus = this.twist === 'gold' ? p.lastPoints
+        : this.twist === 'chase' && this.twistFor.includes(p) ? p.lastPoints
+        : this.twist === 'crown' && !this.twistFor.includes(p) && p.place < lead ? 2 : 0;
+      p.lastPoints += p.bonus; p.total += p.bonus;
+    }
+  };
+  Party.prototype._drawTwist = function (ctx, x, y, t) {
+    const T0 = TWISTS[this.twist], k = popEase((t - 0.7) / 0.4);
+    if (!T0 || k <= 0) return;
+    const who = this.twistFor.slice(0, 4), text = T0.name + ': ' + T0.note;
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(0.012 + Math.sin(this.time * 3) * 0.006);
+    ctx.font = '28px "Dela Gothic One", sans-serif';
+    const pw = who.length ? who.length * 46 + 8 : 0, w = ctx.measureText(text).width + 56 + pw;
+    draw.panel(ctx, -w / 2, -29, w, 58, { r: 18, fill: T0.color, lw: 4 });
+    draw.text(ctx, text, -w / 2 + 28, 2, { size: 28, align: 'left' });
+    who.forEach((p, i) => draw.portrait(ctx, p.look, w / 2 - pw + i * 46 + 14, 0, 42, this.time + i));
+    ctx.restore();
   };
 
   function normalizeOrder(order, players) {
@@ -770,7 +844,10 @@
       if (hurry && sec !== this._hurrySec && sec > 0) { this._hurrySec = sec; this._sfx('tick', { vol: 0.35, pitch: 1.3 }); }
     }
     // раунд
-    draw.text(ctx, 'Раунд ' + this.round + ' из ' + this.rounds, 30, 38, { size: 22, align: 'left', font: 'hand' });
+    const rl = 'Раунд ' + this.round + ' из ' + this.rounds;
+    ctx.font = '22px Pangolin, cursive';
+    draw.panel(ctx, 16, 18, ctx.measureText(rl).width + 32, 40, { r: 12, fill: '#FFF8E7', lw: 3, shadow: false });
+    draw.text(ctx, rl, 32, 39, { size: 22, align: 'left', font: 'hand' });
     if (G.statusText) {
       ctx.font = '30px Pangolin, cursive';
       const tw = ctx.measureText(G.statusText).width + 48;
@@ -832,18 +909,20 @@
     wrapText(ctx, d.controls || '', -360, cy0, 560, Math.round(cs * 1.22), { size: cs, font: 'hand', color: '#5D4E6D' });
     draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 330, 10, 1.15);
     ctx.restore();
+    if (this.twist) this._drawTwist(ctx, VW / 2, 150, t);
     // кто прочитал правила
     const left = T.intro - this.t;
     if (left >= 3.2 && t > 0.6) {
+      const RX = VW / 2 + 190;   // правее: слева внизу кнопки «Пауза» и «Пропустить»
       const hs = this.players.filter((p) => !p.bot && !p.offline);
       const secs = Math.ceil(left - 3.2);
       const a = clamp((t - 0.6) / 0.4, 0, 1);
       ctx.globalAlpha = a;
-      draw.panel(ctx, VW / 2 - 420, VH - 168, 840, 128, { r: 22, fill: PAPER, lw: 4 });
-      draw.text(ctx, 'Прочитал? Жми «А» — начнём раньше. Старт через ' + secs + ' с', VW / 2, VH - 136, { size: 28, font: 'hand' });
+      draw.panel(ctx, RX - 420, VH - 168, 840, 128, { r: 22, fill: PAPER, lw: 4 });
+      draw.text(ctx, 'Прочитал? Жми «А» — начнём раньше. Старт через ' + secs + ' с', RX, VH - 136, { size: 28, font: 'hand' });
       const n = hs.length, gap = Math.min(96, 760 / Math.max(1, n));
       hs.forEach((p, i) => {
-        const x = VW / 2 + (i - (n - 1) / 2) * gap, y = VH - 78;
+        const x = RX + (i - (n - 1) / 2) * gap, y = VH - 78;
         ctx.globalAlpha = a * (p.introReady ? 1 : 0.45);
         draw.portrait(ctx, p.look, x, y, 56, this.time + i);
         if (p.introReady) {
@@ -867,6 +946,22 @@
     }
   };
 
+  /* ---------------- картинки игр: img/games/<id>[-<карта>].webp ----------------
+     thumb(id, map) → готовая картинка или null (ещё грузится либо её нет). */
+  const THUMBS = new Map();
+  function thumb(id, map) {
+    if (typeof Image === 'undefined') return null;   // прогон без браузера
+    const key = map ? id + '-' + map : id;
+    let t = THUMBS.get(key);
+    if (!t) {
+      THUMBS.set(key, t = { img: new Image(), ok: false });
+      t.img.onload = () => { t.ok = true; };
+      t.img.src = 'img/games/' + key + '.webp?v=' + THUMB_V;
+    }
+    return t.ok ? t.img : map ? thumb(id) : null;
+  }
+  const THUMB_V = ((document.currentScript && document.currentScript.src.match(/v=(\d+)/)) || [0, '0'])[1];
+
   Party.prototype._drawVote = function (ctx) {
     const opts = this.voteOpts || [], n = opts.length, t = this.t;
     ctx.fillStyle = 'rgba(43,26,61,0.45)'; ctx.fillRect(-400, -400, VW + 800, VH + 800);
@@ -887,8 +982,17 @@
       ctx.scale(sc, sc); ctx.rotate((i - (n - 1) / 2) * 0.012);
       ctx.globalAlpha = lose ? 0.35 : 1;
       draw.panel(ctx, -cw / 2, -chh / 2, cw, chh, { r: 24, fill: win ? BUTTER : PAPER, lw: win ? 6 : 4 });
+      const pic = thumb(d.id, o.map && o.map.id), ph = Math.round((cw - 28) * 9 / 16);
+      if (pic) {
+        ctx.save(); draw.rr(ctx, -cw / 2 + 14, -chh / 2 + 14, cw - 28, ph, 14); ctx.clip();
+        const z = win ? 1.06 : 1;   // выбранная карточка чуть «наезжает»
+        ctx.drawImage(pic, -(cw - 28) / 2 * z, -chh / 2 + 14 + ph / 2 - ph / 2 * z, (cw - 28) * z, ph * z);
+        ctx.restore();
+        draw.rr(ctx, -cw / 2 + 14, -chh / 2 + 14, cw - 28, ph, 14); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      }
       // номер-магнит
       ctx.beginPath(); ctx.arc(-cw / 2 + 34, -chh / 2 + 34, 22, 0, Math.PI * 2); ctx.fillStyle = JAMS[i % JAMS.length]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      draw.text(ctx, String(i + 1), -cw / 2 + 34, -chh / 2 + 36, { size: 22, color: '#FFF', outline: 5 });
       if (d.dim === '3d') {
         ctx.fillStyle = MINT; draw.rr(ctx, cw / 2 - 74, -chh / 2 + 18, 56, 32, 10); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
         draw.text(ctx, '3D', cw / 2 - 46, -chh / 2 + 35, { size: 19, color: '#FFF' });
@@ -897,12 +1001,12 @@
       ctx.font = ns + 'px "Dela Gothic One", sans-serif';
       const nw = ctx.measureText(d.name).width;
       if (nw > cw - 60) ns = Math.max(22, Math.floor(ns * (cw - 60) / nw));
-      draw.text(ctx, d.name, 0, -chh / 2 + 96, { size: ns });
-      if (o.map) draw.text(ctx, 'Карта: ' + o.map.name, 0, -chh / 2 + 140, { size: 26, font: 'hand', color: CLOTH });
-      draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, o.map ? 4 : -10, o.map ? 0.68 : 0.8);
+      draw.text(ctx, d.name, 0, -chh / 2 + (pic ? ph + 46 : 96), { size: pic ? Math.min(ns, 32) : ns });
+      if (o.map) draw.text(ctx, 'Карта: ' + o.map.name, 0, -chh / 2 + (pic ? ph + 82 : 140), { size: pic ? 23 : 26, font: 'hand', color: CLOTH });
+      if (!pic) draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, o.map ? 4 : -10, o.map ? 0.68 : 0.8);
       ctx.save();
       ctx.translate(-cw / 2 + 28, 0);
-      draw.wrap(ctx, d.goal || '', 0, 96, cw - 56, 30, { size: 24, font: 'hand', color: '#5D4E6D' });
+      draw.wrap(ctx, d.goal || '', 0, pic ? -chh / 2 + ph + (o.map ? 116 : 90) : 96, cw - 56, pic ? 26 : 30, { size: pic ? 22 : 24, font: 'hand', color: '#5D4E6D' });
       ctx.restore();
       if (win) drawCrown(ctx, 0, -chh / 2 - 6, 1.2);
       ctx.restore();
@@ -966,7 +1070,7 @@
     // линейки карточки рецепта
     ctx.strokeStyle = 'rgba(77,107,254,0.16)'; ctx.lineWidth = 2;
     for (let y = y0 + 110; y < y0 + h - 10; y += rh) { ctx.beginPath(); ctx.moveTo(VW / 2 - W2 + 10, y); ctx.lineTo(VW / 2 + W2 - 10, y); ctx.stroke(); }
-    draw.text(ctx, 'Итоги раунда', VW / 2, y0 + 34, { size: 24, font: 'hand', color: '#5D4E6D' });
+    draw.text(ctx, 'Итоги раунда' + (this.twist ? ' — ' + TWISTS[this.twist].name.toLowerCase() : ''), VW / 2, y0 + 34, { size: 24, font: 'hand', color: '#5D4E6D' });
     draw.text(ctx, this.def.name, VW / 2, y0 + 74, { size: 40 });
     rows.forEach((p, i) => {
       const y = y0 + 110 + i * rh + rh / 2;
@@ -1000,6 +1104,10 @@
         ctx.save(); ctx.translate(px, y); ctx.rotate(-0.06);
         ctx.fillStyle = MINT; draw.rr(ctx, -46, -22, 92, 44, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
         draw.text(ctx, '+' + p.lastPoints, 0, 2, { size: 28, color: '#FFF', outline: 6 });
+        if (p.bonus) {
+          ctx.fillStyle = TWISTS[this.twist].color; draw.rr(ctx, 26, -36, 44, 28, 12); ctx.fill(); ctx.lineWidth = 2.5; ctx.stroke();
+          draw.text(ctx, this.twist === 'crown' ? '+2' : '×2', 48, -21, { size: 18 });
+        }
         ctx.restore();
       } else {
         draw.text(ctx, '0', VW / 2 + W2 - 80, y + 2, { size: 26, color: 'rgba(43,26,61,0.35)' });
@@ -1136,6 +1244,8 @@
       players: party.players,
       level: party.level,           // 0..1 — сила ботов
       map: party._map || null,      // id выбранной карты (def.maps), null — у игры нет карт
+      // во сколько раз расширить арену: до 4 игроков — 1, 5–6 — 1.25, 7–8 — 1.45 (SPEC.md, «Размер карты»)
+      roomy: party.players.length > 6 ? 1.45 : party.players.length > 4 ? 1.25 : 1,
       time: 0,                      // секунд с начала игры (фаза play)
       left: def.time || 60,
       frozen: true,                 // во время заставки/итогов управление выключено

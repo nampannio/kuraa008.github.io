@@ -18,6 +18,8 @@
   var PROFILE_KEY = 'zheleyki-profile';
 
   function now() { return Date.now(); }
+  // метка этой страницы: по ней хост отличает переподключение от «открыли во второй вкладке»
+  var SID = Math.random().toString(36).slice(2, 10);
   function noop() {}
   function fn(f) { return typeof f === 'function' ? f : noop; }
   function safe(f, a, b) { try { return f(a, b); } catch (e) { try { console.error(e); } catch (_) {} } }
@@ -253,10 +255,16 @@
       var m = meta.get(pid);
       if (!m) { m = { conn: null, lastSeen: now(), offlineAt: 0 }; meta.set(pid, m); }
       var old = m.conn;
+      var otherTab = !!(m.sid && msg.sid && msg.sid !== m.sid);
+      m.sid = typeof msg.sid === 'string' ? msg.sid : '';
       m.conn = conn;
       m.lastSeen = now();
       m.offlineAt = 0;
-      if (old && old !== conn) rawClose(old);
+      if (old && old !== conn) {
+        // старой вкладке говорим, что её заменили: иначе она переподключится и отберёт пульт обратно
+        if (otherTab && rawSend(old, { t: 'replaced' })) setTimeout(function () { rawClose(old); }, 300);
+        else rawClose(old);
+      }
       var wasOnline = p.online;
       p.online = true;
       rawSend(conn, { t: 'welcome', pid: pid, name: p.name });
@@ -380,7 +388,8 @@
     var live = false;         // сейчас в комнате
     var finished = false;     // onClose уже вызван / закрыто нами
     var attempts = 0;
-    var connTimer = null, retryTimer = null, watch = null;
+    var connTimer = null, retryTimer = null, watch = null, wakeTimer = null;
+    var startedAt = 0;        // когда началась текущая попытка
     var lastRx = 0;
     var gen = 0;              // номер попытки, чтобы игнорировать события старых
 
@@ -389,7 +398,7 @@
       if (finished) return;
       finished = true;
       live = false;
-      clearTimeout(connTimer); clearTimeout(retryTimer); clearInterval(watch);
+      clearTimeout(connTimer); clearTimeout(retryTimer); clearTimeout(wakeTimer); clearInterval(watch);
       teardown();
       safe(onClose, reason);
     }
@@ -403,6 +412,7 @@
     function connect() {
       if (finished) return;
       var my = ++gen;
+      startedAt = now();
       clearTimeout(connTimer);
       teardown();
       status(joined ? 'Переподключаюсь…' : 'Подключаюсь к комнате ' + code + '…', 'connecting');
@@ -427,7 +437,7 @@
         conn = c;
         c.on('open', function () {
           if (my !== gen || finished) return;
-          rawSend(c, { t: 'hello', pid: profile.pid, name: profile.name, look: profile.look });
+          rawSend(c, { t: 'hello', sid: SID, pid: profile.pid, name: profile.name, look: profile.look });
         });
         c.on('data', function (data) { if (my === gen) onData(data); });
         c.on('close', function () { if (my === gen) lostConn(); });
@@ -466,6 +476,7 @@
         case 'hello': return;
         case 'full': finish('full'); return;
         case 'kicked': finish('kicked'); return;
+        case 'replaced': finish('replaced'); return;
         case 'welcome':
           clearTimeout(connTimer);
           var reconnected = joined;
@@ -509,10 +520,26 @@
     }
 
     cl.send = function (msg) { return live && rawSend(conn, msg); };
+    // телефон разблокировали / вернулись на вкладку: мёртвую связь поднимаем сразу, не дожидаясь таймеров
+    function redo() {
+      attempts = 0; live = false;
+      clearTimeout(retryTimer);
+      status('Переподключаюсь…', 'connecting');
+      connect();
+    }
+    cl.wake = function () {
+      if (finished || !joined) return;
+      if (live && conn && conn.open) {
+        var seen = lastRx;
+        rawSend(conn, { t: 'ping', n: 0 }); // хост отвечает pong сразу
+        clearTimeout(wakeTimer);
+        wakeTimer = setTimeout(function () { if (!finished && live && lastRx === seen) redo(); }, 1500);
+      } else if (now() - startedAt > 3000) redo();
+    };
     cl.close = function () {
       if (finished) return;
       finished = true; live = false;
-      clearTimeout(connTimer); clearTimeout(retryTimer); clearInterval(watch);
+      clearTimeout(connTimer); clearTimeout(retryTimer); clearTimeout(wakeTimer); clearInterval(watch);
       teardown();
     };
 

@@ -2,7 +2,9 @@
    Подключается после three.min.js, stage3d.js и kit3d.js. Договор — SPEC.md, «3D-игры». */
 (function () {
   var FILES = [
-    'brawl', 'splat', 'dash', 'pies',
+    'brawl', 'splat', 'dash', 'pies', 'climb', 'hockey',
+    'ladle',
+    'toasters',  // Тосты-пушки
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

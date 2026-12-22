@@ -8,6 +8,7 @@
   const $ = (id) => document.getElementById(id);
   const DONE_KEY = 'zheleyki-wardrobe-done';
   const HINT_KEY = 'zheleyki-stick-seen';
+  const ROOM_KEY = 'zheleyki-room'; // sessionStorage: в какую комнату уже вошли в этой вкладке
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   const EMOTES = [
@@ -39,7 +40,8 @@
     notfound: { mood: 'huh', text: 'Комната не найдена', sub: 'Проверь четыре буквы на большом экране или попробуй ещё раз', retry: true, other: true },
     slow: { mood: 'huh', text: 'Комната молчит', sub: 'Проверь код и интернет', retry: true, other: true },
     full: { mood: 'huh', text: 'Комната полная', sub: 'Подожди, пока кто-нибудь выйдет', retry: true, other: true },
-    lost: { mood: 'sleep', text: 'Связь пропала', sub: 'Желе задремало. Разбудим?', retry: true, other: true }
+    lost: { mood: 'sleep', text: 'Связь пропала', sub: 'Желе задремало. Разбудим?', retry: true, other: true },
+    replaced: { mood: 'sleep', text: 'Пульт открыт в другой вкладке', sub: 'Играй там или вернись сюда', retry: true, other: true }
   };
 
   const S = {
@@ -62,7 +64,8 @@
     result: null,   // итог раунда/партии
     sad: false,
     layoutKey: '',
-    phaseKey: ''
+    phaseKey: '',
+    auto: false     // идёт автовход после перезагрузки страницы
   };
 
   const VIEWS = { login: 'v-login', msg: 'v-msg', ward: 'v-ward', pad: 'v-pad' };
@@ -70,6 +73,14 @@
   /* ---------- мелочи ---------- */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* нет хранилища */ } }
+  function roomGet() {
+    try { const r = JSON.parse(sessionStorage.getItem(ROOM_KEY)); return r && cleanCode(r.code).length === 4 ? r : null; } catch (e) { return null; }
+  }
+  function roomSet() {
+    try { sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: S.code, pid: S.profile.pid, name: S.profile.name })); } catch (e) { /* нет хранилища */ }
+    try { history.replaceState(null, '', location.pathname + '?r=' + S.code); } catch (e) { /* адрес не поменялся — не страшно */ }
+  }
+  function roomForget() { S.auto = false; try { sessionStorage.removeItem(ROOM_KEY); } catch (e) { /* нет хранилища */ } }
   function vib(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* нет вибро */ } }
   function sfx(name, opts) { try { if (window.SFX) window.SFX.play(name, opts); } catch (e) { /* нет звука */ } }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -219,14 +230,22 @@
 
   function onWelcome(msg) {
     clearTimeout(S.joinTimer);
+    const again = S.joined;
     S.joined = true;
+    const back = S.auto; // вернулся после перезагрузки — сразу на пульт, не в гардероб
+    S.auto = false;
     showConn('');
     if (msg && msg.name && msg.name !== S.profile.name) {
       S.profile.name = msg.name;
       window.NET.saveProfile(S.profile);
     }
+    roomSet();
+    if (again) {
+      S.pause = null; // если пауза ещё идёт, экран пришлёт её снова
+      resendInput();
+    }
     if (S.view === 'msg' || S.view === 'login') {
-      showView(lsGet(DONE_KEY) ? 'pad' : 'ward');
+      showView(back || lsGet(DONE_KEY) ? 'pad' : 'ward');
     } else {
       renderPad();
     }
@@ -249,11 +268,17 @@
     releaseInput();
     showConn('');
     if (reason === 'not-found') {
-      showMsg('notfound');
+      const auto = S.auto;
+      roomForget();
+      if (auto) loginError('Комнаты ' + S.code + ' уже нет. Введи новый код');
+      else showMsg('notfound');
     } else if (reason === 'full') {
       showMsg('full');
     } else if (reason === 'kicked') {
+      roomForget();
       loginError('Тебя убрали из комнаты', 'in-room');
+    } else if (reason === 'replaced') {
+      showMsg('replaced');
     } else {
       showMsg('lost');
     }
@@ -285,15 +310,24 @@
     renderPause();
   }
 
+  let pauseKey = '';
+  let pauseIds = '';
+  let pauseAt = 0;
   function renderPause() {
     const box = $('pausebox');
     const on = !!S.pause && inGame();
     box.hidden = !on;
     $('v-pad').classList.toggle('is-paused', on);
     $('b-pause').hidden = !inGame() || on;
-    if (!on) return;
+    if (!on) { pauseKey = ''; return; }
     $('pause-sub').textContent = S.pause.view === 'settings' ? 'Настройки — меняются сразу' : (S.pause.vip ? 'Ты главный — выбирай' : 'Ждём главного или жми «Продолжить»');
     const list = $('pause-list');
+    const key = JSON.stringify(S.pause.items);
+    if (key === pauseKey) return;
+    // сменился набор пунктов (меню ↔ настройки): четверть секунды не принимаем второй тап по новой кнопке
+    const ids = S.pause.items.map((it) => it.id).join();
+    if (ids !== pauseIds) { pauseIds = ids; pauseAt = pauseKey ? performance.now() : 0; }
+    pauseKey = key;
     list.textContent = '';
     S.pause.items.forEach((it) => {
       const b = el('button', 'magnet' + (it.val != null ? ' set' : ''));
@@ -303,6 +337,7 @@
       if (it.id === 'resume') b.style.setProperty('--c', '#8EDB4F');
       if (it.id === 'lobby' || it.id === 'title') b.style.setProperty('--c', '#FF6F91');
       b.addEventListener('click', () => {
+        if (performance.now() - pauseAt < 250) return;
         vib(15);
         send(it.id === 'resume' ? { t: 'cmd', c: 'resume' } : { t: 'cmd', c: 'pact', id: it.id });
       });
@@ -674,15 +709,9 @@
     if (M.jelly && S.offline) { try { M.jelly.poke(0, -1, 0.3); } catch (e) { M.broken = true; } }
   }
 
-  function drawLive(dt, t) {
-    if (!M.w) return;
-    const ctx = M.ctx;
-    ctx.setTransform(M.dpr, 0, 0, M.dpr, 0, 0);
-    ctx.clearRect(0, 0, M.w, M.h);
+  // прыжок и рывок — простые пружинки вокруг желе
+  function stepLive(dt) {
     const r = M.r;
-    drawPlate(ctx, M.cx, M.cy + r * 0.92, r * 1.75, r * 0.4, false);
-
-    // прыжок и рывок — простые пружинки вокруг желе
     const h = M.hop;
     let landed = false;
     if (h.air) {
@@ -710,6 +739,29 @@
           grounded: !h.air, facing: M.face
         });
         if (landed) { M.jelly.squash(0.55); M.jelly.poke(0, 1, 0.25); }
+      } catch (e) { console.error(e); M.broken = true; }
+    }
+  }
+
+  let liveAcc = 0;
+  function drawLive(dt, t) {
+    if (!M.w) return;
+    // в игре смотрят на большой экран: 12 кадров/с хватает, в заставке и итогах — 30
+    const every = !inGame() ? 0 : (S.pad && S.pad.phase === 'play' && !S.result ? 1 / 12 : 1 / 30);
+    liveAcc = Math.min(liveAcc + dt, 0.1);
+    if (liveAcc < every - 0.004) return;
+    while (liveAcc > 0.0005) { const step = Math.min(liveAcc, 1 / 30); stepLive(step); liveAcc -= step; }
+    liveAcc = 0;
+
+    const ctx = M.ctx;
+    ctx.setTransform(M.dpr, 0, 0, M.dpr, 0, 0);
+    ctx.clearRect(0, 0, M.w, M.h);
+    const r = M.r;
+    const d = M.dash;
+    const h = M.hop;
+    drawPlate(ctx, M.cx, M.cy + r * 0.92, r * 1.75, r * 0.4, false);
+    if (M.jelly && !M.broken) {
+      try {
         M.jelly.draw(ctx, { name: '', alpha: 1, emote: null, ready: false, scale: 1 });
         if (S.offline) drawZ(ctx, t);
         return;
@@ -794,6 +846,8 @@
     if (phase !== 'vote' || !prev || prev.phase !== 'vote') S.myVote = -1;
     if (!prev || prev.phase !== phase) setResult(null); // результат приходит после pad своей фазы
     renderPad();
+    // в гардеробе кнопок нет: когда начинается раунд или голосование, возвращаем на пульт
+    if (S.view === 'ward' && S.pad.layout !== 'none' && (!prev || prev.phase !== phase) && (phase === 'intro' || phase === 'vote')) showView('pad');
   }
 
   function plural(n, one, few, many) {
@@ -951,6 +1005,7 @@
     $('watch').hidden = !none;
     $('watch-sub').textContent = (S.pad && p.phase === 'results') ? 'Считаем очки…' : (p.phase === 'final' ? 'Подводим итоги…' : 'Тут жать ничего не нужно');
     $('mash-hint').hidden = !(game && !res && layout === 'mash');
+    $('mash-hint').textContent = p.hint || 'Жми по очереди!';
 
     const rs = $('result');
     rs.hidden = !res;
@@ -1017,6 +1072,9 @@
   /* подсказка управления на заставке: какая кнопка что делает */
   function renderKeys(p) {
     const box = $('g-keys');
+    const key = p ? p.layout + '|' + p.a + '|' + p.b : '';
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
     box.textContent = '';
     box.hidden = !p;
     if (!p) return;
@@ -1171,9 +1229,12 @@
   }
 
   /* ---------- ввод: джойстик-капля ---------- */
-  const IN = { x: 0, y: 0, sx: 0, sy: 0, last: 0, timer: 0 };
+  // fresh — первое отклонение после касания уходит сразу, без очереди
+  const IN = { x: 0, y: 0, sx: 0, sy: 0, last: 0, timer: 0, fresh: true };
+  const SEND_EVERY = 33; // не чаще 30 раз в секунду (SPEC)
   // ox/oy — где палец лёг (центр «шайбы»), fx/fy — смещение пальца от центра, ограниченное ходом
-  const ST = { pid: null, ox: 0, oy: 0, fx: 0, fy: 0, bd: 140, ks: 60, travel: 48 };
+  // cx/cy — тот же центр в координатах окна, чтобы не читать размеры на каждое движение
+  const ST = { pid: null, ox: 0, oy: 0, cx: 0, cy: 0, fx: 0, fy: 0, bd: 140, ks: 60, travel: 48, moved: false };
   // SV — то, что рисуется: ox/oy — где стоит основание, kx/ky — смещение капли, v — скорость пружины
   const SV = { w: 0, h: 0, dpr: 1, hx: 0, hy: 0, ox: 0, oy: 0, kx: 0, ky: 0, vx: 0, vy: 0, ba: 0, ready: false };
   const stick = $('stick');
@@ -1183,17 +1244,19 @@
   function r2(v) { return Math.round(v * 100) / 100; }
 
   function flushStick(force) {
+    const x = r2(IN.x);
+    const y = r2(IN.y);
+    // то же самое подряд не шлём (и отменяем отложенную отправку: слать уже нечего)
+    if (x === IN.sx && y === IN.sy) { clearTimeout(IN.timer); IN.timer = 0; return; }
     const now = performance.now();
-    if (!force && now - IN.last < 33) {
-      if (!IN.timer) IN.timer = setTimeout(() => { IN.timer = 0; flushStick(true); }, 34 - (now - IN.last));
+    if (!force && !IN.fresh && now - IN.last < SEND_EVERY) {
+      if (!IN.timer) IN.timer = setTimeout(() => { IN.timer = 0; flushStick(true); }, SEND_EVERY - (now - IN.last));
       return;
     }
     clearTimeout(IN.timer);
     IN.timer = 0;
-    const x = r2(IN.x);
-    const y = r2(IN.y);
-    if (x === IN.sx && y === IN.sy) return;
     IN.sx = x; IN.sy = y; IN.last = now;
+    if (x || y) IN.fresh = false;
     send({ t: 'in', x: x, y: y });
   }
   function setStick(x, y) { IN.x = x; IN.y = y; flushStick(false); }
@@ -1201,8 +1264,15 @@
     clearTimeout(IN.timer);
     IN.timer = 0;
     IN.x = 0; IN.y = 0; IN.sx = 0; IN.sy = 0;
+    IN.fresh = true;
     IN.last = performance.now();
     send({ t: 'in', x: 0, y: 0 });
+  }
+  // после переподключения экран мог запомнить старое направление или нажатую кнопку
+  function resendInput() {
+    IN.sx = r2(IN.x); IN.sy = r2(IN.y);
+    send({ t: 'in', x: IN.sx, y: IN.sy });
+    ['jump', 'push'].forEach((b) => send({ t: 'btn', b: b, d: !!(held[b] && held[b].down()) }));
   }
 
   function layoutStick() {
@@ -1225,16 +1295,17 @@
   }
 
   function moveStick(e) {
-    const r = stick.getBoundingClientRect();
-    let dx = e.clientX - r.left - ST.ox;
-    let dy = e.clientY - r.top - ST.oy;
+    let dx = e.clientX - ST.cx;
+    let dy = e.clientY - ST.cy;
     const len = Math.hypot(dx, dy);
     if (len > ST.travel) { dx = dx / len * ST.travel; dy = dy / len * ST.travel; }
     ST.fx = dx; ST.fy = dy;
     const m = Math.min(1, len / ST.travel);
-    const DEAD = 0.14;
+    // гистерезис: дрожащий на краю мёртвой зоны палец не мигает «стоп / иду»
+    const DEAD = ST.moved ? 0.1 : 0.14;
+    ST.moved = m >= DEAD;
     if (m < DEAD) { setStick(0, 0); return; }
-    const mag = (m - DEAD) / (1 - DEAD);
+    const mag = Math.max(0, (m - 0.14) / 0.86);
     const k = len ? mag / m : 0;
     setStick(clamp(dx / ST.travel * k, -1, 1), clamp(dy / ST.travel * k, -1, 1));
   }
@@ -1261,6 +1332,9 @@
       SV.kx += SV.ox - ST.ox;
       SV.ky += SV.oy - ST.oy;
       SV.ox = ST.ox; SV.oy = ST.oy;
+      ST.cx = r.left + ST.ox; ST.cy = r.top + ST.oy;
+      ST.moved = false;
+      IN.fresh = true;
       stick.classList.add('is-active');
       if (!stick.classList.contains('hint-off')) {
         stick.classList.add('hint-off');
@@ -1268,7 +1342,8 @@
       }
       moveStick(e);
     });
-    stick.addEventListener('pointermove', (e) => { if (e.pointerId === ST.pid) { e.preventDefault(); moveStick(e); } });
+    // pointerrawupdate (Chrome/Android) приходит сразу, pointermove ждёт следующего кадра
+    stick.addEventListener('onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove', (e) => { if (e.pointerId === ST.pid) moveStick(e); });
     const up = (e) => { if (e.pointerId === ST.pid) endStick(); };
     stick.addEventListener('pointerup', up);
     stick.addEventListener('pointercancel', up);
@@ -1281,9 +1356,17 @@
   }
 
   // пружинка капли + рисование: основание (тарелочка под пальцем) и капля с «шеей»
+  let stickAcc = 0;
   function drawStick(dt, t) {
     if (!SV.ready || !SV.w) return;
+    const v = $('v-pad').dataset;
+    if (S.result || S.pause || v.layout === 'tap' || v.layout === 'mash' || v.layout === 'none' || v.layout === 'vote') return;
     const act = ST.pid !== null;
+    // палец не на джойстике и капля успокоилась — «дыхания» на 20 кадрах/с достаточно
+    stickAcc += dt;
+    if (!act && !IN.x && !IN.y && SV.ba < 0.03 && Math.abs(SV.kx) + Math.abs(SV.ky) < 2 && stickAcc < 0.046) return;
+    dt = Math.min(stickAcc, 0.05);
+    stickAcc = 0;
     let tx = 0;
     let ty = 0;
     if (act) { tx = ST.fx; ty = ST.fy; }
@@ -1380,8 +1463,8 @@
       pid = id;
       btn.classList.remove('is-spring');
       btn.classList.add('is-pressed');
-      vib(buzz);
       send({ t: 'btn', b: name, d: true });
+      vib(buzz);
       try { onDown(); } catch (e) { /* реакция желе не важна для управления */ }
     }
     function release(id) {
@@ -1405,7 +1488,7 @@
     btn.addEventListener('pointerup', (e) => release(e.pointerId));
     btn.addEventListener('pointercancel', (e) => release(e.pointerId));
     btn.addEventListener('lostpointercapture', (e) => release(e.pointerId));
-    held[name] = { press: () => press('key'), release: () => release() };
+    held[name] = { press: () => press('key'), release: () => release(), down: () => pid !== null };
   }
 
   function releaseInput() {
@@ -1499,11 +1582,16 @@
       if (S.code && window.NET) connect(S.code);
       else loginError('');
     });
-    $('msg-other').addEventListener('click', () => {
+    const leave = () => {
+      roomForget();
       closeClient();
+      S.pad = null; S.pause = null; S.screen = ''; S.vip = false;
+      setResult(null);
       $('in-room').value = '';
       loginError('', 'in-room');
-    });
+    };
+    $('msg-other').addEventListener('click', leave);
+    $('w-exit').addEventListener('click', leave);
 
     // гардероб
     $('w-tabs').addEventListener('click', (e) => {
@@ -1558,12 +1646,29 @@
     layoutStick();
 
     // отпускать всё, когда экран уходит из фокуса
+    const wakeLink = () => {
+      if (S.cl && S.joined) { if (S.cl.wake) S.cl.wake(); }
+      else if (S.view === 'msg' && $('v-msg').dataset.state === 'lost' && roomGet()) connect(S.code);
+    };
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) releaseInput();
-      else if (S.view === 'pad' || S.view === 'ward') lockOn();
+      if (document.hidden) { releaseInput(); return; }
+      if (S.view === 'pad' || S.view === 'ward') lockOn();
+      wakeLink();
     });
     window.addEventListener('blur', releaseInput);
     window.addEventListener('pagehide', releaseInput);
+    window.addEventListener('pageshow', (e) => { if (e.persisted) wakeLink(); });
+    window.addEventListener('online', wakeLink);
+    // поворот телефона: кнопки уезжают из-под пальца — отпускаем
+    if (window.matchMedia) {
+      const turn = window.matchMedia('(orientation: portrait)');
+      if (turn.addEventListener) turn.addEventListener('change', releaseInput);
+      else if (turn.addListener) turn.addListener(releaseInput);
+    }
+    // страховка: пальцев на стекле не осталось — ничего не может быть нажато
+    const lifted = (e) => { if (!e.touches.length) releaseInput(); };
+    document.addEventListener('touchend', lifted, { passive: true });
+    document.addEventListener('touchcancel', lifted, { passive: true });
 
     // кнопка «Случайно» и прочие магниты в гардеробе тоже пружинят
     ['w-rand', 'w-done'].forEach((id) => {
@@ -1578,6 +1683,21 @@
     });
 
     requestAnimationFrame(loop);
+    autoJoin(q);
+  }
+
+  /* перезагрузили страницу или браузер выгрузил вкладку — возвращаемся в ту же комнату сами */
+  function autoJoin(q) {
+    const room = roomGet();
+    if (!room || !window.NET) return;
+    const code = cleanCode(room.code);
+    if (q && cleanCode(q) !== code) return; // пришли по ссылке в другую комнату
+    if (room.pid) S.profile.pid = room.pid; // тот же игрок, даже если localStorage недоступен
+    if (room.name) S.profile.name = room.name;
+    S.profile.look = S.look;
+    window.NET.saveProfile(S.profile);
+    S.auto = true;
+    connect(code);
   }
 
   init();

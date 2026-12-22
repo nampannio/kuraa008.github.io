@@ -41,8 +41,10 @@ ZH.registerGame({
     return {
       start() {
         G.world({ walls: false, floorY: JAM_Y });
-        rebuild();
         const n = G.players.length;
+        // впятером и больше тарелка шире; тает она с новой ширины и за то же время
+        plate.w = plate.w0 = n > 6 ? 1360 : n > 4 ? 1200 : 1000;
+        rebuild();
         G.players.forEach((p, i) => {
           const x = plate.cx - plate.w / 2 + 80 + (i + 0.5) * ((plate.w - 160) / n);
           G.spawn(p, x, plate.y - 140 - (i % 2) * 40, { pushSpeed: 1050, pushCooldown: 0.8 });
@@ -56,7 +58,7 @@ ZH.registerGame({
       update(dt) {
         // тарелка сжимается после 12 секунд
         if (G.time > 12 && plate.w > plate.minW) {
-          const nw = Math.max(plate.minW, plate.w - 14 * dt);
+          const nw = Math.max(plate.minW, plate.w - 14 * dt * (plate.w0 - plate.minW) / 640);
           if ((plate.w | 0) !== (nw | 0)) { plate.w = nw; rebuild(); }
           if (G.time > 12 && G.time < 12.1) G.status('Тарелка тает!');
           // с тающих краёв капает в джем
@@ -98,9 +100,12 @@ ZH.registerGame({
         let target = null, best = 1e9;
         for (const o of G.players) {
           if (o === p || o.out || !o.body) continue;
-          const dist = Math.abs(o.body.x - b.x) + Math.abs(o.body.y - b.y) * 0.5;
+          let dist = Math.abs(o.body.x - b.x) + Math.abs(o.body.y - b.y) * 0.5;
+          // впятером и больше: не наваливаться всей толпой на одного
+          if (G.players.length > 4) for (const q of G.players) if (q !== p && q !== o && !q.out && q.bot && q.data.foe === o) dist += 240;
           if (dist < best) { best = dist; target = o; }
         }
+        d.foe = target;
         let dir = 0;
         if (target) dir = Math.sign(target.body.x - b.x);
         const margin = 90 + (1 - G.level) * 60;
@@ -109,7 +114,7 @@ ZH.registerGame({
         p.inp.x = dir * (0.6 + G.level * 0.4);
         p.inp.b = false;
         const room = Math.sign(target ? target.body.x - b.x : 1) > 0 ? right - b.x : b.x - left;   // сколько тарелки позади цели — рывок не должен унести самого бота за край
-        if (target && best < 140 && d.think <= 0 && G.time > 1.8 && room > (60 + G.level * 260) * Math.max(0.15, 1 - Math.max(0, G.time - 14) / 20)) {   // к концу осторожность тает — финал не затягивается
+        if (target && best < (G.players.length > 4 ? 140 + 480 : 140) && target && Math.abs(target.body.x - b.x) < 140 && d.think <= 0 && G.time > 1.8 && room > (60 + G.level * 260) * Math.max(0.15, 1 - Math.max(0, G.time - 14) / 20)) {   // к концу осторожность тает — финал не затягивается
           d.think = 0.5 + (1 - G.level) * 1.2;
           if (Math.random() < 0.35 + G.level * 0.45) { p.inp.x = Math.sign(target.body.x - b.x); p.inp.b = true; }
         }
@@ -127,12 +132,13 @@ ZH.registerGame({
         for (let x = -400; x <= 2000; x += 40) ctx.lineTo(x, JAM_Y + Math.sin(x * 0.02 + G.time * 3) * 7);
         ctx.lineTo(2000, 1200); ctx.lineTo(-400, 1200); ctx.closePath(); ctx.fill();
         ctx.lineWidth = 4; ctx.strokeStyle = G.INK; ctx.stroke();
+        ctx.beginPath();
         for (const b of bubbles) {
           const k = Math.sin(Math.min(1, Math.max(0, b.t / 3)) * Math.PI);
           if (k <= 0.01) continue;
-          ctx.beginPath(); ctx.arc(b.x, JAM_Y + 30 - k * 20, b.r * k, 0, Math.PI * 2);
-          ctx.fillStyle = '#FF6F91'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
+          ctx.moveTo(b.x + b.r * k, JAM_Y + 30 - k * 20); ctx.arc(b.x, JAM_Y + 30 - k * 20, b.r * k, 0, Math.PI * 2);
         }
+        ctx.fillStyle = '#FF6F91'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
         // пар над кипящим джемом
         ctx.lineCap = 'round';
         for (const s of steam) {

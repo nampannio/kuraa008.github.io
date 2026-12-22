@@ -66,9 +66,12 @@
       var THREE = G.three.THREE, K = KIT3D, V3 = THREE.Vector3;
       var MAP = MAPS.some(function (m) { return m.id === G.map; }) ? G.map : MAPS[0].id;
       var SLIPPY = MAP === 'jelly';
+      // при 5–8 участниках арена шире (G.roomy); R = 1 — всё точно как раньше
+      var R = G.roomy || 1, W = 1 + (R - 1) * 1.6;   // W — во сколько раз шире арена: драке нужно больше места, чем остальным играм
+      var slW = SL_W * W, half = CAKE_HALF * W, koX = KO_X + CAKE_HALF * (W - 1);
 
       /* ---------------- сцена ---------------- */
-      var S = K.scene({ size: 15, mapSize: 1024, fogNear: 45, fogFar: 140, fov: 38 });
+      var S = K.scene({ size: 15 * (1 + ((G.roomy || 1) - 1) * 1.6), mapSize: 1024, fogNear: 45, fogFar: 140, fov: 38 });
       var scene = S.scene, camera = S.camera, lights = S.lights;
       G.three.view(scene, camera);
 
@@ -86,7 +89,7 @@
       var slices = [], runs = [], plats = [], flames = [], pan = null;
 
       function sliceTemplate(kind, alt) {
-        var w = SL_W - 0.06, D = 5, ps;
+        var w = slW - 0.06, D = 5, ps;
         if (kind === 'cake') {
           var top = alt ? '#FFC7D6' : '#FF9DB0';
           ps = [
@@ -95,8 +98,8 @@
             part(K.rbox(w, 1.2, D, 0.12, 2), SPONGE, [0, -1.1, 0]),
             part(K.rbox(w + 0.08, 0.5, D + 0.22, 0.2, 2), top, [0, -0.25, 0]),
             part(new THREE.SphereGeometry(0.34, 10, 8), '#FFFFFF', [0, 0.12, 2.05], null, [1, 0.8, 1]),
-            part(new THREE.SphereGeometry(0.3, 8, 6), top, [-0.45, -0.75, 2.62], null, [0.75, 1.6, 0.5]),
-            part(new THREE.SphereGeometry(0.26, 8, 6), top, [0.5, -0.6, 2.62], null, [0.7, 1.2, 0.5]),
+            part(new THREE.SphereGeometry(0.3, 8, 6), top, [-0.45 * W, -0.75, 2.62], null, [0.75, 1.6, 0.5]),
+            part(new THREE.SphereGeometry(0.26, 8, 6), top, [0.5 * W, -0.6, 2.62], null, [0.7, 1.2, 0.5]),
           ];
           if (alt) {
             ps.push(part(new THREE.SphereGeometry(0.42, 12, 10), '#E8322F', [0.1, 0.35, -1.6], null, [1, 1.2, 1]));
@@ -111,7 +114,7 @@
           part(K.rbox(w, 1.1, D, 0.25, 2), c2, [0, -1.65, 0]),
           part(K.rbox(w, 1.1, D, 0.3, 2), c3, [0, -0.55, 0]),
         ];
-        for (var k = 0; k < 6; k++) ps.push(part(new THREE.BoxGeometry(0.14, 0.14, 0.14), '#FFFFFF', [-0.7 + (k % 3) * 0.7, 0.02, -1.9 + k * 0.75], [k, k * 2, 0]));
+        for (var k = 0; k < 6; k++) ps.push(part(new THREE.BoxGeometry(0.14, 0.14, 0.14), '#FFFFFF', [(-0.7 + (k % 3) * 0.7) * W, 0.02, -1.9 + k * 0.75], [k, k * 2, 0]));
         return K.build(ps, { outline: 0.04, shiny: true });
       }
       function makeSlices(kind) {
@@ -120,10 +123,10 @@
         own.push(tA, tB);
         for (var si = 0; si < SL_N; si++) {
           var m = (si % 2 ? tB : tA).clone();
-          var cx = -CAKE_HALF + SL_W * (si + 0.5);
+          var cx = -half + slW * (si + 0.5);
           m.position.set(cx, 0, 0); m.castShadow = false;   // пол — тень от него не нужна, экономим проход теней
           scene.add(m);
-          slices.push({ i: si, x0: cx - SL_W / 2, x1: cx + SL_W / 2, cx: cx, mesh: m, state: 'ok', at: Infinity, vy: 0, wob: 0 });
+          slices.push({ i: si, x0: cx - slW / 2, x1: cx + slW / 2, cx: cx, mesh: m, state: 'ok', at: Infinity, vy: 0, wob: 0 });
         }
         // порядок обрушения: от краёв к центру, парами
         [[0, 11, 30], [1, 10, 39], [2, 9, 48], [3, 8, 57]].forEach(function (q) {
@@ -134,7 +137,7 @@
         rebuildRuns();
         // подставка: доска + ножка до пола
         scene.add(K.build([
-          part(K.rbox(9, 0.35, 6, 0.15, 2), '#FFFFFF', [0, CAKE_BOT - 0.2, 0]),
+          part(K.rbox(9 * W, 0.35, 6, 0.15, 2), '#FFFFFF', [0, CAKE_BOT - 0.2, 0]),
           part(new THREE.CylinderGeometry(1.3, 2.1, CAKE_BOT - 0.4 - FLOOR, 18), '#F4FBFF', [0, (CAKE_BOT - 0.4 + FLOOR) / 2, 0]),
           part(new THREE.TorusGeometry(1.45, 0.22, 8, 20), '#F2C14E', [0, -7, 0], [PI / 2, 0, 0]),
           part(new THREE.CylinderGeometry(4.5, 5, 0.5, 28), '#FFFFFF', [0, FLOOR + 0.25, 0]),
@@ -189,31 +192,37 @@
 
       if (MAP === 'cake') {
         makeSlices('cake'); addCandles();
-        addCookies([{ x: -8.6, y: 4.3 }, { x: 8.6, y: 4.3 }, { x: 0, y: 8.6 }]);
+        var cl = [{ x: -8.6 * W, y: 4.3 }, { x: 8.6 * W, y: 4.3 }, { x: 0, y: 8.6 }];
+        if (R > 1) cl.push({ x: 0, y: 4.3 });
+        if (R > 1.3) cl.push({ x: -8.6, y: 8.6 }, { x: 8.6, y: 8.6 });
+        addCookies(cl);
       } else if (MAP === 'jelly') {
         makeSlices('jelly');
-        addPlates([
-          { x: -8.5, y: 4.4, mx: 2.6, sp: 0.55, ph: 0 },
-          { x: 8.5, y: 4.4, mx: 2.6, sp: 0.55, ph: PI },
+        var pls = [
+          { x: -8.5 * W, y: 4.4, mx: 2.6, sp: 0.55, ph: 0 },
+          { x: 8.5 * W, y: 4.4, mx: 2.6, sp: 0.55, ph: PI },
           { x: 0, y: 8.8, my: 1.2, sp: 0.8, ph: 0 },
-        ]);
+        ];
+        if (R > 1) pls.push({ x: 0, y: 4.4 });
+        if (R > 1.3) pls.push({ x: -8.8, y: 8.8 }, { x: 8.8, y: 8.8 });
+        addPlates(pls);
       } else {
         // сковородка-качели на перевёрнутой кружке
-        pan = { hw: 11.2, a: 0, w: 0, lim: 0.13, y0: 0 };
+        pan = { hw: 11.2 * W, a: 0, w: 0, lim: 0.13 / W, y0: 0 };
         var tilt = new THREE.Group(); scene.add(tilt);
         // своя сковорода: овальная, с двумя ушками — качели симметричные
         var prof = [[0, 0], [11.3, 0], [11.9, 0.25], [12.2, 1.1], [11.95, 1.15], [11.55, 0.5], [0, 0.42]].map(function (q) { return new THREE.Vector2(q[0], q[1]); });
         var pm = K.build([
-          part(new THREE.LatheGeometry(prof, 48), function (j, x, y) { return y > 0.41 && y < 0.43 ? '#3A3046' : '#4A4058'; }, [0, -0.42, 0], null, [1, 1, 0.3]),
-          part(K.rbox(1.8, 0.35, 1.1, 0.15, 2), '#8A5A33', [-12.9, 0.45, 0]),
-          part(K.rbox(1.8, 0.35, 1.1, 0.15, 2), '#8A5A33', [12.9, 0.45, 0]),
-          part(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8), '#B0B8C4', [-12.1, 0.45, 0], [0, 0, PI / 2]),
-          part(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8), '#B0B8C4', [12.1, 0.45, 0], [0, 0, PI / 2]),
+          part(new THREE.LatheGeometry(prof, 48), function (j, x, y) { return y > 0.41 && y < 0.43 ? '#3A3046' : '#4A4058'; }, [0, -0.42, 0], null, [W, 1, 0.3]),
+          part(K.rbox(1.8, 0.35, 1.1, 0.15, 2), '#8A5A33', [-12.9 * W, 0.45, 0]),
+          part(K.rbox(1.8, 0.35, 1.1, 0.15, 2), '#8A5A33', [12.9 * W, 0.45, 0]),
+          part(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8), '#B0B8C4', [-12.1 * W, 0.45, 0], [0, 0, PI / 2]),
+          part(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8), '#B0B8C4', [12.1 * W, 0.45, 0], [0, 0, PI / 2]),
         ], { shiny: true, outline: 0.05 });
         tilt.add(pm);
         // масло на дне
         var butter = K.build([part(K.rbox(1.6, 0.5, 1.2, 0.15, 2), '#FFE9A8', [0, 0.1, 0], [0, 0.3, 0])], { outline: 0.03 });
-        butter.position.set(3.5, 0, -1.5); tilt.add(butter);
+        butter.position.set(3.5 * W, 0, -1.5); tilt.add(butter);
         pan.mesh = tilt;
         var cupM = K.cup({ color: '#4D6BFE' }); cupM.scale.setScalar(3.2); cupM.rotation.x = PI; cupM.position.set(0, -0.35, 0);
         scene.add(cupM);
@@ -222,7 +231,10 @@
           part(new THREE.CylinderGeometry(4, 4.5, 0.5, 24), '#FFFFFF', [0, FLOOR + 0.25, 0]),
         ], { shiny: true, outline: 0.05 }));
         flushTemp();
-        addCookies([{ x: -7.5, y: 5.8 }, { x: 7.5, y: 5.8 }]);
+        var pc = [{ x: -7.5 * W, y: 5.8 }, { x: 7.5 * W, y: 5.8 }];
+        if (R > 1) pc.push({ x: 0, y: 5.8 });
+        if (R > 1.3) pc.push({ x: -5.5, y: 9.8 }, { x: 5.5, y: 9.8 });
+        addCookies(pc);
       }
       var basePlat = plats.map(function (pl) { return { x: pl.x, y: pl.y }; });
       function placePlats(t, dt) {
@@ -242,7 +254,7 @@
 
       /* ---------------- геометрия мира ---------------- */
       function runAt(x) { for (var i = 0; i < runs.length; i++) if (x >= runs[i].x0 && x <= runs[i].x1) return runs[i]; return null; }
-      function sliceAt(x) { var i = Math.floor((x + CAKE_HALF) / SL_W); return i >= 0 && i < SL_N ? slices[i] : null; }
+      function sliceAt(x) { var i = Math.floor((x + half) / slW); return i >= 0 && i < SL_N ? slices[i] : null; }
       function panY(x) { return pan.y0 + x * Math.tan(pan.a); }
       // основная арена (торт/сковорода) под x: высота верха или null
       function mainAt(x) {
@@ -283,7 +295,7 @@
         var tanV = tanH * Math.min(1, asp / (16 / 9));
         var hw = (mxx - mnx) / 2 + 4.2, hh = (mxy - mny) / 2 + 3.6;
         var d = Math.max(hw / (tanH * asp), hh / tanV, 19);
-        var dMax = 46 * Math.max(1, 1.5 / asp);   // портрет/узкий экран: можно отъехать дальше
+        var dMax = (R > 1 ? 43 : 46) * Math.max(1, 1.5 / asp);   // портрет/узкий экран: можно отъехать дальше
         return { x: (mnx + mxx) / 2, y: Math.max(0, (mny + mxy) / 2 + 0.6), d: Math.min(d, dMax) };
       }
       function camUpdate(dt, list, snap) {
@@ -345,7 +357,7 @@
       function setupPlayers() {
         var n = G.players.length;
         G.players.forEach(function (p, i) {
-          var x = n <= 1 ? 0 : -8 + 16 * i / (n - 1);
+          var x = n <= 1 ? 0 : (-8 + 16 * i / (n - 1)) * W;
           if (n === 2) x = i ? 5 : -5;
           var gy = mainAt(x); if (gy == null) gy = 0;
           var J = K.jelly(p.look, { r: 1 });
@@ -525,7 +537,7 @@
         chili: new THREE.MeshBasicMaterial({ color: K.color('#FF7A3D'), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }) };
       function spawnBonus() {
         var spots = [], i;
-        if (pan) for (i = -8; i <= 8; i += 4) spots.push({ x: i, on: 'pan' });
+        if (pan) for (i = -8; i <= 8; i += 4) spots.push({ x: i * W, on: 'pan' });
         for (i = 0; i < slices.length; i++) { var s = slices[i]; if (s.state === 'ok' && s.at > G.time + 10) spots.push({ x: s.cx, on: 'main' }); }
         plats.forEach(function (pl) { if (!pl.mx && !pl.my) spots.push({ x: pl.x, on: pl }); });
         spots = spots.filter(function (sp) { return !bonuses.some(function (o) { return Math.abs(o.x - sp.x) < 3; }); });
@@ -634,11 +646,11 @@
         if (!pan) return;
         // чем дальше, тем сильнее раскачивается
         var late = live ? clamp((G.time - 25) / 40, 0, 1) : 0;
-        pan.lim = 0.13 + late * 0.15;
+        pan.lim = (0.13 + late * 0.15) / W;
         var torque = 0;
         for (var i = 0; i < bodies.length; i++) { var b = bodies[i]; if (!b.off && b.onMain && !b.p.data.ko) torque += b.x; }
         var spring = 3.2 - late * 1.8;
-        pan.w += (-torque * 0.022 - spring * pan.a - 1.6 * pan.w) * dt;
+        pan.w += (-torque * 0.022 / (W * W) - spring * pan.a - 1.6 * pan.w) * dt;
         if (live) pan.w += Math.sin(G.time * 0.9) * late * 0.08 * dt * 10;   // сама покачивается к концу
         pan.a += pan.w * dt;
         if (pan.a > pan.lim) { pan.a = pan.lim; pan.w *= -0.3; } else if (pan.a < -pan.lim) { pan.a = -pan.lim; pan.w *= -0.3; }
@@ -763,7 +775,14 @@
       function respawn(p) {
         var d = p.data, b = d.b;
         var x = 0, tries = 0;
-        do { x = rnd(-3.5, 3.5); tries++; } while (tries < 12 && G.players.some(function (o) { return o !== p && !o.data.ko && Math.abs(o.data.b.x - x) < 2; }));
+        if (R > 1) {   // широкая арена: из нескольких точек — самая свободная
+          var rg = mainRange(), mid = (rg[0] + rg[1]) / 2, span = (rg[1] - rg[0]) * 0.36, far = -1;
+          for (; tries < 8; tries++) {
+            var cand = mid + rnd(-span, span), near = 1e9;
+            for (var i = 0; i < G.players.length; i++) { var o = G.players[i]; if (o !== p && !o.out && !o.data.ko) near = Math.min(near, Math.abs(o.data.b.x - cand)); }
+            if (near > far) { far = near; x = cand; }
+          }
+        } else do { x = rnd(-3.5, 3.5); tries++; } while (tries < 12 && G.players.some(function (o) { return o !== p && !o.data.ko && Math.abs(o.data.b.x - x) < 2; }));
         b.x = x; b.y = 13; b.vx = 0; b.vy = -2; b.grounded = false;
         d.ko = false; d.splat = false; d.inv = 2.2; d.pct = 0; d.pctPop = 1; d.stun = 0; d.dbl = false; d.drop = true; d.lastBy = null;
         d.J.group.visible = true;
@@ -835,7 +854,7 @@
               burst('ring', b.x, b.y - b.r + 0.05, 0, { color: '#FFF4E2', radius: 3.4, power: 0.9 });
               burst('dust', b.x, b.y - b.r + 0.05, 0, { n: 12, power: 1 });
               G.sfx('splat', { vol: 0.5, pitch: 1.1 }); shake(0.3);
-              if (pan && b.onMain) pan.w -= b.x * 0.05;
+              if (pan && b.onMain) pan.w -= b.x * 0.05 / (W * W);
               var sl2 = SLIPPY && b.onMain ? sliceAt(b.x) : null; if (sl2) sl2.wob = 1;
               for (j = 0; j < G.players.length; j++) {
                 o = G.players[j]; if (o === p || o.out || o.data.ko) continue;
@@ -866,7 +885,7 @@
             if (d.chiliFx <= 0) { d.chiliFx = 0.07; burst('dust', b.x - d.dir * 0.6, b.y - 0.6, 0, { color: Math.random() < 0.5 ? '#FF7A3D' : '#FFB627', n: 2, power: 0.3 }); }
           }
           // вылет за край
-          if (b.x < -KO_X || b.x > KO_X || b.y < KO_LOW || b.y > KO_HIGH) koPlayer(p);
+          if (b.x < -koX || b.x > koX || b.y < KO_LOW || b.y > KO_HIGH) koPlayer(p);
           // для наград (в тех же единицах, что 2D: r = 48 px)
           p.stats.dist += Math.abs(b.vx) * 48 * dt;
           if (!b.grounded) p.stats.air += dt;
@@ -890,6 +909,23 @@
       }
 
       /* ---------------- боты ---------------- */
+      // свободное место на широкой арене: платформа или точка на полу подальше от остальных
+      function freeSpot(p) {
+        var b = p.data.b, rg = mainRange(), mid = (rg[0] + rg[1]) / 2, hw = (rg[1] - rg[0]) / 2, spots = [], best = null, bs = -1e9, i, j;
+        [-0.85, -0.55, -0.2, 0.2, 0.55, 0.85].forEach(function (k) { var x = mid + k * hw, y = mainAt(x); if (y != null) spots.push({ x: x, y: y + 1 }); });
+        for (i = 0; i < plats.length; i++) spots.push({ x: plats[i].x, y: plats[i].y + 1 });
+        for (i = 0; i < spots.length; i++) {
+          var sp = spots[i], near = 9;
+          for (j = 0; j < G.players.length; j++) {
+            var o = G.players[j]; if (o === p || o.out || o.data.ko) continue;
+            var to = o.data.restSpot && o.data.rest > 0 ? o.data.restSpot : o.data.b;
+            near = Math.min(near, Math.hypot(to.x - sp.x, to.y - sp.y));
+          }
+          var sc = near - 0.2 * Math.hypot(sp.x - b.x, sp.y - b.y);
+          if (sc > bs) { bs = sc; best = sp; }
+        }
+        return best;
+      }
       function botInput(p, dt) {
         var d = p.data, b = d.b, inp = p.inp, L = G.level;
         var a = false, bb = false;
@@ -905,6 +941,10 @@
           for (i = 0; i < G.players.length; i++) {
             o = G.players[i]; if (o === p || o.out || o.data.ko || o.data.inv > 0.6 || o.data.drop) continue;
             var ob = o.data.b, s = Math.abs(ob.x - b.x) + Math.abs(ob.y - b.y) * 1.5 - L * o.data.pct * 0.03;
+            if (R > 1) {   // в большой компании разбиваются на пары: занятую цель выбирают неохотно
+              for (var j = 0; j < G.players.length; j++) if (j !== i && G.players[j] !== p && G.players[j].bot && G.players[j].data.tgt === o) s += 7;
+              if (o.data.tgt === p) s -= 4;
+            }
             if (s < bs) { bs = s; best = o; }
           }
           d.tgt = best;
@@ -920,6 +960,16 @@
           gx = Math.abs(tb.x - b.x) > 3 ? tb.x + side : tb.x; gy = tb.y; haveGoal = true;
         }
         if (!haveGoal) { gx = Math.sin(G.time * 0.4 + p.id.length) * 3; gy = 0; }
+        if (R > 1) {   // большая компания: ударил или цель уже занята — отойти, а не лезть в общую кучу
+          d.rest = (d.rest || 0) - dt;
+          if (d.rest <= 0 && !d.goB && d.tgt && d.tgt.data.b) {
+            var tg = d.tgt.data.b, mine = Math.hypot(tg.x - b.x, tg.y - b.y);
+            if (mine < 9 && G.players.some(function (q) { return q !== p && q !== d.tgt && !q.out && !q.data.ko && Math.hypot(q.data.b.x - tg.x, q.data.b.y - tg.y) < Math.min(4.5, mine + 1); })) { d.rest = 1.4 + Math.random(); d.restSpot = freeSpot(p); }
+          }
+          // вокруг уже двое и больше — это куча, из неё выходят
+          if (d.rest <= 0 && !d.goB && G.players.filter(function (q) { return q !== p && !q.out && !q.data.ko && Math.hypot(q.data.b.x - b.x, q.data.b.y - b.y) < 3.5; }).length >= 2 && Math.random() < 0.8) { d.rest = 1.2 + Math.random(); d.restSpot = freeSpot(p); }
+          if (d.rest > 0 && d.restSpot && !d.goB) { gx = d.restSpot.x; gy = d.restSpot.y; }
+        }
         var dx = gx - b.x;
         mx = Math.abs(dx) > 0.5 ? sgn(dx) : 0;
         // цель выше — запрыгнуть; цель ниже, а я на платформе — спрыгнуть
@@ -952,7 +1002,7 @@
           if (Math.abs(adx) < 2.0 && Math.abs(ady) < 1.2 && d.cd <= 0 && d.slapT < 0) {
             d.atk = (d.atk || 0) + dt;
             if (adx * d.dir < 0) mx = sgn(adx) * 0.5;
-            if (d.atk > 0.3 - L * 0.25) { pressB(); d.atk = 0; }
+            if (d.atk > 0.3 - L * 0.25) { pressB(); d.atk = 0; if (R > 1) { d.rest = 2.6 + Math.random() * 1.6; d.restSpot = freeSpot(p); } }
           } else d.atk = 0;
           if (b.grounded && Math.abs(adx) < 3.5 && Math.abs(adx) > 1.2 && Math.abs(ady) < 1 && Math.random() < dt * (0.2 + L * 0.8)) { pressA(0.3); d.plan = 'pound'; }
           if (!b.grounded && !d.pound && Math.abs(adx) < 1.3 && ady < -1.2 && b.vy < 4 && (d.plan === 'pound' || Math.random() < dt * L * 4)) { pressB(); d.plan = null; mx = 0; }
@@ -1038,13 +1088,13 @@
           G.draw.portrait(ctx, p.look, x + 44, y + 34, 50, G.time + i);
           var name = p.name.length > 9 && cw < 170 ? p.name.slice(0, 8) + '…' : p.name;
           G.draw.text(ctx, name, x + 74, y + 18, { size: 18, font: 'hand', align: 'left' });
-          for (var k = 0; k < LIVES; k++) drawCherry(ctx, x + 80 + k * 16, y + 49, 5, k < d.lives);
+          for (var k = 0; k < LIVES; k++) drawCherry(ctx, x + 79 + k * 14, y + 49, 4.6, k < d.lives);
           if (p.out) G.draw.text(ctx, 'выбыл', x + cw - 16, y + 44, { size: 22, font: 'hand', align: 'right', color: CLOTH });
           else if (d.ko) G.draw.text(ctx, 'летит…', x + cw - 16, y + 44, { size: 20, font: 'hand', align: 'right', color: '#9B5DE5' });
           else {
             var ps = 1 + d.pctPop * 0.35;
             ctx.save(); ctx.translate(x + cw - 16, y + 44); ctx.scale(ps, ps);
-            G.draw.text(ctx, Math.round(d.pct) + '%', 0, 0, { size: 26, align: 'right', color: pctColor(d.pct), outline: 5 });
+            G.draw.text(ctx, Math.round(d.pct) + '%', 0, 0, { size: d.pct >= 99.5 ? 19 : 22, align: 'right', color: pctColor(d.pct), outline: 5 });
             ctx.restore();
             if (d.pin > 0) drawIcon(ctx, 'pin', x + cw - 30, y + 14, 0.6);
             if (d.chili > 0) drawIcon(ctx, 'chili', x + cw - 58, y + 14, 0.7);

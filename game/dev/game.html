@@ -25,18 +25,18 @@
     <span>Стрелки/WASD, Пробел/J — A, Shift/K — B</span>
   </div>
 
-  <script src="../js/sfx.js?v=21"></script>
-  <script src="../js/physics.js?v=21"></script>
-  <script src="../js/wardrobe.js?v=21"></script>
-  <script src="../js/jelly.js?v=21"></script>
-  <script src="../js/fx.js?v=21"></script>
-  <script src="../js/party.js?v=21"></script>
-  <script src="../js/games/list.js?v=21"></script>
+  <script src="../js/sfx.js?v=22"></script>
+  <script src="../js/physics.js?v=22"></script>
+  <script src="../js/wardrobe.js?v=22"></script>
+  <script src="../js/jelly.js?v=22"></script>
+  <script src="../js/fx.js?v=22"></script>
+  <script src="../js/party.js?v=22"></script>
+  <script src="../js/games/list.js?v=22"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="../js/backdrop.js?v=21"></script>
-  <script src="../js/stage3d.js?v=21"></script>
-  <script src="../js/kit3d.js?v=21"></script>
-  <script src="../js/games3d/list.js?v=21"></script>
+  <script src="../js/backdrop.js?v=22"></script>
+  <script src="../js/stage3d.js?v=22"></script>
+  <script src="../js/kit3d.js?v=22"></script>
+  <script src="../js/games3d/list.js?v=22"></script>
   <script>
   (() => {
     const VW = 1600, VH = 900;
@@ -93,7 +93,7 @@
 
     let last = performance.now();
     function loop(t) {
-      const dt = Math.min(0.05, (t - last) / 1000); last = t;
+      const dt = Math.max(0, Math.min(0.05, (t - last) / 1000)); last = t;
       party.update(dt);
       if (!party.active) start();
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);

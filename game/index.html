@@ -4,11 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Желейки</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script>
+    // Файл не догрузился (слабый интернет): дожидаемся остальных, чтобы они осели в кэше, и перезагружаемся сами —
+    // до трёх раз за минуту. Не помогло — честно говорим и даём кнопку.
+    (function () {
+      var failed = false;
+      addEventListener('error', function (e) {
+        var t = e.target;
+        if (failed || !t || t.tagName !== 'SCRIPT' || !t.src) return;
+        failed = true;
+        var tries = [];
+        try { tries = JSON.parse(sessionStorage.getItem('zh-reload') || '[]'); } catch (x) {}
+        tries = (Array.isArray(tries) ? tries : []).filter(function (at) { return Date.now() - at < 60000; });
+        var again = tries.length < 3;
+        if (again) try { tries.push(Date.now()); sessionStorage.setItem('zh-reload', JSON.stringify(tries)); } catch (x) { again = false; }
+        function next() {
+          if (again) { setTimeout(function () { location.reload(); }, 300 + 700 * (tries.length - 1)); return; }
+          var d = document.createElement('div');
+          d.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:99;padding:18px;background:#FFE14D;border-top:4px solid #2B1A3D;color:#2B1A3D;font:20px Pangolin,cursive;text-align:center';
+          d.innerHTML = 'Интернет слабый, игра не догрузилась. <button onclick="sessionStorage.removeItem(\'zh-reload\');location.reload()" style="font:inherit;padding:6px 16px;border:3px solid #2B1A3D;border-radius:12px;background:#8EDB4F;color:#2B1A3D">Обновить</button>';
+          document.body.appendChild(d);
+        }
+        if (document.readyState === 'complete') next(); else addEventListener('load', next);
+      }, true);
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=21">
-  <link rel="stylesheet" href="css/host.css?v=21">
+  <link rel="stylesheet" href="css/kitchen.css?v=22">
+  <link rel="stylesheet" href="css/host.css?v=22">
 </head>
 <body data-screen="title" style="background:#FBE7CF">
 
@@ -17,10 +43,10 @@
   <!-- дверца холодильника: меню или список гостей -->
   <div id="door">
     <nav id="menu" aria-label="Главное меню">
-      <button class="magnet" data-go="lobby" style="--c:#FF4F79">Начать</button>
-      <button class="magnet" data-go="games" style="--c:#4D6BFE">Мини-игры</button>
-      <button class="magnet" data-go="settings" style="--c:#FFE14D">Настройки</button>
-      <button class="magnet" data-go="howto" style="--c:#8EDB4F">Как играть</button>
+      <button class="magnet" data-go="lobby" style="--c:#FF4F79"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 40V20q0-10 14-10t14 10v20q-3-4-7 0t-7 0-7 0-7 0z" fill="#8EDB4F"/><path d="M18 9q6-7 12 0" fill="#FFE14D"/><circle class="d" cx="18" cy="24" r="2.6"/><circle class="d" cx="30" cy="24" r="2.6"/><path d="M19 30q5 5 10 0" fill="none"/></svg><span>Начать</span></button>
+      <button class="magnet" data-go="games" style="--c:#4D6BFE"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="20" cy="26" r="15" fill="#FFF8E7"/><circle cx="20" cy="26" r="9" fill="#FFE14D"/><path d="M33 19l11-7" fill="none" stroke-width="7"/><circle class="d" cx="17" cy="25" r="1.8"/><circle class="d" cx="24" cy="25" r="1.8"/></svg><span>Мини-игры</span></button>
+      <button class="magnet" data-go="settings" style="--c:#FFE14D"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 18h20l3 24H11z" fill="#FFF8E7"/><path d="M13 18q0-12 11-12t11 12z" fill="#4D6BFE"/><circle class="d" cx="20" cy="12" r="1.7"/><circle class="d" cx="28" cy="12" r="1.7"/><path d="M19 30h10" fill="none"/></svg><span>Настройки</span></button>
+      <button class="magnet" data-go="howto" style="--c:#8EDB4F"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 14q-8-6-19-3v26q11-3 19 3 8-6 19-3V11q-11-3-19 3z" fill="#FFF8E7"/><path d="M24 14v26M11 19q5-1 8 1M11 26q5-1 8 1M29 20q4-2 8-1M29 27q4-2 8-1" fill="none"/></svg><span>Как играть</span></button>
     </nav>
 
     <section id="guests" class="recipe" aria-live="polite">
@@ -65,19 +91,20 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="js/sfx.js?v=21"></script>
-  <script src="js/physics.js?v=21"></script>
-  <script src="js/wardrobe.js?v=21"></script>
-  <script src="js/jelly.js?v=21"></script>
-  <script src="js/fx.js?v=21"></script>
-  <script src="js/party.js?v=21"></script>
-  <script src="js/games/list.js?v=21"></script>
+  <script src="js/sfx.js?v=22"></script>
+  <script src="js/physics.js?v=22"></script>
+  <script src="js/wardrobe.js?v=22"></script>
+  <script src="js/jelly.js?v=22"></script>
+  <script src="js/fx.js?v=22"></script>
+  <script src="js/party.js?v=22"></script>
+  <script src="js/games/list.js?v=22"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="js/backdrop.js?v=21"></script>
-  <script src="js/stage3d.js?v=21"></script>
-  <script src="js/kit3d.js?v=21"></script>
-  <script src="js/games3d/list.js?v=21"></script>
-  <script src="js/net.js?v=21"></script>
-  <script src="js/host.js?v=21"></script>
+  <script src="js/backdrop.js?v=22"></script>
+  <script src="js/stage3d.js?v=22"></script>
+  <script src="js/kit3d.js?v=22"></script>
+  <script src="js/games3d/list.js?v=22"></script>
+  <script src="js/menufun.js?v=22"></script>
+  <script src="js/net.js?v=22"></script>
+  <script src="js/host.js?v=22"></script>
 </body>
 </html>

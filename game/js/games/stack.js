@@ -13,6 +13,10 @@ ZH.registerGame({
     const GROUND = 790, CARD_Y0 = 100, CARD_Y1 = 826;
     let n = 1, cw = 300, half = 144, W0 = 150, LH = 50, JR = 40, SGAP = 100;
 
+    const shades = {};
+    const lighter = (c) => shades[c] || (shades[c] = mix(c, '#FFFFFF', 0.2));
+    let sprK = 0;                 // масштаб для картинок улёгшихся слоёв
+
     function mix(a, b, k) {
       if (typeof a !== 'string' || a.length !== 7) return a || '#FF4F79';
       const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
@@ -253,6 +257,7 @@ ZH.registerGame({
 
       draw(ctx) {
         const tm = G.time;
+        sprK = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
         G.players.forEach((p) => {
           const st = p.data.st;
           if (!st) return;
@@ -294,9 +299,15 @@ ZH.registerGame({
           const cnt = st.layers.length;
           st.layers.forEach((ly, i) => {
             const top = GROUND - (i + 1) * LH - ly.fall;
+            if (top + st.cam > CARD_Y1) return;          // уехал под нижний край карточки
             const sq = ly.sqA * Math.exp(-6 * ly.sqT) * Math.cos(ly.sqT * 24);
             const ox = st.sway * Math.sin(tm * 13 + i * 0.5) * Math.min(1, i / Math.max(3, cnt - 1));
-            drawLayer(ctx, st.cx + ly.x, top, ly.w, LH, col, i & 1, i === cnt - 1 || i === cnt - 2 ? sq : sq * 0.3, ox);
+            const s = i === cnt - 1 || i === cnt - 2 ? sq : sq * 0.3;
+            const x = st.cx + ly.x, w = ly.w, alt = i & 1;
+            // слой перестал дрожать — берём картинку: ширина и цвет у него больше не меняются
+            const spr = sprK && Math.abs(s) < 0.004 ? JELLY.sprite('layer|' + col + '|' + alt + '|' + w.toFixed(1) + '|' + LH.toFixed(1), -w / 2 - 3, -3, w + 6, LH + 6, sprK, (c) => drawLayer(c, 0, 0, w, LH, col, alt, 0, 0)) : null;
+            if (spr) ctx.drawImage(spr.c, x + ox + spr.x, top + spr.y, spr.w, spr.h);
+            else drawLayer(ctx, x, top, w, LH, col, alt, s, ox);
           });
 
           // направляющие и ездящий слой
@@ -338,11 +349,18 @@ ZH.registerGame({
       const y = top + (h - hh), left = x + ox - ww / 2;
       const rad = Math.min(12, hh * 0.35, ww / 2);
       D.rr(ctx, left, y, ww, hh, rad);
-      ctx.fillStyle = alt ? mix(color, '#FFFFFF', 0.2) : color; ctx.fill();
-      ctx.save();
-      D.rr(ctx, left, y, ww, hh, rad); ctx.clip();
-      ctx.fillStyle = 'rgba(43,26,61,0.16)'; ctx.fillRect(left, y + hh * 0.74, ww, hh * 0.3);
-      ctx.restore();
+      ctx.fillStyle = alt ? lighter(color) : color; ctx.fill();
+      // тёмная полоса снизу — та же форма нижнего края, но без clip (он дорогой, а слоёв десятки)
+      const y0 = y + hh * 0.74, cy = y + hh - rad, a0 = y0 > cy ? Math.asin((y0 - cy) / rad) : 0;
+      ctx.beginPath();
+      if (y0 > cy) {
+        ctx.arc(left + ww - rad, cy, rad, a0, Math.PI / 2);
+        ctx.arc(left + rad, cy, rad, Math.PI / 2, Math.PI - a0);
+      } else {
+        ctx.moveTo(left + ww, y0); ctx.arc(left + ww - rad, cy, rad, 0, Math.PI / 2);
+        ctx.arc(left + rad, cy, rad, Math.PI / 2, Math.PI); ctx.lineTo(left, y0);
+      }
+      ctx.closePath(); ctx.fillStyle = 'rgba(43,26,61,0.16)'; ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       D.rr(ctx, left + ww * 0.1, y + hh * 0.16, Math.max(4, ww * 0.28), Math.max(3, hh * 0.13), 3); ctx.fill();
       D.rr(ctx, left, y, ww, hh, rad); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.stroke();

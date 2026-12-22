@@ -2,7 +2,7 @@
  * SFX — синтезированные звуки «желейного» мира (только WebAudio, без файлов).
  *
  *   SFX.unlock()                    — вызвать на первом жесте пользователя (click/touch)
- *   SFX.play(name, { vol, pitch })  — pitch 1 = как есть; вокруг него случайный разброс ±4%
+ *   SFX.play(name, { vol, pitch })  — pitch 1 = как есть; вокруг него случайный разброс ±4%; jitter: 0 — ровно (для мелодий)
  *   SFX.volume  (0..1, по умолч. 0.7)
  *   SFX.muted   (bool)
  *   SFX.music(on, track)            — музыка по кругу: track 'menu' (по умолч.) | 'game' | 'final';
@@ -378,7 +378,7 @@
 
     opts = opts || {};
     var vol = opts.vol == null ? 1 : opts.vol;
-    var pitch = (opts.pitch == null ? 1 : opts.pitch) * (1 + (Math.random() * 2 - 1) * 0.04);
+    var pitch = (opts.pitch == null ? 1 : opts.pitch) * (1 + (Math.random() * 2 - 1) * (opts.jitter == null ? 0.04 : opts.jitter));
 
     var bus = ctx.createGain();
     bus.gain.value = vol;

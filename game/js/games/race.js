@@ -173,6 +173,38 @@ ZH.registerGame({
       }
     }
 
+    function drawLanes(ctx) {
+      const D = G.draw;
+      for (let i = 0; i < n; i++) {
+        const y = top0 + i * laneH, h = laneH - 8, fy = floorY(i);
+        D.slab(ctx, 40, y, 1520, h, i % 2 ? '#E2B07A' : '#D9A06A', 10);
+        // доски и годовые линии
+        ctx.strokeStyle = 'rgba(43,26,61,0.12)'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = 60 + ((i * 83) % 190); x < 1540; x += 190) { ctx.moveTo(x, y + 6); ctx.lineTo(x + 30, y + h - 6); }
+        ctx.stroke();
+        // пол дорожки
+        ctx.fillStyle = '#8A5A33'; ctx.fillRect(43, fy, 1514, y + h - fy - 3);
+        ctx.strokeStyle = G.INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(43, fy); ctx.lineTo(1557, fy); ctx.stroke();
+        // старт: шахматная лента
+        const sq = Math.max(8, Math.floor((fy - y - 10) / 6));
+        for (let k = 0; k * sq < fy - y - 8; k++) {
+          ctx.fillStyle = k % 2 ? G.INK : '#FFFFFF';
+          ctx.fillRect(X0 - 46, y + 6 + k * sq, 14, Math.min(sq, fy - y - 8 - k * sq));
+        }
+        ctx.strokeStyle = G.INK; ctx.lineWidth = 2; ctx.strokeRect(X0 - 46, y + 6, 14, fy - y - 8);
+      }
+    }
+
+    function drawSpoon(ctx) {
+      ctx.lineWidth = 3; ctx.strokeStyle = G.INK;
+      G.draw.rr(ctx, -62, -5, 124, 10, 5); ctx.fillStyle = '#C98B55'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(-62, -2, 30, 11, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#E8EAF2'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(-66, -4, 15, 4, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    }
+
     return {
       start() {
         layout();
@@ -202,7 +234,8 @@ ZH.registerGame({
 
       update(dt) {
         hintT += dt;
-        if (hintT > 6 && order.length === 0) G.status('Жми по очереди — так быстрее всего!');
+        if (hintT > 6 && hintT < 10 && order.length === 0) G.status('Жми по очереди — так быстрее всего!');
+        else if (hintT >= 10 && G.statusText === 'Жми по очереди — так быстрее всего!') G.status('');   // не висит до финиша
         for (const p of G.players) {
           runStep(p, dt);
           placeP(p, dt);
@@ -232,25 +265,11 @@ ZH.registerGame({
       draw(ctx) {
         const D = G.draw;
         const t = G.time;
-        for (let i = 0; i < n; i++) {
-          const y = top0 + i * laneH, h = laneH - 8, fy = floorY(i);
-          D.slab(ctx, 40, y, 1520, h, i % 2 ? '#E2B07A' : '#D9A06A', 10);
-          // доски и годовые линии
-          ctx.strokeStyle = 'rgba(43,26,61,0.12)'; ctx.lineWidth = 2;
-          ctx.beginPath();
-          for (let x = 60 + ((i * 83) % 190); x < 1540; x += 190) { ctx.moveTo(x, y + 6); ctx.lineTo(x + 30, y + h - 6); }
-          ctx.stroke();
-          // пол дорожки
-          ctx.fillStyle = '#8A5A33'; ctx.fillRect(43, fy, 1514, y + h - fy - 3);
-          ctx.strokeStyle = G.INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(43, fy); ctx.lineTo(1557, fy); ctx.stroke();
-          // старт: шахматная лента
-          const sq = Math.max(8, Math.floor((fy - y - 10) / 6));
-          for (let k = 0; k * sq < fy - y - 8; k++) {
-            ctx.fillStyle = k % 2 ? G.INK : '#FFFFFF';
-            ctx.fillRect(X0 - 46, y + 6 + k * sq, 14, Math.min(sq, fy - y - 8 - k * sq));
-          }
-          ctx.strokeStyle = G.INK; ctx.lineWidth = 2; ctx.strokeRect(X0 - 46, y + 6, 14, fy - y - 8);
-        }
+        // полки, старт и пол дорожек не меняются — одна картинка на весь раунд
+        const k = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
+        const lanes = k ? JELLY.sprite('race-lanes|' + n + '|' + laneH + '|' + top0, 34, top0 - 6, 1540, laneH * n + 16, Math.min(k, 2), drawLanes) : null;
+        if (lanes) JELLY.stamp(ctx, lanes); else drawLanes(ctx);
+        const spoon = k ? JELLY.sprite('race-spoon', -96, -18, 164, 36, k, drawSpoon) : null;
         // препятствия
         for (let i = 0; i < n; i++) {
           const fy = floorY(i);
@@ -281,11 +300,7 @@ ZH.registerGame({
               // ручка + ложка
               ctx.translate(62, -18);
               ctx.rotate(0.2 - press * 0.45);
-              D.rr(ctx, -62, -5, 124, 10, 5); ctx.fillStyle = '#C98B55'; ctx.fill(); ctx.stroke();
-              ctx.beginPath(); ctx.ellipse(-62, -2, 30, 11, 0, 0, Math.PI * 2);
-              ctx.fillStyle = '#E8EAF2'; ctx.fill(); ctx.stroke();
-              ctx.beginPath(); ctx.ellipse(-66, -4, 15, 4, 0, 0, Math.PI * 2);
-              ctx.fillStyle = '#FFFFFF'; ctx.fill();
+              if (spoon) JELLY.stamp(ctx, spoon); else drawSpoon(ctx);
               ctx.restore();
             }
           }

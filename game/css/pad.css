@@ -301,6 +301,7 @@ canvas:focus-visible {
   padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
 }
 #w-head h2 { flex: 0 0 auto; font-size: 20px; padding: 8px 14px 10px 34px; }
+#w-exit { flex: 0 0 auto; margin-left: auto; min-height: 44px; padding: 4px 10px 6px; font-size: 14px; }
 .w-sub {
   flex: 1 1 0;
   min-width: 0;
@@ -1201,4 +1202,63 @@ canvas:focus-visible {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
   #b-pause { grid-area: pause; }
+}
+
+/* ---------- тесные телефоны ---------- */
+/* рядом с «Выйти» заголовку гардероба не остаётся места — важнее, что сейчас надето */
+@media (max-width: 420px), (orientation: landscape) and (max-width: 700px) {
+  #w-head h2 { display: none; }
+}
+/* на паузе название игры не нужно: место отдаём пунктам меню */
+#v-pad.is-paused #ginfo { display: none; }
+#pause-list .magnet.set { gap: 8px; padding: 8px 14px 10px; font-size: 17px; line-height: 1.1; text-align: left; }
+#pause-list .magnet.set b { text-align: right; }
+@media (orientation: portrait) and (max-height: 700px) {
+  .login-inner { gap: 14px; }
+  #login { padding-top: 14px; padding-bottom: 18px; }
+  #login h2 { margin-bottom: 8px; }
+  .field { margin-bottom: 10px; }
+  .field input { min-height: 52px; }
+  #in-room { font-size: 30px; }
+  #login:has(.note:not(:empty)) #room-help { display: none; }
+  .note { margin: 0 0 10px; font-size: 17px; padding: 6px 12px 8px; }
+  .go { min-height: 56px; }
+  #pausebox { gap: 8px; padding-top: 0; padding-bottom: 8px; }
+  #pausebox > .tag { padding-top: 4px; padding-bottom: 6px; font-size: 22px; }
+  #pause-sub { font-size: 15px; }
+  #pause-list { gap: 8px; }
+  #pause-list .magnet { min-height: 48px; font-size: 17px; }
+  #play:has(#pausebox:not([hidden])) { padding-top: 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+
+/* ---------- низкий альбомный экран ---------- */
+@media (orientation: landscape) and (max-height: 540px) {
+  /* без minmax(0) вкладки гардероба распирают колонку и «Готово» уезжает за край */
+  #v-ward.is-on { grid-template-columns: minmax(220px, 40%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #w-board { min-width: 0; }
+
+  /* вход целиком без прокрутки: код и имя в один ряд */
+  #v-login { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .login-inner { max-width: 600px; gap: 12px; }
+  .logo span { max-width: 40px; font-size: 28px; }
+  #login { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; padding: 10px 20px 14px 52px; }
+  #login h2, #login .note, #login .go { grid-column: 1 / -1; }
+  #login h2 { font-size: 20px; margin-bottom: 4px; }
+  .field { margin-bottom: 10px; }
+  .field > span { font-size: 18px; margin-bottom: 2px; }
+  .field input { min-height: 50px; }
+  #in-room { font-size: 28px; }
+  #room-help { display: none; }
+  .note { margin: 0 0 8px; padding: 4px 12px 6px; font-size: 16px; }
+  .go { min-height: 52px; font-size: 24px; }
+
+  /* пауза: пункты в две колонки */
+  #v-pad[data-mode="game"] #b-emote { min-height: 44px; }
+  #play:has(#pausebox:not([hidden])) { padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  #pausebox { gap: 6px; padding-top: 0; padding-bottom: 6px; justify-content: safe center; }
+  #pausebox > .tag { display: none; }
+  #pause-sub { font-size: 15px; }
+  #pause-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; }
+  #pause-list .magnet { min-height: 48px; padding: 4px 10px 6px; font-size: 16px; line-height: 1.1; }
+  #pause-list .magnet:only-child { grid-column: 1 / -1; }
 }

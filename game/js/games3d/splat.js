@@ -17,7 +17,7 @@
   // карты: размер столешницы, цвет скатерти и раскладка укрытий для левой половины (правая — зеркально, x → -x)
   // [вид, x, z, опции]; x = 0 — одна штука по центру. База (большая банка) и коврик ставятся сами у краёв.
   var MAPS = {
-    kitchen: { name: 'Кухонный стол', w: 43, d: 25, cloth: '#5B8FE6', items: [
+    kitchen: { name: 'Кухонный стол', w: 43, d: 25, cloth: '#5B8FE6', extra: ['butter', -5.6, 0], items: [
       ['cake', 0, 0, { r: 2.0, h: 1.6 }],
       ['butter', -6, -6.2], ['butter', -6, 6.2],
       ['toaster', -11, -7.8], ['cereal', -11, 7.8],
@@ -25,7 +25,7 @@
       ['board', -14.6, -4.3], ['board', -14.6, 4.3],
       ['cup', -3.6, -10.2, { c: ['#FF9DB0', '#7FD8CF'] }], ['cup', -3.6, 10.2, { c: ['#7FD8CF', '#FF9DB0'], rot: Math.PI }],
     ] },
-    feast: { name: 'Праздник', w: 50, d: 29, cloth: '#F2C14E', items: [
+    feast: { name: 'Праздник', w: 50, d: 29, cloth: '#F2C14E', extra: ['butter', -9.5, 0], items: [
       ['cake', 0, 0, { r: 2.7, h: 2.0 }],
       ['cake', -9, -8, { r: 1.6, h: 1.5, c: '#B48BE0' }], ['cake', -9, 8, { r: 1.6, h: 1.5, c: '#7FD8CF' }],
       ['cup', -6, 0, { c: ['#FF9DB0', '#7FD8CF'] }],
@@ -35,7 +35,7 @@
       ['board', -19.2, -4.4], ['board', -19.2, 4.4],
       ['donut', -13, -4.5, { c: '#FF6F91' }], ['donut', -12, 5, { c: '#9B5DE5' }], ['donut', 0, -9.5, { c: '#FFB627' }], ['donut', 0, 9.5, { c: '#4D6BFE' }],
     ] },
-    shelf: { name: 'Буфет', w: 40, d: 24, cloth: '#B48BE0', items: [
+    shelf: { name: 'Буфет', w: 40, d: 24, cloth: '#B48BE0', extra: ['butter', -4.5, 0], items: [
       ['wall', -7, -4.4, { len: 8 }], ['wall', -7, 4.4, { len: 8 }],
       ['cup', 0, 0, { c: ['#FFFFFF', '#FFFFFF'] }],
       ['butter', -6, -8.6], ['toaster', -6, 8.6],
@@ -70,7 +70,11 @@
       var THREE = T3.THREE, V3 = THREE.Vector3, P = K.part;
       var LV = G.level == null ? 0.6 : G.level;
       var MAP = MAPS[G.map] || MAPS[MAP_LIST[0]];
-      var AW = MAP.w, AD = MAP.d, HX = AW / 2, HZ = AD / 2, BASE_X = HX - 1.5;
+      // при 5–8 участниках стол чуть больше и предметы раздвинуты; при 7–8 — ещё пара укрытий (зеркально)
+      var R = G.roomy || 1, KS = 1 + (R - 1) * 0.5;
+      var AW = MAP.w * KS, AD = MAP.d * KS, HX = AW / 2, HZ = AD / 2, BASE_X = HX - 1.5;
+      var ITEMS = MAP.items.map(function (it) { return [it[0], it[1] * KS, it[2] * KS, it[3]]; });
+      if (R > 1.3) ITEMS.push(MAP.extra);
 
       /* ---------------- сцена ---------------- */
       var S = K.scene({ size: Math.max(HX, HZ) + 4, mapSize: 1024, fog: false, fov: 38 });
@@ -162,7 +166,7 @@
         else if (kind === 'wall') addProp(wall(o.len || 8), x, z, (o.len || 8) / 2, 0.27, 2.0);
         else if (kind === 'donut') addProp(K.donut(o.c), x, z, 1.2, 1.2, 1.0, sd * 0.4, 1.2);   // низкий: можно запрыгнуть, капли идут поверх
       }
-      MAP.items.forEach(function (it) { if (it[1] === 0) place(it, -1); else { place(it, -1); place(it, 1); } });
+      ITEMS.forEach(function (it) { if (it[1] === 0) place(it, -1); else { place(it, -1); place(it, 1); } });
       [-1, 1].forEach(function (sd) { addProp(K.jar(TEAMS[sd < 0 ? 0 : 1].col), sd * BASE_X, 0, 1.3, 1.3, 3.4, 0, 1.5); });   // база — большая банка варенья команды
       var bounds = { minX: -HX, maxX: HX, minZ: -HZ, maxZ: HZ };
 
@@ -275,17 +279,22 @@
         return { x: sd * (HX - 3.7 - (i % 2) * 1.3), z: (i - (n - 1) / 2) * 2.3 + rnd(-0.3, 0.3) };
       }
       function enemies(p) { return teams[1 - p.data.team].members; }
-      function hidden(x0, z0, x1, z1, pad) {   // есть ли укрытие на линии (pad — толщина капли)
+      // высота капли, пролетевшей dist от стрелка (вылетает в 1 от него, дуга — как в updateShots)
+      function shotY(dist) { var t = Math.max(0, dist - 1) / SHOT_SP; return 1.25 + 1.3 * t + 0.5 * SHOT_G * t * t; }
+      // есть ли укрытие на линии (pad — толщина капли). Для выстрела низкое укрытие мешает, только если капля
+      // уже опустилась до него (пончик вблизи перелетает, вдали — нет). walk — проверка прохода: мешает любое.
+      function hidden(x0, z0, x1, z1, pad, walk) {
         pad = pad == null ? 0.3 : pad;
+        var len = Math.hypot(x1 - x0, z1 - z0), end = walk ? 1 : Math.max(0, 1 - 1 / (len || 1));
         for (var i = 0; i < solids.length; i++) {
-          var s = solids[i]; if (s.max.y < 1.3) continue;
+          var s = solids[i];
           var nx = s.min.x - pad, xx = s.max.x + pad, nz = s.min.z - pad, xz = s.max.z + pad;
           var t0 = 0, t1 = 1, dx = x1 - x0, dz = z1 - z0, a, b, tmp;
           if (Math.abs(dx) < 1e-9) { if (x0 < nx || x0 > xx) continue; }
           else { a = (nx - x0) / dx; b = (xx - x0) / dx; if (a > b) { tmp = a; a = b; b = tmp; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) continue; }
           if (Math.abs(dz) < 1e-9) { if (z0 < nz || z0 > xz) continue; }
           else { a = (nz - z0) / dz; b = (xz - z0) / dz; if (a > b) { tmp = a; a = b; b = tmp; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) continue; }
-          return true;
+          if (walk || Math.min(shotY(t0 * len), shotY(Math.min(t1, end) * len)) < s.max.y + 0.1) return true;
         }
         return false;
       }
@@ -330,7 +339,7 @@
         scene.add(d.ring);
         Object.assign(d, { hp: d.maxHp, ammo: AMMO, cd: 0, sinceShot: 9, rollT: -1, rollCd: 0, rollDir: 0, kb: 0, abuf: 0,
           inv: 0, spawnInv: 0, dead: false, deadT: 0, noHit: 9, regenT: 0, ml: 0, mx: 0, mz: 0, streak: 0, empty: 0,
-          think: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, errT: 0, aimErr: 0, seeT: 0, dodgeCd: 0, stuckT: 0, mode: 'fight', flip: false, flash: 0 });
+          think: 0, ax: sp.x, az: sp.z, stillT: 0, fleeT: 0, fleeX: 0, fleeZ: 0, phase: Math.random() * TAU, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, errT: 0, aimErr: 0, seeT: 0, dodgeCd: 0, stuckT: 0, mode: 'fight', flip: false, flash: 0 });
         d.J.update(0, { body: d.b });
       }
 
@@ -531,6 +540,7 @@
         var b = p.data.b, tb = threat.data.b, best = null, bs = 1e9;
         for (var i = 0; i < covers.length; i++) {
           var c = covers[i];
+          if (c.h < 1.3) continue;   // за пончиком не спрячешься
           var dx = c.x - tb.x, dz = c.z - tb.z, l = Math.sqrt(dx * dx + dz * dz) || 1;
           var r = Math.max(c.hx, c.hz) + 1.5, sx = c.x + dx / l * r, sz = c.z + dz / l * r;
           if (blocked(sx, sz, 0.7)) continue;
@@ -571,10 +581,19 @@
         var pick = path[Math.min(1, path.length - 1)];
         for (var i = 1; i < path.length && i < 14; i++) {
           var px = path[i] % NW + 0.5 - HX, pz = ((path[i] / NW) | 0) + 0.5 - HZ;
-          if (hidden(b.x, b.z, px, pz, 0.85)) break;
+          if (hidden(b.x, b.z, px, pz, 0.85, true)) break;
           pick = path[i];
         }
         return { x: pick % NW + 0.5 - HX, z: ((pick / NW) | 0) + 0.5 - HZ };
+      }
+      function near0(p) {   // где ближайший живой соперник
+        var b = p.data.b, list = enemies(p), best = null, bd = 1e9;
+        for (var i = 0; i < list.length; i++) {
+          var e = list[i]; if (e.data.dead) continue;
+          var dd = Math.hypot(e.data.b.x - b.x, e.data.b.z - b.z);
+          if (dd < bd) { bd = dd; best = e.data.b; }
+        }
+        return best;
       }
       function botBrain(p, dt) {
         var d = p.data, b = d.b, inp = p.inp;
@@ -615,7 +634,11 @@
           if (gx * gx + gz * gz < 1) d.flank = null;
         } else if (d.mode === 'hide' && d.spot) {
           gx = d.spot.x - b.x; gz = d.spot.z - b.z;
-          if (gx * gx + gz * gz < 0.6) { gx = gz = 0; }
+          if (gx * gx + gz * gz < 2.5 && near0(p)) {   // за укрытием не замирает: переминается поперёк, выглядывает
+            var hx = d.spot.x - near0(p).x, hz = d.spot.z - near0(p).z, hl = Math.hypot(hx, hz) || 1;
+            var side = Math.sin(G.time * 3.4 + d.phase) > 0 ? 1.3 : -1.3;
+            gx = d.spot.x - hz / hl * side - b.x; gz = d.spot.z + hx / hl * side - b.z;
+          }
         } else if (t) {
           var ux = (t.data.b.x - b.x) / (tdist || 1), uz = (t.data.b.z - b.z) / (tdist || 1);
           var want = 8.5 + (1 - LV) * 2, rad = clamp((tdist - want) / 3, -1, 1);
@@ -627,6 +650,17 @@
         } else {
           gx = (d.team ? -6 : 6) - b.x; gz = -b.z * 0.4;
         }
+        // сторож: топчется на месте дольше 1.5 с (стенка, угол, взаимная толкучка) — отбегает в свободную сторону
+        d.stillT += dt;
+        if (Math.hypot(b.x - d.ax, b.z - d.az) > 1.3) { d.ax = b.x; d.az = b.z; d.stillT = 0; }
+        else if (d.stillT > 1.5) {
+          d.stillT = 0; d.fleeT = 0.6;
+          for (var tries = 0; tries < 12; tries++) {
+            var fa = Math.random() * TAU; d.fleeX = Math.sin(fa); d.fleeZ = Math.cos(fa);
+            if (!blocked(b.x + d.fleeX * 2.5, b.z + d.fleeZ * 2.5, 0.9)) break;
+          }
+        }
+        if (d.fleeT > 0) { d.fleeT -= dt; gx = d.fleeX; gz = d.fleeZ; }
         var l = Math.hypot(gx, gz);
         if (l > 0.01) {
           gx /= l; gz /= l;

@@ -11,6 +11,10 @@
     'berries',    // Ягодный дождь
     'paint',      // Варенье по скатерти
     'stack',      // Башня из желе
+    'dumpling',   // Горячий пельмень
+    'recipe',     // Повтори рецепт
+    'fishing',    // Рыбалка в супе
+    'karaoke',    // Караоке-кастрюля
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

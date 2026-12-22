@@ -7,11 +7,37 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Желейки — пульт</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script>
+    // Файл не догрузился (слабый интернет): дожидаемся остальных, чтобы они осели в кэше, и перезагружаемся сами —
+    // до трёх раз за минуту. Не помогло — честно говорим и даём кнопку.
+    (function () {
+      var failed = false;
+      addEventListener('error', function (e) {
+        var t = e.target;
+        if (failed || !t || t.tagName !== 'SCRIPT' || !t.src) return;
+        failed = true;
+        var tries = [];
+        try { tries = JSON.parse(sessionStorage.getItem('zh-reload') || '[]'); } catch (x) {}
+        tries = (Array.isArray(tries) ? tries : []).filter(function (at) { return Date.now() - at < 60000; });
+        var again = tries.length < 3;
+        if (again) try { tries.push(Date.now()); sessionStorage.setItem('zh-reload', JSON.stringify(tries)); } catch (x) { again = false; }
+        function next() {
+          if (again) { setTimeout(function () { location.reload(); }, 300 + 700 * (tries.length - 1)); return; }
+          var d = document.createElement('div');
+          d.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:99;padding:18px;background:#FFE14D;border-top:4px solid #2B1A3D;color:#2B1A3D;font:20px Pangolin,cursive;text-align:center';
+          d.innerHTML = 'Интернет слабый, игра не догрузилась. <button onclick="sessionStorage.removeItem(\'zh-reload\');location.reload()" style="font:inherit;padding:6px 16px;border:3px solid #2B1A3D;border-radius:12px;background:#8EDB4F;color:#2B1A3D">Обновить</button>';
+          document.body.appendChild(d);
+        }
+        if (document.readyState === 'complete') next(); else addEventListener('load', next);
+      }, true);
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=21">
-  <link rel="stylesheet" href="css/pad.css?v=21">
+  <link rel="stylesheet" href="css/kitchen.css?v=22">
+  <link rel="stylesheet" href="css/pad.css?v=22">
 </head>
 <body class="gingham">
 
@@ -67,6 +93,7 @@
     <header id="w-head">
       <h2 class="tag">Гардероб</h2>
       <p id="w-now" class="w-sub" aria-live="polite"></p>
+      <button id="w-exit" class="magnet sm" type="button" aria-label="Выйти из комнаты">Выйти</button>
     </header>
     <section id="w-prev">
       <canvas id="w-canvas" aria-label="Твоё желе"></canvas>
@@ -160,11 +187,11 @@
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=21"></script>
-  <script src="js/physics.js?v=21"></script>
-  <script src="js/wardrobe.js?v=21"></script>
-  <script src="js/jelly.js?v=21"></script>
-  <script src="js/net.js?v=21"></script>
-  <script src="js/pad.js?v=21"></script>
+  <script src="js/sfx.js?v=22"></script>
+  <script src="js/physics.js?v=22"></script>
+  <script src="js/wardrobe.js?v=22"></script>
+  <script src="js/jelly.js?v=22"></script>
+  <script src="js/net.js?v=22"></script>
+  <script src="js/pad.js?v=22"></script>
 </body>
 </html>

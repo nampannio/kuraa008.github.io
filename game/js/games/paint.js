@@ -163,7 +163,9 @@ ZH.registerGame({
           if (cc >= 0 && rr >= 0 && cc < COLS && rr < ROWS && owner[rr * COLS + cc] !== idx) fresh++;
         }
         const align = ((x - b.x) * vx + (y - b.y) * vy) / (dist * vl + 1);
-        const sc = (o === -1 ? 1 : 1.7) * 200 + fresh * 14 * L - dist * 0.32 + align * 40 * L;
+        let sc = (o === -1 ? 1 : 1.7) * 200 + fresh * 14 * L - dist * 0.32 + align * 40 * L;
+        // впятером и больше: не лезть туда, куда уже бежит другой бот
+        if (G.players.length > 4) for (const q of G.players) if (q !== p && q.bot && q.data.tgt && Math.abs(q.data.tgt.x - x) < 220 && Math.abs(q.data.tgt.y - y) < 220) sc -= 110;
         if (sc > bs) { bs = sc; best = { x, y }; }
       }
       // бонусы
@@ -257,18 +259,33 @@ ZH.registerGame({
         ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeRect(X0 - 10, Y0 - 10, FW + 20, FH + 20);
         // клетки
         const tm = G.time;
+        // соседние клетки одного цвета в строке (своего — по шахматке) красим без лишних вызовов:
+        // сначала полосой цвет «чётных», потом поверх только «нечётные»; только что закрашенные — поштучно
         for (let r = 0; r < ROWS; r++) {
-          for (let c = 0; c < COLS; c++) {
-            const i = r * COLS + c, o = owner[i];
-            const x = X0 + c * CS, y = Y0 + r * CS, alt = (c + r) & 1;
-            if (o < 0) { ctx.fillStyle = alt ? '#F6CDD2' : '#FFF8E7'; ctx.fillRect(x, y, CS, CS); }
-            else {
-              ctx.fillStyle = cols[o] ? cols[o][alt] : '#FF4F79';
-              const age = tm - born[i];
-              if (age < 0.22) { const g = (1 - age / 0.22) * 6; ctx.fillRect(x - g, y - g, CS + g * 2, CS + g * 2); }
-              else ctx.fillRect(x, y, CS, CS);
-            }
+          const y = Y0 + r * CS;
+          for (let c = 0; c < COLS;) {
+            const o = owner[r * COLS + c];
+            let e = c + 1;
+            while (e < COLS && owner[r * COLS + e] === o) e++;
+            ctx.fillStyle = o < 0 ? '#FFF8E7' : cols[o] ? cols[o][0] : '#FF4F79';
+            ctx.fillRect(X0 + c * CS, y, (e - c) * CS, CS);
+            c = e;
           }
+          let last = null;
+          for (let c = (r + 1) & 1; c < COLS; c += 2) {
+            const o = owner[r * COLS + c];
+            const col = o < 0 ? '#F6CDD2' : cols[o] ? cols[o][1] : '#FF4F79';
+            if (col !== last) ctx.fillStyle = last = col;
+            ctx.fillRect(X0 + c * CS, y, CS, CS);
+          }
+        }
+        // свежая краска чуть «вспухает»
+        for (let i = 0; i < COLS * ROWS; i++) {
+          const o = owner[i], age = tm - born[i];
+          if (o < 0 || !(age < 0.22)) continue;
+          const c = i % COLS, r = (i / COLS) | 0, g = (1 - age / 0.22) * 6;
+          ctx.fillStyle = cols[o] ? cols[o][(c + r) & 1] : '#FF4F79';
+          ctx.fillRect(X0 + c * CS - g, Y0 + r * CS - g, CS + g * 2, CS + g * 2);
         }
         // одинаковый вкус у двух игроков: второго отличаем косой штриховкой
         ctx.beginPath();

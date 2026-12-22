@@ -31,7 +31,16 @@ html, body { overflow: hidden; }
   gap: 16px;
   padding: 0 12px;
 }
-#menu .magnet { font-size: 25px; padding: 14px 10px 16px; }
+#menu .magnet { font-size: 25px; padding: 8px 14px 10px 10px; justify-content: flex-start; gap: 12px; }
+/* магниты с едой: рисунок оживает, когда пункт выбран */
+#menu .magnet svg { width: 52px; height: 52px; flex: none; overflow: visible; stroke: var(--plum); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transform-origin: 50% 90%; }
+#menu .magnet svg .d { fill: var(--plum); stroke: none; }
+#menu .magnet.is-on svg { animation: magnet-hop 0.7s ease-in-out infinite; }
+@keyframes magnet-hop {
+  0%, 100% { transform: scale(1.12, 0.92); }
+  45% { transform: translateY(-9px) rotate(-7deg) scale(0.96, 1.1); }
+}
+@media (prefers-reduced-motion: reduce) { #menu .magnet.is-on svg { animation: none; } }
 #menu .magnet[data-go="games"] { color: #FFF8E7; }
 
 #guests {
@@ -84,6 +93,7 @@ body[data-screen="game"] #sound-hint { display: none !important; }
   display: flex; flex-direction: column; gap: 4px; min-height: 132px;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
+.book-pic { display: block; width: calc(100% + 12px); margin: -5px -6px 4px; aspect-ratio: 16 / 9; object-fit: cover; border: 2.5px solid var(--plum); border-radius: 9px; background: #F3E9DC; }
 .book-item b { font-family: var(--f-display); font-weight: 400; font-size: 19px; line-height: 1.1; }
 .book-item span { font-size: 15px; line-height: 1.2; color: #5D4E6D; }
 .book-item i { font-style: normal; font-size: 14px; color: var(--cloth); margin-top: auto; }

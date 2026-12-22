@@ -58,6 +58,14 @@
       var THREE = T3.THREE, V3 = THREE.Vector3, P = K.part;
       var LV = G.level == null ? 0.6 : G.level;
       var MAP = MAPS[G.map] || MAPS[MAP_LIST[0]];
+      // при 5–8 участниках арена чуть больше и прилавки/лужи раздвинуты; при 7–8 — ещё два прилавка симметрично
+      var R = G.roomy || 1, KS = 1 + (R - 1) * 0.5;
+      if (R > 1) {
+        var extra = R > 1.3 ? (MAP.items.length ? [['stall', -9, 0, 1], ['stall', 9, 0, 2]] : [['stall', 0, -5, 1], ['stall', 0, 5, 2]]) : [];
+        MAP = Object.assign({}, MAP, { w: MAP.w * KS, d: MAP.d * KS,
+          items: MAP.items.map(function (it) { return [it[0], it[1] * KS, it[2] * KS, it[3]]; }).concat(extra.map(function (it) { return [it[0], it[1] * KS, it[2] * KS, it[3]]; })),
+          puddles: MAP.puddles && MAP.puddles.map(function (q) { return [q[0] * KS, q[1] * KS, q[2]]; }) });
+      }
       var AW = MAP.w, AD = MAP.d, HX = AW / 2, HZ = AD / 2;
       var SLIP = !!MAP.slip;
       var own = [];   // свои геометрии/материалы/текстуры вне сцены — освободить в destroy

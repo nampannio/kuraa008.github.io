@@ -32,6 +32,7 @@ ZH.registerGame({
     let sizzleCd = 0;
     let heatAnnounced = false;
     let done = false;
+    let sprK = 0;                   // масштаб для картинок-печенек
 
     function seeded(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
 
@@ -165,13 +166,18 @@ ZH.registerGame({
       start() {
         G.world({ walls: true, floorY: PAN_Y });
         tiles = [];
+        // впятером и больше в каждом ярусе на печеньку больше
+        const wide = G.players.length > 4;
+        for (const T of TIERS) { T.n = wide ? 16 : 15; T.x0 = wide ? 32 : 80; }
         TIERS.forEach((T, ti) => { for (let i = 0; i < T.n; i++) tiles.push(makeTile(ti, i)); });
         if (G.fx) G.fx.surfaces = TIERS.map((T) => ({ x: T.x0, y: T.y, w: T.n * TW }));
         const n = G.players.length;
         const T0 = TIERS[0], left = T0.x0 + 40, span = T0.n * TW - 80;
         G.players.forEach((p, i) => {
           const x = left + (i + 0.5) * (span / n);
-          G.spawn(p, x, T0.y - 60 - (i % 2) * 30, { runSpeed: 540, jumpSpeed: 1120 });
+          // всемером и ввосьмером начинают через одного на верхнем и среднем ярусе
+          const Ts = n > 6 ? TIERS[i % 2] : T0;
+          G.spawn(p, x, Ts.y - 60 - (n > 6 ? 0 : (i % 2) * 30), { runSpeed: 540, jumpSpeed: 1120 });
         });
         for (let i = 0; i < 22; i++) bubbles.push({ x: G.rand(40, 1560), r: G.rand(5, 12), t: G.rand(0, 1), life: G.rand(0.6, 1.4) });
         G.status('Прыгай с печеньки на печеньку!');
@@ -318,6 +324,7 @@ ZH.registerGame({
       },
 
       draw(ctx) {
+        sprK = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
         drawPan(ctx);
         // выпрыгнувшие со сковороды
         for (const p of G.players) {
@@ -348,6 +355,22 @@ ZH.registerGame({
         oy = c * 4;
       } else if (t.loaded) ox = Math.sin(G.time * 90 + t.seed) * 1.2;
       const x = t.x + 3 + ox, y = t.y + oy, w = TW - 6;
+      // сама печенька не меняется — рисуем один раз в картинку, живыми остаются только трещины
+      const spr = sprK ? JELLY.sprite('cookie|' + t.tier + '|' + t.x + '|' + t.color, -2, -2, TW + 8, TH + 13, sprK, (c) => cookieBody(c, t, 0, 0, TW - 6)) : null;
+      if (spr) ctx.drawImage(spr.c, x + spr.x, y + spr.y, spr.w, spr.h); else cookieBody(ctx, t, x, y, w);
+      if (k > 0) {
+        ctx.strokeStyle = G.INK; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+        const seg = 1 + Math.floor(k * 3.99);
+        ctx.beginPath();
+        for (const pts of t.cracks) {
+          ctx.moveTo(x + pts[0].x, y + pts[0].y);
+          for (let s = 1; s < Math.min(pts.length, seg + 1); s++) ctx.lineTo(x + pts[s].x, y + pts[s].y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function cookieBody(ctx, t, x, y, w) {
       ctx.fillStyle = 'rgba(43,26,61,0.22)';
       cookieShape(ctx, x + 6, y + 7, w, TH); ctx.fill();
       cookieShape(ctx, x, y, w, TH);
@@ -362,15 +385,6 @@ ZH.registerGame({
       for (const c of t.chips) {
         ctx.beginPath(); ctx.arc(x + c.dx, y + c.dy, c.r, 0, Math.PI * 2);
         ctx.fillStyle = '#5B3A29'; ctx.fill();
-      }
-      if (k > 0) {
-        ctx.strokeStyle = G.INK; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
-        const seg = 1 + Math.floor(k * 3.99);
-        for (const pts of t.cracks) {
-          ctx.beginPath(); ctx.moveTo(x + pts[0].x, y + pts[0].y);
-          for (let s = 1; s < Math.min(pts.length, seg + 1); s++) ctx.lineTo(x + pts[s].x, y + pts[s].y);
-          ctx.stroke();
-        }
       }
     }
 
@@ -411,17 +425,20 @@ ZH.registerGame({
       ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
       // блики на масле
       ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const x = 120 + i * 270 + Math.sin(G.time * 0.7 + i) * 30;
-        ctx.beginPath(); ctx.moveTo(x, PAN_Y + 22); ctx.lineTo(x + 50, PAN_Y + 22); ctx.stroke();
+        ctx.moveTo(x, PAN_Y + 22); ctx.lineTo(x + 50, PAN_Y + 22);
       }
+      ctx.stroke();
       // пузырьки-шкварки
+      ctx.beginPath();
       for (const b of bubbles) {
         const k = Math.sin(Math.min(1, b.t / b.life) * Math.PI);
         if (k <= 0.05) continue;
-        ctx.beginPath(); ctx.arc(b.x, PAN_Y + 6 - k * 6, b.r * k, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFF3C4'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = G.INK; ctx.stroke();
+        ctx.moveTo(b.x + b.r * k, PAN_Y + 6 - k * 6); ctx.arc(b.x, PAN_Y + 6 - k * 6, b.r * k, 0, Math.PI * 2);
       }
+      ctx.fillStyle = '#FFF3C4'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = G.INK; ctx.stroke();
       // марево над сковородой
       ctx.strokeStyle = hot > 0.3 ? 'rgba(215,38,61,0.4)' : 'rgba(43,26,61,0.18)';
       ctx.lineWidth = 3;

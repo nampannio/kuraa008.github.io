@@ -27,7 +27,12 @@
     create(G) {
       const THREE = G.three.THREE, K = window.KIT3D, P = K.part;
       const V3 = THREE.Vector3, PI = Math.PI;
-      const GRAV = -32, SPEED = 8.2, JUMP = 12.6, LANES = [-2, 0, 2], FLOOR = -32;
+      const GRAV = -32, SPEED = 8.2, JUMP = 12.6, FLOOR = -32;
+      // дорожек 3, при 5–6 участниках 4, при 7–8 — 5. Трассу расширяем растяжкой по Z (SZ): камера смотрит сбоку,
+      // лишних вызовов отрисовки нет, а ямы и препятствия от Z не зависят — проходимость та же.
+      const NL = (G.roomy || 1) > 1.3 ? 5 : (G.roomy || 1) > 1 ? 4 : 3, GAP = NL > 3 ? 2.3 : 2;
+      const LANES = Array.from({ length: NL }, (_, i) => (i - (NL - 1) / 2) * GAP);
+      const SZ = (7.4 + (NL - 1) * GAP - 4) / 7.4, PITCH = 0.2 + (NL - 3) * 0.06;
       const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
       const rnd = (a, b) => a + Math.random() * (b - a);
       const MAP = ['kitchen', 'stove', 'fridge'].includes(G.map) ? G.map : 'kitchen';
@@ -129,7 +134,7 @@
         TP.push(P(G_SPH, '#FFD23F', [fxp, pad.y + 4.05, -3.9], null, 0.2));
         const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(1.9, -0.6); sh.lineTo(0, -1.25); sh.closePath();
         const cloth = new THREE.Mesh(new THREE.ShapeGeometry(sh), K.lit({ color: K.color('#C9C0D3'), side: THREE.DoubleSide, roughness: 0.8 }));
-        cloth.position.set(fxp + 0.08, pad.y + 3.9, -3.9);
+        cloth.position.set(fxp + 0.08, pad.y + 3.9, -3.9 * SZ);
         scene.add(cloth);
         cp.flag = cloth;
         cps.push(cp);
@@ -218,7 +223,7 @@
           P(RB(0.14, 0.14, 6.6, 0.05), '#B57A45', [0, R * 0.97, 0]),
         ];
         const mesh = K.build(parts, { outline: 0.045, shiny: bottle });
-        scene.add(mesh); dyn.push(mesh);
+        mesh.scale.z = SZ; scene.add(mesh); dyn.push(mesh);
         const hz = {
           kind: 'roller', mesh, R, y: Y + R, cx: x0 + 14.5, A: 7, w: 1.05, x: 0, vx: 0,
           posAt(T) { return this.cx + this.A * Math.sin(T * this.w); },
@@ -267,15 +272,15 @@
       let toastCfg = null;
       function segToasts() {
         const gs = X, ge = X + 17;
-        const tx = gs + 4, tz = -6.8, tTop = Y + 0.8;
+        const tx = gs + 4, tz = -6.8 * SZ, tTop = Y + 0.8;
         const toaster = K.toaster(); toaster.scale.setScalar(2.2); toaster.position.set(tx, tTop - 1.76 * 2.2, tz);
         scene.add(toaster); dyn.push(toaster);
-        column(tx, tTop - 1.76 * 2.2, 1.6, tz);
+        column(tx, tTop - 1.76 * 2.2, 1.6, -6.8);   // колонна в общем меше — он растянется сам
         const tm = K.build([P(RB(3.4, 0.45, 6.6, 0.3), '#B9742E', [0, -0.3, 0]), P(RB(3.0, 0.12, 6.2, 0.1), '#F2CB8A', [0, -0.05, 0]),
           P(G_SPH, '#E8A55A', [-0.6, 0.0, 1.2], null, [0.5, 0.04, 0.8]), P(G_SPH, '#E8A55A', [0.7, 0.0, -1.5], null, [0.4, 0.04, 0.6])], { outline: 0.04 });
         toastCfg = { y: Y, gs, ge, tx, tz, tTop, xs: gs + 1.7, xe: ge - 1.75, v: 4.4, every: 1.4, t: 0.6 };
         for (let i = 0; i < 6; i++) {
-          const m = i ? tm.clone() : tm; m.visible = false; scene.add(m); dyn.push(m);
+          const m = i ? tm.clone() : tm; m.visible = false; m.scale.z = SZ; scene.add(m); dyn.push(m);
           const pad = addPad(0, 0, Y, { kind: 'toast', on: false, mesh: m, state: 'free', t: 0, x: 0, vy: 0 });
           pad.at = (t) => {
             if (pad.state !== 'slide') return pad;
@@ -304,8 +309,8 @@
             const k = Math.min(1, q.t / 0.55), e = 1 - (1 - k) * (1 - k);
             m.position.set(c.tx + (c.xs - c.tx) * e, c.tTop + (c.y - c.tTop) * k + Math.sin(PI * k) * 4.5, c.tz * (1 - e));
             m.rotation.set(-PI / 2 * (1 - e), 0, (1 - e) * 0.6);
-            m.scale.setScalar(0.6 + 0.4 * e);
-            if (k >= 1) { q.state = 'slide'; q.t = 0; q.x = c.xs; q.on = true; m.rotation.set(0, 0, 0); m.scale.setScalar(1); }
+            m.scale.set(1, 1, SZ).multiplyScalar(0.6 + 0.4 * e);
+            if (k >= 1) { q.state = 'slide'; q.t = 0; q.x = c.xs; q.on = true; m.rotation.set(0, 0, 0); m.scale.set(1, 1, SZ); }
           } else if (q.state === 'slide') {
             const nx = Math.min(c.xe, q.x + c.v * dt); q.dx = nx - q.x; q.x = nx;
             if (q.x >= c.xe) { q.state = 'tip'; q.t = 0; }
@@ -327,7 +332,7 @@
         for (const [a, b, ph] of defs) {
           const m = K.build([P(RB(w, 1.2, 6.6, 0.3), '#FFE48A', [0, -0.6, 0]), P(RB(w * 0.95, 0.1, 6.4, 0.05), '#FFF3BF', [0, 0, 0]),
             P(RB(w * 1.1, 0.25, 7.0, 0.1), '#FFFFFF', [0, -1.3, 0])], { outline: 0.045 });
-          scene.add(m); dyn.push(m);
+          m.scale.z = SZ; scene.add(m); dyn.push(m);
           const pad = addPad(a - w / 2, a + w / 2, Y, { kind: 'mover', mesh: m });
           const xAt = (T) => a + (b - a) * (0.5 - 0.5 * Math.cos(T * 2 * PI / per + ph));
           pad.at = (t) => { const x = xAt(clock + t); return { x0: x - w / 2, x1: x + w / 2, y: y0, y1: y0, kind: 'mover' }; };
@@ -347,7 +352,7 @@
           TS.push(P(G_CYL, '#FFFFFF', [cx, potTop - 0.15, 0], null, [w / 2 + 0.4, 0.3, 3.5]));
           column(cx, potTop - 3.6, 1.2);
           const m = K.build([P(G_CYL, '#B0B8C4', [0, -0.2, 0], null, [w / 2, 0.4, 3.2]), P(G_SPH, '#2B1A3D', [0, 0.05, -2.6], null, [0.45, 0.3, 0.45])], { outline: 0.04, shiny: true });
-          scene.add(m); dyn.push(m);
+          m.scale.z = SZ; scene.add(m); dyn.push(m);
           const yAt = (T) => base + A * (0.5 - 0.5 * Math.cos(T * 2 * PI / per + ph));
           const pad = addPad(x0, x0 + w, base, { kind: 'lift', mesh: m });
           pad.at = (t) => { const y = yAt(clock + t); return { x0: pad.x0, x1: pad.x1, y, y1: y, kind: 'lift' }; };
@@ -369,12 +374,12 @@
           TS.push(P(G_CYL, '#2B1A3D', [bx, Y + 0.05, 0], null, [bw / 2, 0.12, 3.2]));
           const ringM = K.lit({ color: K.color('#5A4A6A'), emissive: K.color('#FF4F1F'), emissiveIntensity: 0, roughness: 0.4 });
           const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 6, 28), ringM);
-          ring.rotation.x = PI / 2; ring.scale.set(bw / 2 - 0.3, 3.0, 1); ring.position.set(bx, Y + 0.14, 0);
+          ring.rotation.x = PI / 2; ring.scale.set(bw / 2 - 0.3, 3.0 * SZ, 1); ring.position.set(bx, Y + 0.14, 0);
           scene.add(ring);
           const flame = K.build([P(G_CONE, '#FF7A1A', [0, 0.5, -1.6], null, [0.8, 1, 0.8]), P(G_CONE, '#FFB627', [0, 0.5, 0], null, [0.9, 1, 0.9]),
             P(G_CONE, '#FF7A1A', [0, 0.5, 1.6], null, [0.8, 1, 0.8]), P(G_CONE, '#FFE14D', [0.5, 0.35, 0.8], null, [0.45, 0.7, 0.45])],
             { outline: false, mat: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, toneMapped: false }) });
-          flame.position.set(bx, Y + 0.1, 0); flame.visible = false; scene.add(flame); dyn.push(flame);
+          flame.position.set(bx, Y + 0.1, 0); flame.scale.z = SZ; flame.visible = false; scene.add(flame); dyn.push(flame);
           const per = 3.2, onD = 1.15, ph = i * 1.05;
           const st = (T) => { const u = ((T + ph) % per + per) % per; return u >= per - onD ? 2 : (u >= per - onD - 0.7 ? 1 : 0); };
           hazards.push({
@@ -383,7 +388,7 @@
               const s = st(T);
               ringM.emissiveIntensity = s === 2 ? 1.6 : s === 1 ? 0.5 + 0.5 * Math.sin(T * 30) : 0;
               flame.visible = s === 2;
-              if (s === 2) flame.scale.set(1 + Math.sin(T * 23) * 0.08, 2.6 + Math.sin(T * 17) * 0.4, 1);
+              if (s === 2) flame.scale.set(1 + Math.sin(T * 23) * 0.08, 2.6 + Math.sin(T * 17) * 0.4, SZ);
               if (s === 2 && !this.lit && camNear(bx)) G.sfx('sizzle', { vol: 0.25 });
               this.lit = s === 2;
             },
@@ -411,7 +416,7 @@
         for (let i = 0; i < 3; i++) {
           const x0 = X + (i ? 4.4 : 3.6), x1 = x0 + 4, cx = x0 + 2;
           const m = K.build([P(RB(4, 2.2, 7, 0.6), cols[i], [0, 1.1, 0]), P(RB(3.2, 0.1, 6, 0.05), '#FFFFFF', [-0.3, 2.18, -0.5])], { outline: 0.05, mat: jellyMat });
-          m.position.set(cx, Y - 2.2, 0); scene.add(m); dyn.push(m);
+          m.position.set(cx, Y - 2.2, 0); m.scale.z = SZ; scene.add(m); dyn.push(m);
           TP.push(P(RB(4.8, 1.0, 7.6, 0.3), MAP === 'stove' ? '#4A4058' : '#FFFFFF', [cx, Y - 2.6, 0]));
           column(cx, Y - 3.1, 1);
           const pad = addPad(x0, x1, Y, { kind: 'tramp', power: i === 2 ? 19.5 + up * 0.0 : 16.5, mesh: m, st: 9 });
@@ -440,7 +445,7 @@
             for (let k = 0; k < 4; k++) parts.push(P(WHISK_G, '#E8EEF3', [s * rr, 0, 0.3], [0, 0, k * PI / 4]));
           }
           const rotor = K.build(parts, { outline: 0.035, shiny: true });
-          rotor.position.set(mx, my, 0); scene.add(rotor); dyn.push(rotor);
+          rotor.position.set(mx, my, 0); rotor.scale.z = SZ; scene.add(rotor); dyn.push(rotor);
           hazards.push({
             kind: 'mill', x: mx, y: my, rr, w, a0, rotor,
             ang(T) { return this.a0 + this.w * T; },
@@ -488,7 +493,7 @@
         TP.push(P(G_CYLS, (j, x, y) => (Math.floor(y * 2.2) % 2 ? '#FFFFFF' : '#4D6BFE'), [cakeX + 3.4, cakeTop + 1.4, -4], null, [0.45, 2.8, 0.45]));
         const flame = K.build([P(G_SPH, '#FFB627', [0, 0, 0], null, [0.38, 0.7, 0.38]), P(G_SPH, '#FFF3BF', [0, -0.1, 0.12], null, [0.2, 0.38, 0.2])],
           { outline: false, mat: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) });
-        flame.position.set(cakeX + 3.4, cakeTop + 3.35, -4); scene.add(flame); dyn.push(flame);
+        flame.position.set(cakeX + 3.4, cakeTop + 3.35, -4 * SZ); scene.add(flame); dyn.push(flame);
         // финиш: шахматная полоса и баннер на двух леденцовых столбах
         finishX = rx1 + 1.4;
         TP.push(P(RB(1.0, 0.08, 7.2, 0.02), (j, x, y, z) => ((Math.floor((z + 10) / 0.9) + (x > finishX ? 1 : 0)) % 2 ? '#2B1A3D' : '#FFFFFF'), [finishX, cakeTop + 0.05, 0]));
@@ -501,7 +506,7 @@
         cx2.fillText('ФИНИШ', 256, 84);
         const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
         const banner = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.4), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-        banner.position.set(finishX, cakeTop + 5, -4.55); scene.add(banner); dyn.push(banner);
+        banner.position.set(finishX, cakeTop + 5, -4.55 * SZ); scene.add(banner); dyn.push(banner);
         cake = { flame, banner };
         X = rx1 + 2 * r; Y = cakeTop;
       }
@@ -575,9 +580,7 @@
       floor.rotation.x = -PI / 2; floor.position.set(BCX, FLOOR, 0); floor.receiveShadow = true; scene.add(floor); dyn.push(floor);
 
       function addBuilt(list, o) { if (!list.length) return; const m = K.build(list, o); scene.add(m); dyn.push(m); return m; }
-      addBuilt(TP, { outline: 0.05 });
-      addBuilt(TS, { outline: 0.05, shiny: true });
-      addBuilt(TG, { outline: 0.04, mat: glassMat, cast: false });
+      for (const m of [addBuilt(TP, { outline: 0.05 }), addBuilt(TS, { outline: 0.05, shiny: true }), addBuilt(TG, { outline: 0.04, mat: glassMat, cast: false })]) if (m) m.scale.z = SZ;
       const bgm = addBuilt(BG, { outline: 0.08, cast: false }); if (bgm) bgm.receiveShadow = false;
       addBuilt(BL, { outline: false, mat: basicVC, cast: false, receive: false });
       for (const g of geos) g.dispose();   // в мешах уже свои копии; WHISK/PLATE/т.п. больше не нужны
@@ -604,7 +607,7 @@
       function respawn(p, why) {
         const d = p.data, b = d.b, cp = cps[d.cp];
         const idx = G.players.indexOf(p);
-        b.x = cp.x + (Math.floor(idx / 3) % 3) * 1.3 - 1.3; b.y = cp.y + 4; b.z = LANES[d.lane];
+        b.x = cp.x + (Math.floor(idx / NL) % 3) * 1.3 - 1.3; b.y = cp.y + 4; b.z = LANES[d.lane];
         b.vx = b.vy = b.vz = 0; b.grounded = false;
         d.fallen = false; d.fly = 0.25; d.dash = 0; d.on = null; d.lagT = 0; d.boost = false;
         d.J.spawn();
@@ -637,7 +640,7 @@
         if (d.dash > 0) d.dash -= dt;
         // дорожка
         const iy = live ? (+inp.y || 0) : 0;
-        if (Math.abs(iy) > 0.55 && !d.laneHeld) { d.lane = clamp(d.lane + Math.sign(iy), 0, 2); d.laneHeld = true; }
+        if (Math.abs(iy) > 0.55 && !d.laneHeld) { d.lane = clamp(d.lane + Math.sign(iy), 0, NL - 1); d.laneHeld = true; }
         if (Math.abs(iy) < 0.3) d.laneHeld = false;
         b.vz = (LANES[d.lane] - b.z) * 10;
         if (b.grounded) { d.airDash = true; if (b.vy <= 0) d.boost = false; }
@@ -714,7 +717,7 @@
         for (const t of tramps) {
           t.st += dt;
           const k = Math.exp(-t.st * 5) * Math.cos(t.st * 24);
-          t.mesh.scale.set(1 + 0.12 * k, 1 - 0.3 * k, 1 + 0.05 * k);
+          t.mesh.scale.set(1 + 0.12 * k, 1 - 0.3 * k, (1 + 0.05 * k) * SZ);
         }
         // перенос стоящих на движущихся площадках
         for (const p of G.players) {
@@ -790,7 +793,7 @@
       }
 
       /* ---------------- камера сбоку ---------------- */
-      const cam = { c: new V3(START_X, 3, 0), d: 22, pitch: 0.2, trauma: 0, first: true };
+      const cam = { c: new V3(START_X, 3, 0), d: 22, pitch: PITCH, trauma: 0, first: true };
       function camPlace(dt) {
         cam.trauma = Math.max(0, cam.trauma - dt * 1.6);
         camera.position.set(cam.c.x, cam.c.y + Math.sin(cam.pitch) * cam.d, cam.c.z + Math.cos(cam.pitch) * cam.d);
@@ -818,7 +821,7 @@
         const k = 1 - Math.exp(-3.2 * dt);
         cam.c.x += (tx - cam.c.x) * k; cam.c.y += (ty - cam.c.y) * (1 - Math.exp(-2 * dt));
         cam.d += (td - cam.d) * (1 - Math.exp(-(td > cam.d ? 2.4 : 1.2) * dt));
-        cam.pitch += (0.2 - cam.pitch) * k;
+        cam.pitch += (PITCH - cam.pitch) * k;
         camPlace(dt);
       }
       function trackY(x) { const g = groundAt(x); if (g != null) return g; for (let i = 1; i < 40; i++) { const q = groundAt(x - i); if (q != null) return q; } return 0; }
@@ -897,7 +900,7 @@
       return {
         start() {
           G.players.forEach((p, i) => {
-            const lane = i % 3, col = Math.floor(i / 3);
+            const lane = i % NL, col = Math.floor(i / NL);
             const b = K.body({ x: START_X - col * 2.6, y: 1.05, z: LANES[lane], r: 1, mass: 1, bounce: 0.1 });
             b.p = p; bodies.push(b);
             const J = K.jelly(p.look, { r: 1 });
@@ -974,7 +977,7 @@
                 if (Math.random() < dt * 0.8 * d.sk && d.dashCd <= 0 && cur && cur.kind === 'solid' && cur.x1 - b.x > 6) inp.b = true;   // толкнуть соседа
               }
             }
-            if ((blocked && d.laneT < 4) || d.laneT <= 0) { inp.y = Math.random() < 0.5 ? -1 : 1; if (d.lane === 0) inp.y = 1; if (d.lane === 2) inp.y = -1; d.laneT = rnd(3, 7); }
+            if ((blocked && d.laneT < 4) || d.laneT <= 0) { inp.y = Math.random() < 0.5 ? -1 : 1; if (d.lane === 0) inp.y = 1; if (d.lane === NL - 1) inp.y = -1; d.laneT = rnd(3, 7); }
             // препятствия: мельница и конфорки — ждать окна; слабые иногда не ждут
             if (d.ignore > 0) d.ignore -= dt;
             if (d.ignore <= 0 && dangerAhead(b, SPEED, 0.9)) {

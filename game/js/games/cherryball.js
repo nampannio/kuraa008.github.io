@@ -233,7 +233,10 @@ ZH.registerGame({
         if (d.think <= 0) {
           d.think = 0.08 + (1 - L) * 0.3 + Math.random() * 0.06;
           d.noise = (Math.random() - 0.5) * (1 - L) * 140;
-          if (d.lane == null) d.lane = G.rand(-120, 60) * atk;
+          if (d.lane == null) {
+            const m = members[team], k = m.indexOf(p);
+            d.lane = (G.players.length > 4 ? (k - (m.length - 1) / 2) * 190 + G.rand(-30, 30) : G.rand(-120, 60)) * atk;
+          }
           // роль
           const bots = members[team].filter((q) => (q.bot || q.offline) && q.body && !q.out);
           if (!ball) d.role = 'home';

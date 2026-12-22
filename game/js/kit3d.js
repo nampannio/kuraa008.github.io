@@ -1206,8 +1206,17 @@
   }
 
   /* ---------- рисование лица на холст ---------- */
-  var faceAt = -1;
-  function faceSlot() { var n = performance.now(); if (n - faceAt < 12) return false; faceAt = n; return true; }
+  // одна перерисовка лица за кадр, по очереди: без очереди первые желейки забирали все кадры, и лица 6–8-й замирали
+  var faceAt = -1, faceQ = [];
+  function faceDrop(J) { var i = faceQ.indexOf(J); if (i >= 0) faceQ.splice(i, 1); }
+  function faceSlot(J) {
+    var n = performance.now();
+    J.faceAsk = n;
+    if (faceQ.indexOf(J) < 0) faceQ.push(J);
+    while (faceQ[0] !== J && n - faceQ[0].faceAsk > 250) faceQ.shift();   // кого перестали обновлять — не держит очередь
+    if (n - faceAt < 12 || faceQ[0] !== J) return false;
+    faceQ.shift(); faceAt = n; return true;
+  }
   function paintFace(J, st) {
     var c = J.fctx, S = FACE_PX, L = J.look, pal = J.pal, info = J.info;
     var k = S / FACE_SPAN, e = info.e * k, LW = 3 * k / 34;
@@ -1689,13 +1698,14 @@
     var big = eyes + mouth + fs.blink + '|' + fs.open;
     if (this.faceKey === '') { this.faceKey = key; this.faceBig = big; this.faceAge = 0; paintFace(this, fs); }
     else if ((key !== this.faceKey && (this.faceAge > 0.12 || (big !== this.faceBig && this.faceAge > 0.03))) || (anim && this.faceAge > 0.14)) {
-      if (faceSlot()) { this.faceKey = key; this.faceBig = big; this.faceAge = 0; paintFace(this, fs); }
-    }
+      if (faceSlot(this)) { this.faceKey = key; this.faceBig = big; this.faceAge = 0; paintFace(this, fs); }
+    } else if (key === this.faceKey && !anim) faceDrop(this);
   };
   var _M = new THREE.Matrix4();
 
   J3.dispose = function () {
     if (this.group.parent) this.group.parent.remove(this.group);
+    faceDrop(this);
     this.mOuter.dispose(); this.mInner.dispose(); this.mLine.dispose(); this.mFace.dispose(); this.mBlob.dispose();
     this.ftex.dispose(); this.bubbles.dispose();
   };
@@ -2221,9 +2231,9 @@
     G.add(build(fr, { outline: 0.05 }));
     // солнечное пятно на полу от окна
     var spotC = cnv(64, 64), spx = spotC.getContext('2d'), spg = spx.createRadialGradient(32, 32, 4, 32, 32, 32);
-    spg.addColorStop(0, 'rgba(255,248,220,0.55)'); spg.addColorStop(1, 'rgba(255,248,220,0)');
+    spg.addColorStop(0, 'rgba(255,226,150,0.42)'); spg.addColorStop(0.55, 'rgba(255,226,150,0.26)'); spg.addColorStop(1, 'rgba(255,226,150,0)');
     spx.fillStyle = spg; spx.fillRect(0, 0, 64, 64);
-    var spot = new THREE.Mesh(new THREE.PlaneGeometry(ww * 1.4, 10), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(spotC), transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }));
+    var spot = new THREE.Mesh(new THREE.PlaneGeometry(ww * 1.4, 10), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(spotC), transparent: true, depthWrite: false, toneMapped: false })); // не складываем со светлым полом: выгорало в белое
     spot.rotation.x = -PI / 2; spot.position.set(wx + 2, 0.03, -D / 2 + 7); G.add(spot);
     // холодильник с магнитами
     var fx0 = W / 2 - 3.2, fz = -D / 2 + 2.2;

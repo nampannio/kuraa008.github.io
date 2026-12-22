@@ -29,6 +29,7 @@ ZH.registerGame({
     const STORMS = [15, 31];
 
     let items = [];
+    let sprK = 0;          // масштаб для картинок предметов
     let spawnT = 0.6, stormT = 0, stormIdx = 0, statusT = 0, frame = 0, goldSeen = false;
 
     function say(text, t) { G.status(text); statusT = t || 2; }
@@ -234,7 +235,8 @@ ZH.registerGame({
         if (cost > avail + 0.1) continue;
         let v = T.pts;
         if (hazardNear(it.x, lan.y)) v *= 0.3;
-        const sc = v / (cost + 0.35) * (1 + (Math.random() - 0.5) * (1 - L) * 2.2);
+        let sc = v / (cost + 0.35) * (1 + (Math.random() - 0.5) * (1 - L) * 2.2);
+        if (G.players.length > 4) for (const o of G.players) if (o !== p && o.bot && o.data.tgt === it) sc *= 0.1;
         if (sc > bs) { bs = sc; best = it; }
       }
       return best;
@@ -325,8 +327,9 @@ ZH.registerGame({
             if (Math.abs(dx) < 260 && b.grounded && b.ground && b.ground.kind === 'oneway') { down = true; jump = true; }
           }
         } else {
-          // делать нечего — идём к центру
-          mx = Math.abs(800 - b.x) < 120 ? 0 : Math.sign(800 - b.x) * 0.6;
+          // делать нечего — идём к центру (впятером и больше — каждый к своему месту, чтобы не толпиться)
+          const n = G.players.length, hx = n > 4 ? 150 + G.players.indexOf(p) * (1300 / (n - 1)) : 800;
+          mx = Math.abs(hx - b.x) < (n > 4 ? 50 : 120) ? 0 : Math.sign(hx - b.x) * 0.6;
         }
         // ягода падает прямо над головой — подпрыгнуть навстречу (сильные делают это чаще и точнее)
         if (it && it.state === 'fall' && !jump && b.grounded && d.hopFor !== it && Math.abs(it.x - b.x) < 45 && it.y < b.y - 70 && it.y > b.y - 260 && it.vy > 0) {
@@ -344,6 +347,7 @@ ZH.registerGame({
       },
 
       draw(ctx) {
+        sprK = window.JELLY && JELLY.sprite ? JELLY.pixelScale(ctx) : 0;
         // стол
         D.table(ctx, FLOOR);
         // полки
@@ -403,6 +407,64 @@ ZH.registerGame({
       ctx.fillStyle = fill; ctx.fill(); outline(ctx, 2); ctx.restore();
     }
 
+    // сам предмет не меняется — берём из картинки, живыми остаются поворот, кольца и искры
+    function itemBody(ctx, kind, r) {
+      const ok = sprK && (kind !== 'blue' || JELLY.fontReady('15px "Dela Gothic One"', '2'));
+      const spr = ok ? JELLY.sprite('berry|' + kind, -r * 1.6, -r * 1.7, r * 3.2, r * 3.4, sprK, (c) => paintItem(c, kind, r)) : null;
+      if (spr) JELLY.stamp(ctx, spr); else paintItem(ctx, kind, r);
+    }
+    function paintItem(ctx, kind, r) {
+      if (kind === 'pepper') {
+        // стебель
+        ctx.beginPath(); ctx.moveTo(-r * 0.45, -r * 0.8); ctx.lineTo(-r * 0.85, -r * 1.35);
+        ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 11; ctx.stroke();
+        ctx.strokeStyle = '#4FBF3F'; ctx.lineWidth = 5; ctx.stroke();
+        // стручок
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.5, -r * 0.9);
+        ctx.bezierCurveTo(r * 0.8, -r * 1.05, r * 0.95, r * 0.45, -r * 0.15, r * 1.35);
+        ctx.bezierCurveTo(-r * 0.6, r * 0.5, -r * 0.95, -r * 0.5, -r * 0.5, -r * 0.9);
+        ctx.closePath(); ctx.fillStyle = '#C1121F'; ctx.fill(); outline(ctx, 3);
+        ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.2, r * 0.12, r * 0.4, 0.25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fill();
+      } else if (kind === 'ice') {
+        D.rr(ctx, -r, -r, r * 2, r * 2, 8); ctx.fillStyle = '#CDEFFF'; ctx.fill(); outline(ctx, 3);
+        D.rr(ctx, -r * 0.55, -r * 0.55, r * 1.1, r * 1.1, 5); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-r * 0.75, -r * 0.2); ctx.lineTo(-r * 0.2, -r * 0.75);
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 4.5; ctx.lineCap = 'round'; ctx.stroke();
+      } else if (kind === 'straw') {
+        ctx.beginPath();
+        ctx.moveTo(0, r * 1.05);
+        ctx.bezierCurveTo(r * 1.3, r * 0.45, r * 1.15, -r * 0.9, 0, -r * 0.75);
+        ctx.bezierCurveTo(-r * 1.15, -r * 0.9, -r * 1.3, r * 0.45, 0, r * 1.05);
+        ctx.closePath(); ctx.fillStyle = '#FF3B5C'; ctx.fill(); outline(ctx, 3);
+        ctx.fillStyle = '#FFE9A8';
+        for (const sp of [[-0.4, -0.15], [0.4, -0.15], [0, 0.2], [-0.35, 0.55], [0.35, 0.55]]) {
+          ctx.beginPath(); ctx.ellipse(sp[0] * r, sp[1] * r, 2.2, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.75); ctx.lineTo(-r * 0.6, -r * 1.15); ctx.lineTo(-r * 0.2, -r * 0.6); ctx.lineTo(0, -r * 1.3);
+        ctx.lineTo(r * 0.2, -r * 0.6); ctx.lineTo(r * 0.6, -r * 1.15); ctx.closePath();
+        ctx.fillStyle = '#4FBF3F'; ctx.fill(); outline(ctx, 2.5);
+        ctx.beginPath(); ctx.ellipse(-r * 0.5, -r * 0.1, r * 0.12, r * 0.28, 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
+      } else if (kind === 'blue') {
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#4D6BFE'; ctx.fill(); outline(ctx, 3);
+        ctx.beginPath(); ctx.arc(0, -r * 0.42, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#2F45C9'; ctx.fill(); outline(ctx, 2);
+        ctx.beginPath(); ctx.ellipse(-r * 0.4, -r * 0.1, r * 0.16, r * 0.3, 0.4, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
+        D.text(ctx, '2', r * 0.25, r * 0.35, { size: 15, color: '#FFFFFF', outline: 4 });
+      } else {
+        ctx.lineCap = 'round';
+        for (const sx of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(sx * r * 0.45, r * 0.15); ctx.quadraticCurveTo(sx * r * 0.4, -r * 0.7, 0, -r * 1.1);
+          ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = '#4FBF3F'; ctx.lineWidth = 3.5; ctx.stroke();
+        }
+        ctx.beginPath(); ctx.ellipse(r * 0.35, -r * 1.1, r * 0.5, r * 0.22, 0.5, 0, Math.PI * 2); ctx.fillStyle = '#4FBF3F'; ctx.fill(); outline(ctx, 2.5);
+        for (const c of [[-0.5, 0.35], [0.5, 0.45]]) {
+          ctx.beginPath(); ctx.arc(c[0] * r, c[1] * r, r * 0.64, 0, Math.PI * 2); ctx.fillStyle = '#FFC21A'; ctx.fill(); outline(ctx, 3);
+          ctx.beginPath(); ctx.ellipse((c[0] - 0.25) * r, (c[1] - 0.2) * r, r * 0.1, r * 0.22, 0.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+        }
+      }
+    }
+
     function drawItem(ctx, it) {
       const t = it.t, r = it.r;
       const blink = it.state === 'sit' && it.life - it.sitT < 1 && Math.floor(it.sitT * 10) % 2 === 0;
@@ -422,60 +484,22 @@ ZH.registerGame({
         ctx.restore();
         D.text(ctx, '!', 0, -r * 2.1 - Math.abs(Math.sin(t * 7)) * 5, { size: 30, color: '#D7263D', outline: 7, outlineColor: '#FFFFFF' });
         ctx.rotate(it.rot * 0.5 + 0.5 + Math.sin(t * 11) * 0.12);
-        // стебель
-        ctx.beginPath(); ctx.moveTo(-r * 0.45, -r * 0.8); ctx.lineTo(-r * 0.85, -r * 1.35);
-        ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 11; ctx.stroke();
-        ctx.strokeStyle = '#4FBF3F'; ctx.lineWidth = 5; ctx.stroke();
-        // стручок
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.5, -r * 0.9);
-        ctx.bezierCurveTo(r * 0.8, -r * 1.05, r * 0.95, r * 0.45, -r * 0.15, r * 1.35);
-        ctx.bezierCurveTo(-r * 0.6, r * 0.5, -r * 0.95, -r * 0.5, -r * 0.5, -r * 0.9);
-        ctx.closePath(); ctx.fillStyle = '#C1121F'; ctx.fill(); outline(ctx, 3);
-        ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.2, r * 0.12, r * 0.4, 0.25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fill();
+        itemBody(ctx, 'pepper', r);
       } else if (it.kind === 'ice') {
         ctx.rotate(it.rot * 0.4 + 0.2);
-        D.rr(ctx, -r, -r, r * 2, r * 2, 8); ctx.fillStyle = '#CDEFFF'; ctx.fill(); outline(ctx, 3);
-        D.rr(ctx, -r * 0.55, -r * 0.55, r * 1.1, r * 1.1, 5); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-r * 0.75, -r * 0.2); ctx.lineTo(-r * 0.2, -r * 0.75);
-        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 4.5; ctx.lineCap = 'round'; ctx.stroke();
+        itemBody(ctx, 'ice', r);
       } else if (it.kind === 'straw') {
         ctx.rotate(it.rot * 0.4 + Math.sin(t * 3 + it.ph) * 0.12);
-        ctx.beginPath();
-        ctx.moveTo(0, r * 1.05);
-        ctx.bezierCurveTo(r * 1.3, r * 0.45, r * 1.15, -r * 0.9, 0, -r * 0.75);
-        ctx.bezierCurveTo(-r * 1.15, -r * 0.9, -r * 1.3, r * 0.45, 0, r * 1.05);
-        ctx.closePath(); ctx.fillStyle = '#FF3B5C'; ctx.fill(); outline(ctx, 3);
-        ctx.fillStyle = '#FFE9A8';
-        for (const sp of [[-0.4, -0.15], [0.4, -0.15], [0, 0.2], [-0.35, 0.55], [0.35, 0.55]]) {
-          ctx.beginPath(); ctx.ellipse(sp[0] * r, sp[1] * r, 2.2, 3.2, 0, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.beginPath();
-        ctx.moveTo(0, -r * 0.75); ctx.lineTo(-r * 0.6, -r * 1.15); ctx.lineTo(-r * 0.2, -r * 0.6); ctx.lineTo(0, -r * 1.3);
-        ctx.lineTo(r * 0.2, -r * 0.6); ctx.lineTo(r * 0.6, -r * 1.15); ctx.closePath();
-        ctx.fillStyle = '#4FBF3F'; ctx.fill(); outline(ctx, 2.5);
-        ctx.beginPath(); ctx.ellipse(-r * 0.5, -r * 0.1, r * 0.12, r * 0.28, 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
+        itemBody(ctx, 'straw', r);
       } else if (it.kind === 'blue') {
         ctx.rotate(it.rot * 0.3);
-        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#4D6BFE'; ctx.fill(); outline(ctx, 3);
-        ctx.beginPath(); ctx.arc(0, -r * 0.42, r * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#2F45C9'; ctx.fill(); outline(ctx, 2);
-        ctx.beginPath(); ctx.ellipse(-r * 0.4, -r * 0.1, r * 0.16, r * 0.3, 0.4, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
-        D.text(ctx, '2', r * 0.25, r * 0.35, { size: 15, color: '#FFFFFF', outline: 4 });
+        itemBody(ctx, 'blue', r);
       } else {
         // золотая вишня
         const pulse = 1 + Math.sin(t * 8) * 0.05;
         ctx.scale(pulse, pulse);
         ctx.rotate(Math.sin(t * 3) * 0.12);
-        ctx.lineCap = 'round';
-        for (const sx of [-1, 1]) {
-          ctx.beginPath(); ctx.moveTo(sx * r * 0.45, r * 0.15); ctx.quadraticCurveTo(sx * r * 0.4, -r * 0.7, 0, -r * 1.1);
-          ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = '#4FBF3F'; ctx.lineWidth = 3.5; ctx.stroke();
-        }
-        ctx.beginPath(); ctx.ellipse(r * 0.35, -r * 1.1, r * 0.5, r * 0.22, 0.5, 0, Math.PI * 2); ctx.fillStyle = '#4FBF3F'; ctx.fill(); outline(ctx, 2.5);
-        for (const c of [[-0.5, 0.35], [0.5, 0.45]]) {
-          ctx.beginPath(); ctx.arc(c[0] * r, c[1] * r, r * 0.64, 0, Math.PI * 2); ctx.fillStyle = '#FFC21A'; ctx.fill(); outline(ctx, 3);
-          ctx.beginPath(); ctx.ellipse((c[0] - 0.25) * r, (c[1] - 0.2) * r, r * 0.1, r * 0.22, 0.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
-        }
+        itemBody(ctx, 'gold', r);
         sparkle(ctx, -r * 1.2, -r * 0.5 + Math.sin(t * 5) * 3, 7 + Math.sin(t * 6) * 2, t, '#FFFFFF');
         sparkle(ctx, r * 1.25, -r * 0.1, 6 + Math.sin(t * 7 + 1) * 2, -t * 1.3, '#FFE9A8');
         sparkle(ctx, r * 0.1, -r * 1.55, 5 + Math.sin(t * 5 + 2) * 2, t * 0.8, '#FFFFFF');

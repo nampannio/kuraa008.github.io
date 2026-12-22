@@ -53,6 +53,47 @@
     };
   }
 
+  /* ---------------- кэш картинок ----------------
+     Всё, что не деформируется (шапки, бирки, начинка, реквизит игр), рисуется один раз в свой маленький холст
+     и дальше копируется одним drawImage. Холст после этого не перерисовывается. */
+  var SPR = new Map(), sprPx = 0, SPR_MAX = 700, SPR_MAX_PX = 12e6;
+  // масштаб «пиксели на единицу» текущей системы координат; 0 — кэшировать нельзя (нет DOM, тестовый холст)
+  function pixelScale(ctx) {
+    if (typeof document === 'undefined' || !document.createElement || !ctx.getTransform) return 0;
+    var m = ctx.getTransform();
+    if (!m) return 0;
+    var k = Math.sqrt(m.a * m.a + m.b * m.b);
+    return k > 0.05 ? Math.round(Math.min(k, 4) * 32) / 32 : 0;
+  }
+  // (x, y, w, h) — рамка рисунка в локальных координатах; paint(c) рисует в них же. null — рисуйте напрямую
+  function sprite(key, x, y, w, h, k, paint) {
+    if (!k) return null;
+    key += '@' + k;
+    var s = SPR.get(key);
+    if (s) return s;
+    var cv = document.createElement('canvas');
+    var pw = Math.ceil(w * k) + 2, ph = Math.ceil(h * k) + 2;
+    if (!(pw > 0 && ph > 0) || pw * ph > SPR_MAX_PX / 3) return null;
+    cv.width = pw; cv.height = ph;
+    var c = cv.getContext && cv.getContext('2d');
+    if (!c) return null;
+    c.setTransform(k, 0, 0, k, 1 - x * k, 1 - y * k);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    paint(c);
+    s = { c: cv, x: x - 1 / k, y: y - 1 / k, w: pw / k, h: ph / k, px: pw * ph };
+    SPR.set(key, s); sprPx += s.px;
+    while (SPR.size > SPR_MAX || sprPx > SPR_MAX_PX) {
+      var old = SPR.keys().next().value;
+      sprPx -= SPR.get(old).px; SPR.delete(old);
+    }
+    return s;
+  }
+  function stamp(ctx, s) { ctx.drawImage(s.c, s.x, s.y, s.w, s.h); }
+  // пока веб-шрифт не загрузился, надписи не кэшируем: иначе навсегда останется запасной шрифт
+  function fontReady(font, text) {
+    try { return !document.fonts || document.fonts.check(font, text); } catch (e) { return true; }
+  }
+
   /* ---------------- цвета ---------------- */
   function hexRgb(h) {
     h = String(h || '#FF4F79').replace('#', '');
@@ -275,8 +316,9 @@
       if (st.rim) { ell(c, x, y, e * 0.95, e * 1.12); c.fillStyle = st.pal.pale; c.fill(); }
       ell(c, x, y, e * 0.78, e * 0.95); c.fillStyle = PLUM; c.fill();
       c.fillStyle = WHITE;
-      circ(c, x - e * 0.26 + st.lx * e * 0.18, y - e * 0.36 + st.ly * e * 0.14, e * 0.3); c.fill();
-      circ(c, x + e * 0.27 + st.lx * e * 0.12, y + e * 0.34, e * 0.13); c.fill();
+      circ(c, x - e * 0.26 + st.lx * e * 0.18, y - e * 0.36 + st.ly * e * 0.14, e * 0.3);
+      var gx = x + e * 0.27 + st.lx * e * 0.12, gy = y + e * 0.34;
+      c.moveTo(gx + e * 0.13, gy); c.arc(gx, gy, e * 0.13, 0, TAU); c.fill();
     },
     sleepy: function (c, x, y, e, st) {
       x += st.lx * e * 0.1;
@@ -872,6 +914,30 @@
     }
   };
 
+  /* ---------------- что берём из картинок ---------------- */
+  var PK = 0;                                  // масштаб для кэша у рисуемой сейчас желейки
+  var RIB = new Float32Array(48);
+  var HAT_LIVE = { propeller: 1, candle: 1 };  // крутятся и горят — рисуются каждый кадр
+  var HAT_SWAY = { cherry: 1, mint: 1, bow: 1, horns: 1, umbrella: 1 };
+  var HAT_FACING = { cap: 1, pot: 1 };
+  // рисовалки для картинок кэша
+  function hatPaint(hat, u, lw, sw, facing, pal) { return function (c) { hat(c, u, lw, { t: 0, facing: facing, sw: sw, spin: 0, pal: pal }); }; }
+  function fillPaint(f, size, lw) { return function (c) { FILL_DRAW[f.k](c, size, lw, f); }; }
+  function bubblePaint(br, lw) {
+    return function (c) {
+      circ(c, 0, 0, br); c.lineWidth = lw;
+      c.globalAlpha = 0.25; c.fillStyle = WHITE; c.fill(); c.globalAlpha = 0.7; c.strokeStyle = WHITE; c.stroke();
+      circ(c, -br * 0.35, -br * 0.35, br * 0.28); c.globalAlpha = 0.9; c.fill();
+    };
+  }
+  function faceAcc(ctx, fn, id, e, g) {
+    var s = PK ? sprite('a|' + id + '|' + e.toFixed(2) + '|' + g.lw.toFixed(2) + (g.cyc ? 'c' : '') + (id === 'freckles' ? g.pal.deep : '') + (HALO || ''),
+      -5 * e, -3.2 * e, 10 * e, 8.8 * e, PK, function (c) {
+        var A = g.A; g.A = 1; fn(c, e, g); g.A = A;
+      }) : null;
+    if (s) stamp(ctx, s); else fn(ctx, e, g);
+  }
+
   /* ---------------- класс Jelly ---------------- */
   var GX = 0, GY = 0, WX = 0, WY = 0, CH = 0, CR = 0;
 
@@ -1203,10 +1269,9 @@
   };
   Jelly.prototype._path = function () { return this._pathInto(new Path2D(), 0, 0); };
   // полумесяц внутри тела: контур минус контур, сдвинутый на (ox, oy)
-  Jelly.prototype._crescent = function (ox, oy) {
-    var p = new Path2D();
-    this._pathInto(p, 0, 0); this._pathInto(p, ox, oy);
-    return p;
+  Jelly.prototype._crescent = function (ctx, ox, oy) {
+    ctx.beginPath();
+    this._pathInto(ctx, 0, 0); this._pathInto(ctx, ox, oy);
   };
 
   Jelly.prototype.draw = function (ctx, o) {
@@ -1254,6 +1319,7 @@
 
     ctx.translate(bx, by - hop * sc);
     if (sc !== 1) ctx.scale(sc, sc);
+    PK = pixelScale(ctx);
     this._computePoints();
     var path = this._path();
     var LW = Math.max(1.8, 3 * r / 34);
@@ -1282,7 +1348,14 @@
       ctx.translate(this.px[0], this.py[0]); ctx.rotate(this.hatA); ctx.translate(0, r * 0.05);
       if (hatK !== 1) ctx.scale(hatK / spX, hatK / spY);
       ctx.globalAlpha = BA; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      hat(ctx, r, LW * 0.9, hs);
+      var hspr = null;
+      if (PK && hatK === 1 && !HAT_LIVE[L.hat]) {
+        // покачивание — ступеньками по 0.08 (меньше пикселя на кончике шапки), поворот к цели — только у кепки и кастрюли
+        var sw = HAT_SWAY[L.hat] ? Math.round(hs.sw * 12) / 12 : 0;
+        var face = HAT_FACING[L.hat] ? hs.facing : 1;
+        hspr = sprite('h|' + L.hat + '|' + r.toFixed(1) + '|' + sw + '|' + face, -1.2 * r, -1.5 * r, 2.4 * r, 2.1 * r, PK, hatPaint(hat, r, LW * 0.9, sw, face, pal));
+      }
+      if (hspr) stamp(ctx, hspr); else hat(ctx, r, LW * 0.9, hs);
       ctx.restore();
     }
     ctx.restore();
@@ -1331,8 +1404,9 @@
       for (i = 0; i < it.length; i++) {
         var f = it[i];
         this._warp(f.x, f.y);
+        var fs = f.s * r, spr = PK ? sprite('f|' + f.k + f.c + '|' + fs.toFixed(1), -1.35 * fs - 2 * flw, -1.9 * fs - 2 * flw, 2.7 * fs + 4 * flw, 3.1 * fs + 4 * flw, PK, fillPaint(f, fs, flw)) : null;
         ctx.save(); ctx.translate(WX, WY); ctx.rotate(f.rot + this.lean * 0.6);
-        FILL_DRAW[f.k](ctx, f.s * r, flw, f);
+        if (spr) stamp(ctx, spr); else FILL_DRAW[f.k](ctx, fs, flw, f);
         ctx.restore();
       }
     }
@@ -1352,10 +1426,10 @@
     ell(ctx, this.lean * r * 0.1, r * 0.78, r * 1.75 * (1 + this.sq * 0.7), r * 1.08 * (1 - this.sq * 0.8));
     ctx.fill();
     ctx.globalAlpha = A * 0.4; ctx.fillStyle = pal.deep;
-    ctx.fill(this._crescent(-r * 0.06, -r * 0.17), 'evenodd');
+    this._crescent(ctx, -r * 0.06, -r * 0.17); ctx.fill('evenodd');
     // светлый ободок по верхнему краю — толща мармелада
     ctx.globalAlpha = A * 0.38; ctx.fillStyle = pal.pale;
-    ctx.fill(this._crescent(r * 0.07, r * 0.1), 'evenodd');
+    this._crescent(ctx, r * 0.07, r * 0.1); ctx.fill('evenodd');
 
     // сироп у пудинга
     if (S.syrup) {
@@ -1372,16 +1446,19 @@
 
     // рёбра формочки
     if (S.ribs) {
-      for (k = 0; k < S.ribs.length; k++) {
-        var xb = S.ribs[k];
-        this._warp(xb * S.w * 1.05, 0.97); var x0 = WX, y0 = WY;
-        this._warp(xb * S.w * 1.1, S.yc); var x1 = WX, y1 = WY;
-        this._warp(xb * S.w * 0.42, S.top + 0.18); var x2 = WX, y2 = WY;
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x1, y1, x2, y2);
-        ctx.globalAlpha = A * 0.45; ctx.strokeStyle = pal.light; ctx.lineWidth = r * 0.09; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(x0 + r * 0.06, y0); ctx.quadraticCurveTo(x1 + r * 0.06, y1, x2 + r * 0.04, y2);
-        ctx.globalAlpha = A * 0.32; ctx.strokeStyle = pal.dark; ctx.lineWidth = r * 0.045; ctx.stroke();
+      var nr = S.ribs.length;
+      for (k = 0; k < nr; k++) {
+        var xb = S.ribs[k], o6 = k * 6;
+        this._warp(xb * S.w * 1.05, 0.97); RIB[o6] = WX; RIB[o6 + 1] = WY;
+        this._warp(xb * S.w * 1.1, S.yc); RIB[o6 + 2] = WX; RIB[o6 + 3] = WY;
+        this._warp(xb * S.w * 0.42, S.top + 0.18); RIB[o6 + 4] = WX; RIB[o6 + 5] = WY;
       }
+      ctx.beginPath();
+      for (k = 0; k < nr * 6; k += 6) { ctx.moveTo(RIB[k], RIB[k + 1]); ctx.quadraticCurveTo(RIB[k + 2], RIB[k + 3], RIB[k + 4], RIB[k + 5]); }
+      ctx.globalAlpha = A * 0.45; ctx.strokeStyle = pal.light; ctx.lineWidth = r * 0.09; ctx.stroke();
+      ctx.beginPath();
+      for (k = 0; k < nr * 6; k += 6) { ctx.moveTo(RIB[k] + r * 0.06, RIB[k + 1]); ctx.quadraticCurveTo(RIB[k + 2] + r * 0.06, RIB[k + 3], RIB[k + 4] + r * 0.04, RIB[k + 5]); }
+      ctx.globalAlpha = A * 0.32; ctx.strokeStyle = pal.dark; ctx.lineWidth = r * 0.045; ctx.stroke();
     }
     if (S.tier != null) {
       ctx.beginPath();
@@ -1401,8 +1478,12 @@
       var bxr = b.x + Math.sin(t * 2 + b.ph * 6) * 0.03, byr = b.y0 - fr * (b.y0 - (S.top + 0.35));
       if (!insideInner(S, bxr, byr)) continue;
       this._warp(bxr, byr);
-      var ba = Math.sin(fr * PI);
-      circ(ctx, WX, WY, b.rr * r);
+      var ba = Math.sin(fr * PI), br = b.rr * r;
+      if (PK) {
+        var bs = sprite('b|' + br.toFixed(1) + '|' + ctx.lineWidth.toFixed(2), -br - 2, -br - 2, 2 * br + 4, 2 * br + 4, PK, bubblePaint(br, ctx.lineWidth));
+        if (bs) { ctx.globalAlpha = A * ba; ctx.drawImage(bs.c, WX + bs.x, WY + bs.y, bs.w, bs.h); continue; }
+      }
+      circ(ctx, WX, WY, br);
       ctx.globalAlpha = A * 0.25 * ba; ctx.fillStyle = WHITE; ctx.fill();
       ctx.globalAlpha = A * 0.7 * ba; ctx.strokeStyle = WHITE; ctx.stroke();
       circ(ctx, WX - b.rr * r * 0.35, WY - b.rr * r * 0.35, b.rr * r * 0.28); ctx.globalAlpha = A * 0.9 * ba; ctx.fillStyle = WHITE; ctx.fill();
@@ -1413,9 +1494,9 @@
     var ha = S.hlA + this.lean * 0.4, hcx = WX, hcy = WY;
     ctx.globalAlpha = A * 0.95; ctx.fillStyle = WHITE;
     ell(ctx, hcx, hcy, r * 0.23 * S.hlS * (1 + this.sq * 0.4), r * 0.105 * S.hlS * (1 - this.sq * 0.4), ha);
-    ctx.fill();
-    var ca = Math.cos(ha), sa = Math.sin(ha), dd = r * 0.36 * S.hlS;
-    circ(ctx, hcx + ca * dd, hcy + sa * dd, r * 0.05 * S.hlS);
+    var ca = Math.cos(ha), sa = Math.sin(ha), dd = r * 0.36 * S.hlS, dr = r * 0.05 * S.hlS;
+    ctx.moveTo(hcx + ca * dd + dr, hcy + sa * dd);
+    ctx.arc(hcx + ca * dd, hcy + sa * dd, dr, 0, TAU);
     ctx.fill();
     // отражение снизу справа — короткая дуга
     this._warp(-S.hl[0] * 0.95, 0.72);
@@ -1454,7 +1535,7 @@
     ctx.scale(1 + this.sq * 0.35, 1 - this.sq * 0.5);
     ctx.globalAlpha = A; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
 
-    if (FACE_PRE[L.acc]) FACE_PRE[L.acc](ctx, e, g);
+    if (FACE_PRE[L.acc]) faceAcc(ctx, FACE_PRE[L.acc], L.acc, e, g);
 
     // глаза: моргание — веко сплющивает глаз, на пике закрыт
     var special = eyesId === 'happy' || eyesId === 'ouch' || eyesId === 'xx';
@@ -1494,7 +1575,7 @@
     else if (st.open > 0.45 && !OPENABLE[mId]) mId = 'o';
     MOUTHS[mId](ctx, 0, g.MY, e, st);
 
-    if (FACE_ACC[L.acc]) FACE_ACC[L.acc](ctx, e, g);
+    if (FACE_ACC[L.acc]) faceAcc(ctx, FACE_ACC[L.acc], L.acc, e, g);
     ctx.restore();
     HALO = null;
 
@@ -1513,18 +1594,31 @@
   }
 
   // возвращает y верхнего края бирки
+  var tagW = new Map();
   function drawTag(ctx, text, cx, bottom, headTop, fs, ready, tilt) {
-    ctx.font = fs + 'px ' + FONT;
-    var tw = ctx.measureText(text).width;
+    var font = fs + 'px ' + FONT, tw, fr = PK && fontReady(font, text);
+    var key = fs + '|' + text;
+    tw = fr ? tagW.get(key) : undefined;
+    if (tw === undefined) {
+      ctx.font = font; tw = ctx.measureText(text).width;
+      if (fr) { if (tagW.size > 200) tagW.clear(); tagW.set(key, tw); }
+    }
     var h = fs * 1.5, notch = h * 0.42, hole = fs * 0.2;
     var w = notch + hole * 2.2 + tw + fs * 0.6;
     var x0 = cx - w / 2, y0 = bottom - h, my = y0 + h / 2;
-    var lw = Math.max(2, fs * 0.15);
     // ниточка
     ctx.beginPath(); ctx.moveTo(x0 + notch * 0.95, my); ctx.quadraticCurveTo(x0 + notch, bottom + (headTop - bottom) * 0.6, cx, headTop + fs * 0.1);
     line(ctx, Math.max(1.2, fs * 0.08));
     ctx.save();
-    ctx.translate(cx, my); ctx.rotate(tilt); ctx.translate(-cx, -my);
+    ctx.translate(cx, my); ctx.rotate(tilt);
+    var spr = fr ? sprite('t|' + key + '|' + (ready ? 1 : 0), -w / 2 - fs * 0.2, -h / 2 - fs * 0.7, w + fs * 1.7, h + fs * 0.9, PK, function (c) { tagBody(c, text, -w / 2, -h / 2, w, fs, ready); }) : null;
+    if (spr) stamp(ctx, spr); else tagBody(ctx, text, -w / 2, -h / 2, w, fs, ready);
+    ctx.restore();
+    return y0;
+  }
+  function tagBody(ctx, text, x0, y0, w, fs, ready) {
+    var h = fs * 1.5, notch = h * 0.42, hole = fs * 0.2, my = y0 + h / 2;
+    var lw = Math.max(2, fs * 0.15);
     var rad = h * 0.22;
     ctx.beginPath();
     ctx.moveTo(x0, my); ctx.lineTo(x0 + notch, y0);
@@ -1533,11 +1627,10 @@
     ctx.lineTo(x0 + notch, y0 + h); ctx.closePath();
     sf(ctx, BUTTER, lw);
     circ(ctx, x0 + notch * 0.95, my, hole); sf(ctx, WHITE, lw * 0.8);
+    ctx.font = fs + 'px ' + FONT;
     ctx.fillStyle = PLUM; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     ctx.fillText(text, x0 + notch + hole * 1.7, my + fs * 0.06);
     if (ready) drawCheck(ctx, x0 + w + fs * 0.45, y0 + fs * 0.1, fs * 0.6);
-    ctx.restore();
-    return y0;
   }
 
   function drawBubble(ctx, text, cx, bottom, fs, k, t) {
@@ -1701,6 +1794,11 @@
     drawPortrait: function (ctx, look, cx, cy, size, t) { ctx.save(); drawPortrait(ctx, look, cx, cy, size, t); ctx.restore(); },
     drawItemIcon: drawItemIcon,
     palette: palette,
+    // кэш неподвижных рисунков для игр: sprite(key, x, y, w, h, pixelScale(ctx), paint) → { c, x, y, w, h } | null
+    sprite: sprite,
+    pixelScale: pixelScale,
+    stamp: stamp,
+    fontReady: fontReady,
     hatHeight: function (id) { return HAT_H[id] || 0; }
   };
 })();
