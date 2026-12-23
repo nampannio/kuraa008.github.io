@@ -5,6 +5,10 @@
     'brawl', 'splat', 'dash', 'pies', 'climb', 'hockey',
     'ladle',
     'toasters',  // Тосты-пушки
+    'kart',      // Кухонный картинг
+    'ants',      // Торт и муравьи
+    'curling',   // Печеньковый кёрлинг
+    'sugar',     // Кубики сахара
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';
