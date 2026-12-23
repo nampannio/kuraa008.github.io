@@ -1364,7 +1364,9 @@
     var headTop = -(1 - S.top) * r * (1 - this.sq * 0.5) * spY;
     var top = headTop - (HAT_H[L.hat] || 0) * r * hatK - r * 0.22;
     var cx = this.lean * (1 - S.top) * 0.5 * r;
-    var tagFs = Math.max(14, r * 0.5);
+    // имя читается с дивана: на экране не мельче 21 px (в больших залах желейки маленькие, а ярлычок — нет)
+    var tagFs = Math.max(14, r * 0.5), cvs = ctx.canvas;
+    if (PK && cvs) tagFs = Math.max(tagFs, Math.min(34, 21 * Math.min(cvs.width / 1600, cvs.height / 900) / PK));
     ctx.globalAlpha = A * tagA;
     if (tagA > 0.01) {
       if (o.name != null && o.name !== '') {

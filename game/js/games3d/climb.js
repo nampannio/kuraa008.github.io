@@ -391,11 +391,12 @@
       var tanH = Math.tan(camera.fov * PI / 360);
       function onScreen(y) { return Math.abs(y - cam.y) < cam.h + 2; }
       function camUpdate(dt, snap) {
-        var hi = -1e9, second = -1e9, i;
+        var hi = -1e9, second = -1e9, low = 1e9, i;
         for (i = 0; i < G.players.length; i++) {
           var p = G.players[i], d = p.data;
           if (!d.b || p.out) continue;
           var y = d.b.y;
+          if (!d.dead && y < low) low = y;
           if (y > hi) { second = hi; hi = y; } else if (y > second) second = y;
         }
         var asp = camera.aspect || 16 / 9;
@@ -403,9 +404,9 @@
         var wy = cam.y, wh = Math.max(cam.h, minH);
         if (hi > -1e8) {
           var lead = second > -1e8 ? hi * 0.7 + Math.max(second, hi - 6) * 0.3 : hi;
-          var top = Math.max(lead + 5.5, hi + 4.5), bot = Math.max(syrup - 3, lead - 16);
-          wh = clamp((top - bot) / 2, minH, minH + 3);
-          wy = Math.max(top - wh, bot + wh);
+          var top = Math.max(lead + 5.5, hi + 4.5), bot = Math.min(Math.max(syrup - 3, lead - 16), low < 1e8 ? low - 4 : 1e9);
+          wh = clamp((top - bot) / 2, minH, minH + 7);   // отставшие тоже в кадре: камера отъезжает
+          wy = top - wh;
         }
         var k = snap ? 1 : 1 - Math.exp(-(wy > cam.y ? 4.5 : 2.6) * dt);
         cam.y += (wy - cam.y) * k; cam.h += (wh - cam.h) * k;
@@ -637,6 +638,11 @@
             if (b.grounded && b.y - b.r > d.best) { d.best = b.y - b.r; syncScore(p); }
             p.stats.dist += (Math.abs(b.vx) + Math.abs(b.vy)) * 48 * dt;
             if (!b.grounded) p.stats.air += dt;
+            // сильно отстал — тёплый пар подбрасывает: никто не остаётся один внизу за кадром
+            if (b.grounded && b.y < lead - 15) {
+              d.lagT = (d.lagT || 0) + dt;
+              if (d.lagT > 0.8) { d.lagT = 0; b.vy = SUPER + 3; b.grounded = false; b.plat = null; d.superJ = true; d.J.squash(0.6); burst('dust', b.x, b.y - 0.8, 0.5, '#FFFFFF', 12, 0.9); popupAt('Подбросило!', b.x, b.y + 2, '#4D6BFE'); G.sfx('whoosh', { vol: 0.4, pitch: 1.2 }); }
+            } else if (b.grounded) d.lagT = 0;
             if (b.y - 0.25 < syrup) drownList.push(p);
           }
           if (drownList.length) {

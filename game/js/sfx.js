@@ -21,6 +21,8 @@
   var noiseBuf = null;     // общий буфер белого шума
 
   var _volume = 0.7;
+  // на своём компьютере при разработке игра всегда молчит (звук включить: ?sound=1)
+  var SILENT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !/[?&]sound=1/.test(location.search);
   var _muted = false;
   var _musicOn = false;
 
@@ -31,7 +33,7 @@
 
   // ---------- базовые узлы ----------
 
-  function effVol() { return _muted ? 0 : _volume; }
+  function effVol() { return _muted || SILENT ? 0 : _volume; }
 
   function applyMaster() {
     if (!ctx) return;
@@ -368,7 +370,7 @@
   function play(name, opts) {
     if (!ctx || ctx.state !== 'running') return;     // до unlock — тишина
     if (!SOUNDS.hasOwnProperty(name)) return;
-    if (_muted || _volume <= 0) return;
+    if (_muted || SILENT || _volume <= 0) return;
 
     var now = ctx.currentTime;
     var arr = recent[name] || (recent[name] = []);
@@ -387,6 +389,7 @@
   }
 
   function unlock() {
+    if (SILENT) return;
     if (!ensureContext()) return;
     if (ctx.state !== 'running') {
       var p = ctx.resume();

@@ -35,7 +35,7 @@
     goal: 'Ягодка докатилась до кольца — жми её букву! Попадай в такт, копи серию и спой громче всех.',
     controls: 'Жёлтая ягода — «А», розовая — «Б». Не тарабань: лишнее нажатие сбивает серию.',
     pad: { layout: 'mash', a: 'А', b: 'Б', hint: 'Жми в такт!', about: 'две кнопки в такт' },
-    time: 75, elimination: false, showScores: false,
+    time: 75, sets: false, elimination: false, showScores: false,
 
     create(G) {
       const D = G.draw, INK = G.INK;

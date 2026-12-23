@@ -15,6 +15,16 @@
     'recipe',     // Повтори рецепт
     'fishing',    // Рыбалка в супе
     'karaoke',    // Караоке-кастрюля
+    'pepper',     // Перцовые бомбочки
+    'maze',       // Сырный лабиринт
+    'noodle',     // Лапша-змейка
+    'golf',       // Гольф горошиной
+    'teacup',     // Чайные всадники
+    'soda',       // Побег из газировки
+    'hide',       // Кто тут желейка?
+    'peas',       // Горох-отбивайка
+    'count',      // Сколько горошин?
+    'tug',        // Перетяни спагетти
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

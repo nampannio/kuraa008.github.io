@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, twists: true, gfx: 'auto', sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, twists: true, gfx: 'auto', sfx: 0.7, music: true };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -21,6 +21,7 @@
   const SETTING_ROWS = [
     { key: 'rounds', label: 'Раундов в партии', values: [5, 7, 10, 15, 20, 30] },
     { key: 'pick', label: 'Выбор игры', values: ['vote', 'random'] },
+    { key: 'length', label: 'Длина игр', values: ['short', 'normal', 'long'] },
     { key: 'dims', label: 'Какие игры', values: ['all', '2d', '3d'] },
     { key: 'twists', label: 'Сюрпризы раундов', values: [true, false] },
     { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
@@ -35,6 +36,7 @@
     if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
     if (key === 'botLevel') return { easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
     if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
+    if (key === 'length') return { short: 'короткие', normal: 'обычные, от минуты', long: 'длинные, от двух минут' }[v];
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
     if (key === 'gfx') return { auto: 'сама подстроится', low: 'быстрая', high: 'красивая' }[v];
     if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
@@ -177,7 +179,6 @@
       inp: { x: 0, y: 0, jump: false, jumpPressed: false, push: false },
       ready: false, offline: false,
       emote: null, emoteT: 0,
-      nav: { x: 0, y: 0 },
       ai: { t: 0, dir: 1 },
     };
     body.tag = a;
@@ -327,7 +328,6 @@
 
   // ---------------- связь ----------------
   let host = null;
-  let lastVip = null;
   let allReadyShown = false;
   const EMOTES = { hi: 'Привет!', lol: 'Ха-ха', oops: 'Ой', go: 'Погнали!', hmm: 'Хм…', love: 'Обожаю', boo: 'Фу', wait: 'Ждите!' };
 
@@ -409,22 +409,9 @@
   function onMessage(p, msg) {
     const a = actors.get(p.pid);
     if (!a) return;
-    const isVip = host.vip() === p;
-    const menuMode = isVip && screen !== 'lobby' && screen !== 'game';
-
-    if (paused && (msg.t === 'in' || msg.t === 'btn')) {
-      // на паузе джойстик главного листает меню паузы
-      if (!isVip) return;
-      if (msg.t === 'in') stickNav(a, msg.x, msg.y, pauseNav);
-      else btnNav(a, msg.b, msg.d, pauseNav);
-      return;
-    }
-    if (screen === 'game' && party && party.active && msg.t === 'cmd' && (msg.c === 'pause' || msg.c === 'resume' || msg.c === 'pact')) {
-      if (msg.c === 'pause') setPaused(true);
-      else if (msg.c === 'resume') setPaused(false);
-      else if (isVip) pauseAction(String(msg.id || ''));
-      return;
-    }
+    // Меню, запуск, настройки и пауза — только на компьютере. Телефон — это пульт желейки и гардероб:
+    // команды 'cmd' (их ещё могут прислать старые страницы из кэша) и нажатия на паузе не действуют.
+    if (msg.t === 'cmd' || (paused && (msg.t === 'in' || msg.t === 'btn'))) return;
     if (screen === 'game' && party && party.active && (msg.t === 'in' || msg.t === 'btn')) {
       party.input(p.pid, msg);
       return;
@@ -437,18 +424,11 @@
     switch (msg.t) {
       case 'in': {
         const x = clamp(+msg.x || 0, -1, 1), y = clamp(+msg.y || 0, -1, 1);
-        if (menuMode) {
-          stickNav(a, x, y, menuNav);
-          a.inp.x = a.inp.y = 0;
-        } else {
-          a.inp.x = x; a.inp.y = y;
-        }
+        a.inp.x = x; a.inp.y = y;
         break;
       }
       case 'btn': {
         const d = !!msg.d;
-        if (menuMode) { btnNav(a, msg.b, d, menuNav); break; }
-        if (a.nav.btn) a.nav.btn[msg.b === 'jump' ? 'jump' : 'push'] = d;
         if (msg.b === 'jump') { if (d && !a.inp.jump) a.inp.jumpPressed = true; a.inp.jump = d; }
         if (msg.b === 'push' && d) a.inp.push = true;
         break;
@@ -482,49 +462,7 @@
         sendScreen(p);
         checkAllReady();
         break;
-      case 'cmd':
-        if (!isVip) break;
-        if (msg.c === 'start') startParty();
-        else if (msg.c === 'set') setSetting(String(msg.key), msg.value);
-        break;
     }
-  }
-
-  /* меню с джойстика: только основное направление, один шаг на одно отклонение.
-     Дрожание пальца, диагональ и повторные пакеты больше не листают и не переключают настройки. */
-  function stickNav(a, x, y, fn) {
-    x = clamp(+x || 0, -1, 1); y = clamp(+y || 0, -1, 1);
-    const nav = a.nav;
-    const ax = Math.abs(x), ay = Math.abs(y);
-    if (nav.dir) {
-      // направление держится, пока стик не вернулся почти в центр по своей оси
-      const held = (nav.dir === 'up' && y < -0.35) || (nav.dir === 'down' && y > 0.35) ||
-        (nav.dir === 'left' && x < -0.35) || (nav.dir === 'right' && x > 0.35);
-      if (held) return;
-      nav.dir = null;
-    }
-    let dir = null;
-    if (ay >= 0.7 && ay > ax * 1.4) dir = y < 0 ? 'up' : 'down';
-    else if (ax >= 0.7 && ax > ay * 1.4) dir = x < 0 ? 'left' : 'right';
-    if (!dir) return;
-    nav.dir = dir;
-    const now = performance.now();
-    if (now - (nav.at || 0) < 140) return;
-    nav.at = now;
-    fn(dir);
-  }
-  // кнопки в меню: срабатывают на нажатие один раз, повтор «нажато» без отпускания — игнор
-  function btnNav(a, b, d, fn) {
-    const nav = a.nav;
-    nav.btn = nav.btn || {};
-    const key = b === 'jump' ? 'jump' : 'push';
-    const was = !!nav.btn[key];
-    nav.btn[key] = !!d;
-    if (!d || was) return;
-    const now = performance.now();
-    if (now - (nav.btnAt || 0) < 220) return;
-    nav.btnAt = now;
-    fn(key === 'jump' ? 'ok' : 'back');
   }
 
   function celebrate(a) {
@@ -654,8 +592,7 @@
       play('fanfare', { vol: 0.7 });
       for (let i = 0; i < 6; i++) burst('confetti', 300 + i * 220, -20, { n: 30, power: 1 });
       list.forEach((p, i) => setTimeout(() => celebrate(p), i * 90));
-      const v = host.vip();
-      toast('Все готовы! ' + (v ? v.name + ' жмёт «Начать вечеринку»' : 'Жми Enter, чтобы начать'));
+      toast('Все готовы! Жми «Начать» на компьютере или Enter');
     }
     if (!all) allReadyShown = false;
   }
@@ -663,19 +600,12 @@
   function sendScreen(p) {
     if (!host || !p.online) return;
     const a = actors.get(p.pid);
-    host.send(p, { t: 'screen', s: screen, vip: host.vip() === p, ready: !!(a && a.ready), settings, games: gameList() });
+    host.send(p, { t: 'screen', s: screen, vip: false, ready: !!(a && a.ready), settings, games: gameList() });
   }
 
   function sendScreenAll() {
     if (!host) return;
     for (const p of host.players.values()) sendScreen(p);
-    const v = host.vip();
-    if (v !== lastVip && paused) sendPause();
-    if (v !== lastVip) {
-      lastVip = v;
-      renderGuests();
-      if (v && actors.size > 1) toast(v.name + ' теперь главный');
-    }
   }
 
   // ---------------- экраны ----------------
@@ -705,6 +635,8 @@
     const all = window.ZH && ZH.games ? ZH.games : [];
     return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')];
   }
+  // наклейка «новая» в книге: игры последнего раунда разработки
+  const NEW_GAMES = new Set(['noodle', 'golf', 'pepper', 'maze', 'teacup', 'soda', 'peas', 'tug', 'hide', 'count', 'kart', 'ants', 'curling', 'sugar']);
   const can3d = () => !!(window.STAGE3D && STAGE3D.ok);
 
   function gameList() {
@@ -747,7 +679,7 @@
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
     const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, vote: settings.pick === 'vote', twists: settings.twists });
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
@@ -767,22 +699,14 @@
       ];
     }
     const items = [{ id: 'resume', label: 'Продолжить' }, { id: 'settings', label: 'Настройки' }];
-    if (party && (party.phase === 'play' || party.phase === 'intro')) items.push({ id: 'skip', label: party.phase === 'intro' ? 'Пропустить заставку' : 'Закончить эту игру' });
+    if (party && ['play', 'intro', 'set', 'setgo'].includes(party.phase)) items.push({ id: 'skip', label: party.phase === 'intro' ? 'Пропустить заставку' : 'Закончить эту игру' });
     items.push({ id: 'lobby', label: 'Выйти в лобби' }, { id: 'title', label: 'Главное меню' });
     return items;
   }
 
   function sendPause() {
     if (!host) return;
-    const v = host.vip();
-    for (const p of host.players.values()) {
-      if (!p.online) continue;
-      const isVip = p === v;
-      host.send(p, {
-        t: 'pause', on: paused, vip: isVip, view: pauseView,
-        items: !paused ? [] : isVip ? pauseItems() : [{ id: 'resume', label: 'Продолжить' }],
-      });
-    }
+    for (const p of host.players.values()) if (p.online) host.send(p, { t: 'pause', on: paused });
   }
 
   function setPaused(on) {
@@ -1004,12 +928,11 @@
           '<li>Наведи камеру телефона на QR-код справа. Или открой адрес с чека и введи код.</li>' +
           '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
           '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
-          '<li>Нажми «Готов». Когда готовы все, главный начинает вечеринку из нескольких мини-игр.</li>' +
+          '<li>Нажми «Готов». Когда готовы все, нажми «Начать» на компьютере: меню, настройки и пауза есть только там.</li>' +
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
           '<li>Мышкой можно схватить любое желе на столе и бросить.</li>' +
           '<li>Нет телефона? Нажми «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
         '</ol>' +
-        '<p class="muted">Главный — тот, кто зашёл первым. Он управляет этим меню со своего телефона.</p>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
       card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
     } else if (screen === 'games') {
@@ -1038,6 +961,7 @@
         b.children[1].textContent = g.goal || '';
         b.children[2].textContent = off ? 'нужна видеокарта с WebGL' : ((g.pad && g.pad.about) || LAYOUT[(g.pad && g.pad.layout) || 'move'] || '');
         b.prepend(pic);
+        if (NEW_GAMES.has(g.id)) { const n = document.createElement('em'); n.className = 'book-new'; n.textContent = 'новая'; b.appendChild(n); }
         b.addEventListener('click', () => { bookIndex = i; play('select'); launchParty([g.id]); });
         card.querySelector('.book-grid[data-dim="' + (is3d ? '3d' : '2d') + '"]').appendChild(b);
       });
@@ -1065,7 +989,6 @@
   function renderGuests() {
     const ul = $('guest-list');
     ul.innerHTML = '';
-    const v = host && host.vip();
     const list = [...actors.values()].filter((a) => a.player);
     for (const a of list) {
       const li = document.createElement('li');
@@ -1084,11 +1007,6 @@
         kb.className = 'vip';
         kb.textContent = 'клавиатура';
         li.append(kb);
-      } else if (a.player === v) {
-        const vip = document.createElement('span');
-        vip.className = 'vip';
-        vip.textContent = 'главный';
-        li.append(vip);
       }
       const st = document.createElement('span');
       if (a.ready && !a.offline) st.className = 'check';
@@ -1153,8 +1071,7 @@
     if (world) {
       for (const a of actors.values()) {
         if (a.demo) demoThink(a, dt);
-        const frozen = a.offline || (host && a.player && host.vip() === a.player && screen !== 'lobby');
-        const inp = frozen ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.inp;
+        const inp = a.offline ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.inp;
         if (a.grabbed) { a.body.gravityScale = 0; a.inp.jumpPressed = false; a.inp.push = false; continue; }
         a.ctrl.update(dt, inp);
         a.inp.jumpPressed = false;

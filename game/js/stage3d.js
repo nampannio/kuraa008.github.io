@@ -45,6 +45,7 @@
       r.toneMapping = THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = 1.05;
       r.setClearColor(0xFFE9C7, 1);
+      r.shadowMap.autoUpdate = false;   // тени обновляем через кадр — см. render
       S3.renderer = r;
       S3.canvas = c;
       S3.ok = true;
@@ -149,6 +150,12 @@
     big.forEach((b, i) => { b.o.renderOrder = 10 + i; });
   }
 
+  /* Видеокарта собирает «краски» (шейдеры) при первом показе — заминка до 0,4 с. Она прячется за шторкой варенья,
+     а собранное не выбрасываем, когда игра закончилась: вторая 3D-игра и дубли начинаются без заминки. */
+  const kept = new Set();
+  function keep() { for (const p of S3.renderer.info.programs) if (!kept.has(p)) { kept.add(p); p.usedTimes++; } }
+
+  let frame = 0, lastScene = null;
   S3.render = function (scene, camera) {
     if (!S3.ok || !scene || !camera) return;
     if (camera.isPerspectiveCamera) {
@@ -158,7 +165,11 @@
     if (!scene.userData.ordered) { scene.userData.ordered = true; try { orderScene(scene); } catch (e) { console.warn(e); } }
     tune(performance.now());
     const gl = S3.renderer.getContext(), q = beginQuery(gl);
+    // тень через кадр: глазу незаметно, а видеокарте заметно легче
+    S3.renderer.shadowMap.needsUpdate = scene !== lastScene || (frame++ & 1) === 0;
+    const first = scene !== lastScene; lastScene = scene;
     S3.renderer.render(scene, camera);
+    if (first || frame % 120 === 0) keep();
     if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); qBusy = true; }
   };
 

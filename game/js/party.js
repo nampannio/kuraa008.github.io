@@ -20,9 +20,28 @@
   const ZERO = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
 
   // заставка: 15 с на чтение правил + 3 с отсчёт; все нажали «А» — начинаем раньше
-  const T = { intro: 18, readMin: 1.5, vote: 14, voteShow: 2.4, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
+  const T = { set: 2.9, setgo: 2.8, intro: 18, readMin: 1.5, vote: 14, voteShow: 2.4, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
   const CUR_IN = 0.5, CUR_HOLD = 0.3, CUR_OUT = 0.65;   // занавес из варенья между экранами
   const JAMS = ['#FF4F79', '#D7263D', '#FF8A3D', '#B455D6', '#2EC4B6', '#4D6BFE'];
+
+  // Короткая игра продолжается «дублями», пока не наиграли столько секунд (настройка «Длина игр»)
+  const MIN_PLAY = { short: 35, normal: 70, long: 120 }, MAX_SETS = 7;
+
+  // что играли недавно — на этом компьютере, в том числе в прошлых партиях: эти игры и карты предлагаем последними
+  const RECENT_KEY = 'zheleyki-recent';
+  let recent = { games: [], maps: {} };
+  try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || 'null'); if (r && Array.isArray(r.games)) recent = { games: r.games, maps: r.maps || {} }; } catch (e) {}
+  function remember(id, map) {
+    recent.games = [id].concat(recent.games.filter((x) => x !== id)).slice(0, 60);
+    if (map) recent.maps[id] = map;
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
+  }
+  // давно не игранные — вперёд; среди ни разу не игранных порядок случайный
+  function freshFirst(games) {
+    const age = (g) => { const i = recent.games.indexOf(g.id); return i < 0 ? 999 : i; };
+    return shuffle(games).sort((a, b) => Math.min(age(b), games.length) - Math.min(age(a), games.length));
+  }
+  function freshMaps(g) { const l = shuffle(g.maps || []); return l.sort((a, b) => (a.id === recent.maps[g.id]) - (b.id === recent.maps[g.id])); }
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -156,7 +175,7 @@
     opts = opts || {};
     const can3d = !!(window.STAGE3D && STAGE3D.ok);
     const games = ZH.games.filter((g) => (!opts.games || opts.games.includes(g.id)) &&
-      (g.dim !== '3d' || can3d) && (!opts.dims || opts.dims.includes(g.dim || '2d')));
+      (g.dim !== '3d' || g.flat || can3d) && (!opts.dims || opts.dims.includes(g.dim || '2d')));
     if (!games.length) return false;
     this.opts = opts;
     this.players = humans.map((h) => this._makePlayer(h.pid, h.name, h.look, false));
@@ -171,12 +190,12 @@
     this.level = LEVEL[opts.botLevel] || LEVEL.normal;
     this.rounds = opts.games && opts.games.length === 1 ? 1 : (opts.rounds || 5);
     this.pool = games;
-    this.played = {};
+    this.played = {}; this.offered = {};
     // игроки сами выбирают игру и карту перед каждым раундом
     this.voting = !!opts.vote && this.rounds > 1 && (games.length > 1 || games.some((g) => g.maps && g.maps.length > 1));
     // очередь игр без повторов, пока есть из чего выбирать
     this.queue = [];
-    while (this.queue.length < this.rounds) this.queue.push(...shuffle(games));
+    while (this.queue.length < this.rounds) this.queue.push(...freshFirst(games));
     this.queue.length = this.rounds;
     this.round = 0;
     this._rankOrder = null;
@@ -215,9 +234,17 @@
   // пауза: закончить текущую мини-игру досрочно (места — как по таймеру)
   Party.prototype.skipRound = function () {
     if (!this.active) return false;
+    if (this.phase === 'set' || this.phase === 'setgo') {   // между дублями: хватит того, что уже наиграли
+      this.phase = 'play'; this._skipping = 'between';
+      this._finishRound(this.set.last);
+      this._skipping = false;
+      return true;
+    }
     if (this.phase === 'play') {
+      this._skipping = true;   // попросили закончить — без новых дублей
       try { if (this.game && this.game.timeUp) this.game.timeUp(); } catch (e) { console.error(e); }
       if (this.phase === 'play') this._finishRound(null);
+      this._skipping = false;
       return true;
     }
     if (this.phase === 'intro') { this.t = Math.max(this.t, T.intro - 0.05); return true; }
@@ -232,7 +259,7 @@
       if (this.voteWin < 0) this._resolveVote();
       else this.voteEnd = Math.min(this.voteEnd, this.t + CUR_IN);
     } else if (ph === 'intro') this.t = Math.max(this.t, T.intro - 0.25);
-    else if (ph === 'play') return this.skipRound();
+    else if (ph === 'play' || ph === 'set' || ph === 'setgo') return this.skipRound();
     else if (ph === 'results') this.t = Math.max(this.t, T.results);
     else if (ph === 'scores') this.t = Math.max(this.t, T.scores - CUR_IN);
     else if (ph === 'awards') this.t = Math.max(this.t, 0.5 + this.awards.length * T.award + 2.2 - CUR_IN);
@@ -298,6 +325,7 @@
 
   // что написать на занавесе перед следующим экраном
   Party.prototype._curtainLabel = function (phase) {
+    if (phase === 'setgo') return 'Дубль ' + (this.set.no + (this.phase === 'set' ? 1 : 0));
     if (phase === 'awards') return 'Награды!';
     if (phase === 'final') return 'Итоги!';
     if (phase === 'vote') return 'Раунд ' + (this.round + 1) + ' из ' + this.rounds;
@@ -310,7 +338,7 @@
     const label = nextPhase === 'intro' ? 'Раунд ' + (this.round + 1) + ' из ' + this.rounds : this._curtainLabel(nextPhase);
     // одиночная игра из книги: сразу итоги, без надписи про раунды
     const nextDef = nextPhase === 'intro' ? this.queue[this.round] : null;
-    const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : '';
+    const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : nextPhase === 'setgo' ? this.def.name + ', ещё раз' : '';
     this.curtain = { color: pick(JAMS), label, sub, out: false, t: CUR_IN - left };
     this._sfx('slurp', { vol: 0.55 });
   };
@@ -330,12 +358,14 @@
     this._destroyGame();
     const last = this.def;
     // меньше сыгранные — вперёд, последнюю игру не предлагаем, если есть из чего выбрать
-    let cands = shuffle(this.pool).sort((a, b) => (this.played[a.id] || 0) - (this.played[b.id] || 0));
+    const was = (m, g) => m[g.id] || 0;
+    let cands = freshFirst(this.pool).sort((a, b) => (was(this.played, a) - was(this.played, b)) || (was(this.offered, a) - was(this.offered, b)));
     if (cands.length > 3 && last) cands = cands.filter((g) => g !== last);
     const opts = [];
     for (const g of cands) {
       if (opts.length >= 3) break;
-      opts.push({ def: g, map: g.maps && g.maps.length ? pick(g.maps) : null });
+      opts.push({ def: g, map: freshMaps(g)[0] || null });
+      this.offered[g.id] = was(this.offered, g) + 1;
     }
     // игр мало — добираем другими картами тех же игр
     for (const g of cands) {
@@ -395,20 +425,69 @@
     this.played[this.def.id] = (this.played[this.def.id] || 0) + 1;
     const maps = this.def.maps || [];
     const want = this._mapPick || (this.opts && this.opts.map);
-    this._map = maps.find((m) => m.id === want) ? want : (maps.length ? pick(maps).id : null);
+    this._map = maps.find((m) => m.id === want) ? want : (maps.length ? freshMaps(this.def)[0].id : null);
     this._mapPick = null;
+    remember(this.def.id, this._map);
     this._pickTwist();
+    this.set = { no: 1, time: 0, maps: [this._map], pts: new Map(this.players.map((p) => [p.id, 0])), gain: null };
+    this._create();
+    this._enter('intro');
+  };
+
+  // чистый заход мини-игры: участники как новенькие, сама игра создаётся заново
+  Party.prototype._create = function () {
     for (const p of this.players) Object.assign(p, { score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {}, stun: 0 });
     this.G = makeAPI(this);
     try { this.game = this.def.create(this.G) || {}; } catch (e) { console.error(e); this.game = {}; }
     try { if (this.game.start) this.game.start(); } catch (e) { console.error(e); }
-    this._enter('intro');
+  };
+
+  /* ---------------- дубли: короткая игра не заканчивается сразу ----------------
+     Заход кончился быстро — считаем, кто кого обошёл, и играем ещё раз (на другой карте, если она есть), пока не
+     наберётся MIN_PLAY секунд. Место в раунде — по сумме за все дубли. Командные игры сами держат длину. */
+  Party.prototype._takeSet = function (groups) {
+    const S = this.set, d = this.def;
+    if (!S || d.team || d.sets === false || this._skipping === 'between') return false;
+    S.time += this.G ? this.G.time : 0;
+    S.gain = new Map();
+    let below = this.players.length;
+    for (const g of groups) { below -= g.length; for (const p of g) { S.gain.set(p.id, below); S.pts.set(p.id, (S.pts.get(p.id) || 0) + below); } }
+    S.last = groups;
+    if (this._skipping || S.no >= MAX_SETS || S.time >= (MIN_PLAY[this.opts.length] || MIN_PLAY.normal)) return false;
+    this._enter('set');
+    return true;
+  };
+  // итог по всем дублям; при равной сумме выше тот, кто был выше в последнем
+  Party.prototype._setsTotal = function (groups) {
+    const S = this.set;
+    if (!S || S.no < 2) return groups;
+    const lastAt = new Map();
+    groups.forEach((g, i) => g.forEach((p) => lastAt.set(p, i)));
+    const key = (p) => (S.pts.get(p.id) || 0) * 100 - lastAt.get(p);
+    const out = [];
+    for (const p of this.players.slice().sort((a, b) => key(b) - key(a))) {
+      const g = out[out.length - 1];
+      if (g && key(g[0]) === key(p)) g.push(p); else out.push([p]);
+    }
+    return out;
+  };
+  Party.prototype._nextSet = function () {
+    const S = this.set, maps = this.def.maps || [];
+    this._destroyGame();
+    S.no++;
+    if (maps.length) {
+      const fresh = maps.filter((m) => !S.maps.includes(m.id));
+      this._map = (this.opts.map && maps.length ? this._map : pick(fresh.length ? fresh : maps).id);
+      S.maps.push(this._map);
+    }
+    this._create();
+    this._enter('setgo');
   };
 
   Party.prototype._enter = function (phase) {
     this.phase = phase;
     this.t = 0;
-    if (phase === 'intro' || phase === 'vote' || phase === 'awards' || phase === 'final') {
+    if (phase === 'intro' || phase === 'vote' || phase === 'awards' || phase === 'final' || phase === 'setgo') {
       if (!this.curtain) {
         const single = phase === 'intro' && this.rounds === 1;
         const sub = !single && phase === 'intro' && this.def ? this.def.name : phase === 'vote' ? 'Выбираем игру' : '';
@@ -432,6 +511,11 @@
     } else if (phase === 'play') {
       this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'play' });
       this._sfx('go', { vol: 0.7 });
+    } else if (phase === 'set') {
+      this._pad({ layout: 'none', title: d.name, phase: 'results' });
+      this._sfx('fanfare', { vol: 0.45 });
+    } else if (phase === 'setgo') {
+      this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'play' });
     } else if (phase === 'results') {
       this._rowsShown = 0;
       this._pad({ layout: 'none', title: d.name, phase: 'results' });
@@ -474,7 +558,9 @@
   // конец раунда: order — массив игроков или групп (ничьи) от лучшего к худшему
   Party.prototype._finishRound = function (order) {
     if (this.phase !== 'play') return;
-    const groups = normalizeOrder(order, this.players);
+    let groups = normalizeOrder(order, this.players);
+    if (this._takeSet(groups)) return;
+    groups = this._setsTotal(groups);
     // командные игры: очки за место команды, а не за число людей в ней (победители 5, проигравшие 2, ничья — по 3)
     const team = !!(this.def && this.def.team);
     let place = 1;
@@ -614,6 +700,13 @@
         try { if (this.game.timeUp) this.game.timeUp(); } catch (e) { console.error(e); }
         if (this.phase === 'play') this._finishRound(null);
       }
+    } else if (this.phase === 'set') {
+      if (G) { G.frozen = true; G._tick(dt, false); }
+      this._curtainIn(T.set - this.t, 'setgo');
+      if (this.t >= T.set) this._nextSet();
+    } else if (this.phase === 'setgo') {
+      if (G) { G.frozen = true; G._tick(dt, false); }
+      if (this.t >= T.setgo) { this.G.frozen = false; this._enter('play'); }
     } else if (this.phase === 'results') {
       if (G) { G.frozen = true; G._tick(dt, false); }
       const nRows = (this.ranking || []).flat().length;
@@ -650,7 +743,7 @@
   Party.prototype.draw = function (ctx) {
     if (!this.active) return;
     const ph = this.phase;
-    const inGame = (ph === 'intro' || ph === 'play' || ph === 'results') && this.game;
+    const inGame = (ph === 'intro' || ph === 'play' || ph === 'results' || ph === 'set' || ph === 'setgo') && this.game;
     const is3d = !!(inGame && this.def && this.def.dim === '3d' && this.G && this.G._scene);
     if (window.STAGE3D) {
       STAGE3D.show(is3d);
@@ -664,6 +757,8 @@
     if (ph === 'play') this._drawHud(ctx);
     if (ph === 'vote') this._drawVote(ctx);
     if (ph === 'intro') this._drawIntro(ctx);
+    if (ph === 'set') this._drawSet(ctx);
+    if (ph === 'setgo') this._drawSetGo(ctx);
     if (ph === 'results') this._drawResults(ctx);
     if (ph === 'scores') this._drawScores(ctx);
     if (ph === 'awards') this._drawAwards(ctx);
@@ -844,7 +939,7 @@
       if (hurry && sec !== this._hurrySec && sec > 0) { this._hurrySec = sec; this._sfx('tick', { vol: 0.35, pitch: 1.3 }); }
     }
     // раунд
-    const rl = 'Раунд ' + this.round + ' из ' + this.rounds;
+    const rl = 'Раунд ' + this.round + ' из ' + this.rounds + (this.set && this.set.no > 1 ? ', дубль ' + this.set.no : '');
     ctx.font = '22px Pangolin, cursive';
     draw.panel(ctx, 16, 18, ctx.measureText(rl).width + 32, 40, { r: 12, fill: '#FFF8E7', lw: 3, shadow: false });
     draw.text(ctx, rl, 32, 39, { size: 22, align: 'left', font: 'hand' });
@@ -1053,6 +1148,38 @@
   }
   draw.wrap = wrapText;
 
+  // между дублями: полоска с суммой и прибавкой каждого
+  Party.prototype._drawSet = function (ctx) {
+    const S = this.set, rows = this.players.slice().sort((a, b) => S.pts.get(b.id) - S.pts.get(a.id)), n = rows.length;
+    const k = popEase(this.t / 0.4), cw = Math.min(180, 1360 / n), w = Math.max(560, n * cw + 60);
+    ctx.fillStyle = 'rgba(43,26,61,0.28)'; ctx.fillRect(-400, -400, VW + 800, VH + 800);
+    ctx.save(); ctx.translate(VW / 2, VH / 2); ctx.scale(k, k); ctx.rotate(-0.008);
+    draw.panel(ctx, -w / 2, -150, w, 300, { r: 26, fill: PAPER, lw: 5 });
+    const best = S.last[0] || [];
+    draw.text(ctx, best.length === 1 ? best[0].name + ' берёт дубль ' + S.no + '!' : 'Дубль ' + S.no + ': ничья!', 0, -108, { size: 34 });
+    rows.forEach((p, i) => {
+      const x = (i - (n - 1) / 2) * cw, a = popEase((this.t - 0.25 - i * 0.05) / 0.3), win = best.includes(p);
+      if (a <= 0) return;
+      ctx.save(); ctx.translate(x, 0); ctx.scale(a, a);
+      if (win) { ctx.fillStyle = '#FFE9A8'; draw.rr(ctx, -cw / 2 + 6, -72, cw - 12, 200, 16); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(); }
+      draw.portrait(ctx, p.look, 0, -24 + (win ? -Math.abs(Math.sin(this.time * 6)) * 6 : 0), 74, this.time + i);
+      draw.text(ctx, p.name.length > 10 && cw < 175 ? p.name.slice(0, 9) + '…' : p.name, 0, 34, { size: 22, font: 'hand' });
+      const g = S.gain.get(p.id), roll = clamp((this.t - 0.9) / 0.6, 0, 1), to = S.pts.get(p.id);
+      draw.text(ctx, String(Math.round(to - g * (1 - roll))), 0, 74, { size: 34 });
+      if (g) draw.text(ctx, '+' + g, 0, 108, { size: 20, font: 'hand', color: '#1E9E8F' });
+      ctx.restore();
+    });
+    ctx.restore();
+  };
+  Party.prototype._drawSetGo = function (ctx) {
+    const t = this.t - CUR_HOLD - CUR_OUT * 0.6, left = T.setgo - this.t;
+    if (t <= 0) return;
+    const k = popEase(t / 0.3) * (left < 0.25 ? 1 + (0.25 - left) * 2 : 1);
+    ctx.save(); ctx.globalAlpha = clamp(left / 0.2, 0, 1); ctx.translate(VW / 2, 300); ctx.scale(k, k); ctx.rotate(-0.03);
+    draw.text(ctx, left < 0.9 ? 'Поехали!' : 'Приготовились…', 0, 0, { size: 84, color: '#FFE14D', outline: 16 });
+    ctx.restore();
+  };
+
   Party.prototype._drawResults = function (ctx) {
     const groups = this.ranking || [];
     const rows = groups.flat();
@@ -1258,7 +1385,7 @@
       _shake: 0,
       _scene: null, _camera: null,
       // 3D-игры: своя сцена и камера, партия рисует их сама (SPEC.md, «3D-игры»)
-      three: def.dim === '3d' && window.STAGE3D && STAGE3D.ok ? {
+      three: def.dim === '3d' && !def.flat && window.STAGE3D && STAGE3D.ok ? {
         THREE: window.THREE,
         stage: window.STAGE3D,
         view(scene, camera) { G._scene = scene; G._camera = camera; },

@@ -22,18 +22,6 @@
     { id: 'wait', text: 'Ждите!' }
   ];
 
-  const SETTING_GROUPS = [
-    { key: 'rounds', label: 'Сколько раундов', opts: [[5, '5'], [7, '7'], [10, '10'], [15, '15'], [20, '20'], [30, '30']] },
-    { key: 'pick', label: 'Выбор игры', opts: [['vote', 'Голосуем'], ['random', 'Случайно']] },
-    { key: 'dims', label: 'Какие игры', opts: [['all', '2D и 3D'], ['2d', 'Только 2D'], ['3d', 'Только 3D']] },
-    { key: 'bots', label: 'Боты', opts: [['auto', 'Авто'], [0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']] },
-    { key: 'botLevel', label: 'Сложность ботов', opts: [['easy', 'Лёгкие'], ['normal', 'Обычные'], ['hard', 'Сложные']] },
-    { key: 'shake', label: 'Тряска экрана', opts: [[true, 'Вкл'], [false, 'Выкл']] },
-    { key: 'gfx', label: 'Графика 3D', opts: [['auto', 'Авто'], ['low', 'Быстрая'], ['high', 'Красивая']] },
-    { key: 'sfx', label: 'Громкость', range: true },
-    { key: 'music', label: 'Музыка', opts: [[true, 'Вкл'], [false, 'Выкл']] }
-  ];
-
   /* состояния экрана «подключение» */
   const MSG = {
     search: { mood: 'search', text: 'Подключаемся…', retry: false, other: true },
@@ -53,11 +41,9 @@
     joined: false,
     joinTimer: 0,
     view: 'login',
-    vip: false,
     screen: '',
     ready: false,
     offline: false,
-    settings: { rounds: 5, pick: 'vote', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, gfx: 'auto', sfx: 0.7, music: true },
     cat: '',
     wardBuilt: false,
     pad: null,      // схема пульта от экрана во время мини-игры (null — лобби)
@@ -121,7 +107,6 @@
   /* ---------- экраны ---------- */
   function showView(v) {
     if (S.view === 'pad' && v !== 'pad') { releaseInput(); closeEmotes(); }
-    if (v !== 'pad') closeSheet(true);
     S.view = v;
     Object.keys(VIEWS).forEach((k) => $(VIEWS[k]).classList.toggle('is-on', k === v));
     if (v === 'ward') { buildWardrobe(); fitPreview(); renderNow(); }
@@ -297,52 +282,17 @@
     }
   }
 
-  /* пауза: главный управляет меню, остальные могут только продолжить */
+  /* пауза: ею управляет только компьютер, телефон просто показывает, что игра ждёт */
   function applyPause(msg) {
-    S.pause = msg.on ? {
-      vip: !!msg.vip,
-      view: msg.view === 'settings' ? 'settings' : 'main',
-      items: (Array.isArray(msg.items) ? msg.items : []).slice(0, 8).map((it) => ({
-        id: String((it && it.id) || '').slice(0, 24), label: String((it && it.label) || '').slice(0, 30), val: it && it.val != null ? String(it.val).slice(0, 24) : null,
-      })),
-    } : null;
+    S.pause = !!msg.on;
     if (S.pause) releaseInput();
     renderPause();
   }
 
-  let pauseKey = '';
-  let pauseIds = '';
-  let pauseAt = 0;
   function renderPause() {
-    const box = $('pausebox');
     const on = !!S.pause && inGame();
-    box.hidden = !on;
+    $('pausebox').hidden = !on;
     $('v-pad').classList.toggle('is-paused', on);
-    $('b-pause').hidden = !inGame() || on;
-    if (!on) { pauseKey = ''; return; }
-    $('pause-sub').textContent = S.pause.view === 'settings' ? 'Настройки — меняются сразу' : (S.pause.vip ? 'Ты главный — выбирай' : 'Ждём главного или жми «Продолжить»');
-    const list = $('pause-list');
-    const key = JSON.stringify(S.pause.items);
-    if (key === pauseKey) return;
-    // сменился набор пунктов (меню ↔ настройки): четверть секунды не принимаем второй тап по новой кнопке
-    const ids = S.pause.items.map((it) => it.id).join();
-    if (ids !== pauseIds) { pauseIds = ids; pauseAt = pauseKey ? performance.now() : 0; }
-    pauseKey = key;
-    list.textContent = '';
-    S.pause.items.forEach((it) => {
-      const b = el('button', 'magnet' + (it.val != null ? ' set' : ''));
-      b.type = 'button';
-      b.appendChild(el('span', '', it.label));
-      if (it.val != null) b.appendChild(el('b', '', it.val));
-      if (it.id === 'resume') b.style.setProperty('--c', '#8EDB4F');
-      if (it.id === 'lobby' || it.id === 'title') b.style.setProperty('--c', '#FF6F91');
-      b.addEventListener('click', () => {
-        if (performance.now() - pauseAt < 250) return;
-        vib(15);
-        send(it.id === 'resume' ? { t: 'cmd', c: 'resume' } : { t: 'cmd', c: 'pact', id: it.id });
-      });
-      list.appendChild(b);
-    });
   }
 
   function applyScreen(msg) {
@@ -350,12 +300,9 @@
       S.screen = msg.s;
       if (S.screen !== 'game') { S.pad = null; setResult(null); }
     }
-    if ('vip' in msg) S.vip = !!msg.vip;
     if ('ready' in msg) S.ready = !!msg.ready;
-    if (msg.settings && typeof msg.settings === 'object') Object.assign(S.settings, msg.settings);
     if (S.screen !== 'game') S.pause = null;
     renderPad();
-    renderSheet();
     renderPause();
   }
 
@@ -957,14 +904,7 @@
     const rb = $('b-ready');
     rb.classList.toggle('is-on', S.ready);
     rb.setAttribute('aria-pressed', S.ready ? 'true' : 'false');
-    const lobby = S.screen === 'lobby';
     const game = inGame();
-    const hint = S.vip && !!S.screen && !lobby && !game;
-    const vipLobby = S.vip && lobby && !game;
-    $('vip-hint').hidden = !hint;
-    $('vip-lobby').hidden = !vipLobby;
-    $('vipbar').hidden = !(hint || vipLobby);
-    if (!vipLobby) closeSheet(true);
     renderGame(game);
     renderPause();
   }
@@ -1145,87 +1085,6 @@
   function closeEmotes() {
     $('emotes').hidden = true;
     $('b-emote').setAttribute('aria-expanded', 'false');
-  }
-
-  /* ---------- настройки партии (главный) ---------- */
-  let sheetOpener = null;
-  let volTimer = 0;
-  function buildSheet() {
-    const body = $('sheet-body');
-    body.textContent = '';
-    SETTING_GROUPS.forEach((g) => {
-      const wrap = el('div', 'group');
-      wrap.appendChild(el('span', 'lbl', g.label));
-      if (g.range) {
-        const row = el('div', 'vol');
-        const inp = document.createElement('input');
-        inp.type = 'range';
-        inp.min = '0';
-        inp.max = '100';
-        inp.step = '5';
-        inp.id = 'set-sfx';
-        inp.setAttribute('aria-label', g.label);
-        const out = document.createElement('output');
-        out.id = 'set-sfx-out';
-        inp.addEventListener('input', () => {
-          const v = Number(inp.value) / 100;
-          S.settings.sfx = v;
-          out.textContent = inp.value + '%';
-          clearTimeout(volTimer);
-          volTimer = setTimeout(() => sendSetting('sfx', v), 150);
-        });
-        inp.addEventListener('change', () => {
-          clearTimeout(volTimer);
-          sendSetting('sfx', Number(inp.value) / 100);
-        });
-        row.appendChild(inp);
-        row.appendChild(out);
-        wrap.appendChild(row);
-      } else {
-        const opts = el('div', 'opts');
-        g.opts.forEach((o) => {
-          const b = el('button', 'opt', o[1]);
-          b.type = 'button';
-          b.dataset.key = g.key;
-          b.dataset.val = String(o[0]);
-          b.addEventListener('click', () => {
-            S.settings[g.key] = o[0];
-            sendSetting(g.key, o[0]);
-            vib(8);
-            renderSheet();
-          });
-          opts.appendChild(b);
-        });
-        wrap.appendChild(opts);
-      }
-      body.appendChild(wrap);
-    });
-    renderSheet();
-  }
-  function sendSetting(key, value) { send({ t: 'cmd', c: 'set', key: key, value: value }); }
-  function renderSheet() {
-    $('sheet-body').querySelectorAll('.opt').forEach((b) => {
-      b.setAttribute('aria-pressed', String(S.settings[b.dataset.key]) === b.dataset.val ? 'true' : 'false');
-    });
-    const inp = $('set-sfx');
-    if (inp) {
-      const pct = Math.round(clamp(Number(S.settings.sfx), 0, 1) * 100);
-      if (Number(inp.value) !== pct && document.activeElement !== inp) inp.value = String(pct);
-      $('set-sfx-out').textContent = (document.activeElement === inp ? inp.value : pct) + '%';
-    }
-  }
-  function openSheet() {
-    if (!S.vip) return;
-    sheetOpener = document.activeElement;
-    renderSheet();
-    $('sheet').hidden = false;
-    const first = $('sheet-body').querySelector('.opt');
-    if (first) first.focus({ preventScroll: true });
-  }
-  function closeSheet(silent) {
-    if ($('sheet').hidden) return;
-    $('sheet').hidden = true;
-    if (!silent && sheetOpener && sheetOpener.focus) { try { sheetOpener.focus({ preventScroll: true }); } catch (e) { /* ничего */ } }
   }
 
   /* ---------- ввод: джойстик-капля ---------- */
@@ -1516,13 +1375,13 @@
     setStick(x / len, y / len);
   }
   function keyActive(e) {
-    if (S.view !== 'pad' || !$('sheet').hidden) return false;
+    if (S.view !== 'pad') return false;
     const t = e.target;
     return !(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'));
   }
   function noControls() { return inGame() && (S.result || (S.pad && S.pad.layout === 'none')); }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeSheet(false); closeEmotes(); return; }
+    if (e.key === 'Escape') { closeEmotes(); return; }
     if (!keyActive(e) || e.repeat || noControls()) return;
     const d = KEY_DIR[e.code];
     const b = KEY_BTN[e.code];
@@ -1585,7 +1444,7 @@
     const leave = () => {
       roomForget();
       closeClient();
-      S.pad = null; S.pause = null; S.screen = ''; S.vip = false;
+      S.pad = null; S.pause = null; S.screen = '';
       setResult(null);
       $('in-room').value = '';
       loginError('', 'in-room');
@@ -1632,14 +1491,8 @@
     $('b-ward').addEventListener('click', () => { releaseInput(); showView('ward'); });
     $('b-ready').addEventListener('click', toggleReady);
     $('b-emote').addEventListener('click', toggleEmotes);
-    $('b-pause').addEventListener('click', () => { vib(20); send({ t: 'cmd', c: 'pause' }); });
-    $('b-start').addEventListener('click', () => { send({ t: 'cmd', c: 'start' }); vib(30); });
-    $('b-set').addEventListener('click', openSheet);
-    $('sheet-close').addEventListener('click', () => closeSheet(false));
-    $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(false); });
     $('me-frame').addEventListener('pointerdown', pokeLive);
     buildEmotes();
-    buildSheet();
     bindStick();
     bindBtn($('b-jump'), 'jump', liveJump, 14);
     bindBtn($('b-push'), 'push', livePush, 22);

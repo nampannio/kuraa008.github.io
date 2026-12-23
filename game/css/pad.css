@@ -533,11 +533,6 @@ canvas:focus-visible {
 #b-ready .check::after { display: none; }
 #b-ready.is-on { --c: var(--mint); }
 #b-ready.is-on .check::after { display: block; }
-
-#vipbar {
-  flex: 0 0 auto;
-  padding: 0 max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
-}
 .hint {
   padding: 8px 14px 10px;
   font-size: 17px;
@@ -548,7 +543,6 @@ canvas:focus-visible {
   box-shadow: 4px 4px 0 var(--plum);
   transform: rotate(-0.6deg);
 }
-.vip-row { display: flex; gap: 14px; align-items: stretch; }
 #b-start {
   --c: var(--cloth);
   flex: 1 1 auto;
@@ -692,24 +686,6 @@ canvas:focus-visible {
 .bubble:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--plum); }
 
 /* ---------- настройки партии ---------- */
-#sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  background: rgba(43, 26, 61, 0.62);
-}
-#sheet-card {
-  margin: auto;
-  width: 100%;
-  max-width: 460px;
-  padding: 20px 16px 22px 50px;
-  transform: rotate(-0.4deg);
-}
-#sheet-card h2 { font-size: 26px; margin-bottom: 14px; }
 .group { margin-bottom: 6px; }
 .group .lbl { display: block; margin-bottom: 6px; font-size: 22px; }
 .opts { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
@@ -777,7 +753,6 @@ canvas:focus-visible {
   border-radius: 50%;
   box-shadow: 0 4px 0 var(--plum);
 }
-#sheet-close { --c: var(--mint); width: 100%; min-height: 60px; }
 
 /* ---------- всплывашки ---------- */
 #toast {
@@ -832,8 +807,6 @@ canvas:focus-visible {
   #me-name { font-size: 19px; }
   #b-ready { flex: 0 0 auto; min-height: 56px; font-size: 20px; padding-left: 18px; padding-right: 18px; }
   #b-emote, #b-ward { flex: 0 0 auto; min-height: 56px; min-width: 0; font-size: 17px; }
-  #vipbar { padding-bottom: 8px; }
-  .vip-row { max-width: 560px; }
   #play { padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   #btns { gap: 14px; max-width: 420px; flex: 1.35 1 0; flex-direction: row; }
   #btns .magnet { min-height: 0; min-width: 0; font-size: clamp(20px, 3.8vw, 30px); }
@@ -866,8 +839,7 @@ canvas:focus-visible {
 
 /* лобби-кнопки прячутся, остаются желе, бирка и маленькие «Эмоции» */
 #v-pad[data-mode="game"] #b-ready,
-#v-pad[data-mode="game"] #b-ward,
-#v-pad[data-mode="game"] #vipbar { display: none !important; }
+#v-pad[data-mode="game"] #b-ward { display: none !important; }
 #v-pad[data-mode="game"] #bar {
   grid-template-areas: "me tag emote";
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1174,8 +1146,6 @@ canvas:focus-visible {
 }
 
 /* ---------- пауза ---------- */
-#b-pause { display: none; min-width: 48px; min-height: 44px; font-size: 16px; letter-spacing: -2px; }
-#v-pad[data-mode="game"] #b-pause:not([hidden]) { display: inline-flex; }
 #pausebox[hidden] { display: none !important; }
 #v-pad.is-paused #stick, #v-pad.is-paused #btns, #v-pad.is-paused #vote,
 #v-pad.is-paused #watch, #v-pad.is-paused #result, #v-pad.is-paused #mash-hint { display: none !important; }
@@ -1192,16 +1162,11 @@ canvas:focus-visible {
 }
 #pausebox > .tag { align-self: center; padding: 10px 20px 12px 34px; font-size: clamp(26px, 8vw, 40px); }
 #pause-sub { text-align: center; font-size: 18px; }
-#pause-list { display: flex; flex-direction: column; gap: 10px; }
-#pause-list .magnet { width: 100%; min-height: 56px; justify-content: center; font-size: 20px; }
-#pause-list .magnet.set { justify-content: space-between; }
-#pause-list .magnet.set b { font-weight: 400; color: #B0213A; }
 @media not all and (orientation: landscape) and (max-height: 540px) {
   #v-pad[data-mode="game"] #bar {
     grid-template-areas: "me tag emote pause";
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
-  #b-pause { grid-area: pause; }
 }
 
 /* ---------- тесные телефоны ---------- */
@@ -1211,8 +1176,6 @@ canvas:focus-visible {
 }
 /* на паузе название игры не нужно: место отдаём пунктам меню */
 #v-pad.is-paused #ginfo { display: none; }
-#pause-list .magnet.set { gap: 8px; padding: 8px 14px 10px; font-size: 17px; line-height: 1.1; text-align: left; }
-#pause-list .magnet.set b { text-align: right; }
 @media (orientation: portrait) and (max-height: 700px) {
   .login-inner { gap: 14px; }
   #login { padding-top: 14px; padding-bottom: 18px; }
@@ -1226,8 +1189,6 @@ canvas:focus-visible {
   #pausebox { gap: 8px; padding-top: 0; padding-bottom: 8px; }
   #pausebox > .tag { padding-top: 4px; padding-bottom: 6px; font-size: 22px; }
   #pause-sub { font-size: 15px; }
-  #pause-list { gap: 8px; }
-  #pause-list .magnet { min-height: 48px; font-size: 17px; }
   #play:has(#pausebox:not([hidden])) { padding-top: 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 
@@ -1258,7 +1219,4 @@ canvas:focus-visible {
   #pausebox { gap: 6px; padding-top: 0; padding-bottom: 6px; justify-content: safe center; }
   #pausebox > .tag { display: none; }
   #pause-sub { font-size: 15px; }
-  #pause-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; }
-  #pause-list .magnet { min-height: 48px; padding: 4px 10px 6px; font-size: 16px; line-height: 1.1; }
-  #pause-list .magnet:only-child { grid-column: 1 / -1; }
 }

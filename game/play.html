@@ -36,8 +36,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=22">
-  <link rel="stylesheet" href="css/pad.css?v=22">
+  <link rel="stylesheet" href="css/kitchen.css?v=23">
+  <link rel="stylesheet" href="css/pad.css?v=23">
 </head>
 <body class="gingham">
 
@@ -119,17 +119,8 @@
       <div class="bar-r">
         <button id="b-ready" class="magnet ready" type="button" aria-pressed="false"><span class="check" aria-hidden="true"></span><span>Готов</span></button>
         <button id="b-emote" class="magnet sm" type="button" aria-expanded="false" aria-controls="emotes">Эмоции</button>
-        <button id="b-pause" class="magnet sm" type="button" aria-label="Пауза">❚❚</button>
       </div>
     </header>
-
-    <section id="vipbar" hidden>
-      <p id="vip-hint" class="hint" hidden>Ты управляешь меню: джойстик — выбор, Прыжок — ОК, Толчок — назад</p>
-      <div id="vip-lobby" class="vip-row" hidden>
-        <button id="b-start" class="magnet" type="button">Начать вечеринку</button>
-        <button id="b-set" class="magnet sm" type="button" aria-haspopup="dialog">Настройки партии</button>
-      </div>
-    </section>
 
     <section id="ginfo" hidden aria-live="polite">
       <p id="g-title"></p>
@@ -142,8 +133,7 @@
       <div id="emotes" hidden role="group" aria-label="Эмоции"></div>
       <div id="pausebox" hidden role="dialog" aria-label="Пауза">
         <strong class="tag">Пауза</strong>
-        <span id="pause-sub"></span>
-        <div id="pause-list"></div>
+        <span id="pause-sub">Продолжить можно на компьютере</span>
       </div>
       <div id="vote" hidden role="group" aria-label="Выбор игры"></div>
       <div id="watch" hidden>
@@ -174,24 +164,15 @@
     </section>
   </main>
 
-  <!-- настройки партии (только главный) -->
-  <div id="sheet" hidden>
-    <div id="sheet-card" class="recipe" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-      <h2 id="sheet-title">Настройки партии</h2>
-      <div id="sheet-body"></div>
-      <button id="sheet-close" class="magnet" type="button">Закрыть</button>
-    </div>
-  </div>
-
   <div id="conn" hidden role="status"></div>
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/sfx.js?v=22"></script>
-  <script src="js/physics.js?v=22"></script>
-  <script src="js/wardrobe.js?v=22"></script>
-  <script src="js/jelly.js?v=22"></script>
-  <script src="js/net.js?v=22"></script>
-  <script src="js/pad.js?v=22"></script>
+  <script src="js/sfx.js?v=23"></script>
+  <script src="js/physics.js?v=23"></script>
+  <script src="js/wardrobe.js?v=23"></script>
+  <script src="js/jelly.js?v=23"></script>
+  <script src="js/net.js?v=23"></script>
+  <script src="js/pad.js?v=23"></script>
 </body>
 </html>

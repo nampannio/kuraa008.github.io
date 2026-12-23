@@ -93,6 +93,8 @@ body[data-screen="game"] #sound-hint { display: none !important; }
   display: flex; flex-direction: column; gap: 4px; min-height: 132px;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
+.book-item { position: relative; }
+.book-new { position: absolute; top: -9px; right: -7px; z-index: 1; padding: 1px 9px 3px; background: #FFE14D; border: 2.5px solid var(--plum); border-radius: 12px; font: 400 16px/1.1 Pangolin, cursive; color: var(--plum); transform: rotate(7deg); }
 .book-pic { display: block; width: calc(100% + 12px); margin: -5px -6px 4px; aspect-ratio: 16 / 9; object-fit: cover; border: 2.5px solid var(--plum); border-radius: 9px; background: #F3E9DC; }
 .book-item b { font-family: var(--f-display); font-weight: 400; font-size: 19px; line-height: 1.1; }
 .book-item span { font-size: 15px; line-height: 1.2; color: #5D4E6D; }

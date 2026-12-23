@@ -604,8 +604,20 @@
         return order.concat(rest);
       }
 
+      // «резинка»: дальше LAG от лидера никто не остаётся — все всегда в кадре. Точка подтягивания — твёрдая площадка позади лидера
+      const LAG = 25;
+      function leadX() { let x = -1e9; for (const p of G.players) if (p.data.fin == null && !p.data.fallen) x = Math.max(x, p.data.b.x); return x; }
+      function catchUp(cp) {
+        const lead = leadX();
+        if (cp.x >= lead - LAG) return cp;
+        for (let x = lead - 11; x > cp.x; x -= 0.5) {
+          const y = groundAt(x), a = groundAt(x - 1.4), c = groundAt(x + 1.4);
+          if (y != null && a != null && c != null && Math.abs(a - c) < 0.3) return { x, y };
+        }
+        return cp;
+      }
       function respawn(p, why) {
-        const d = p.data, b = d.b, cp = cps[d.cp];
+        const d = p.data, b = d.b, cp = catchUp(cps[d.cp]);
         const idx = G.players.indexOf(p);
         b.x = cp.x + (Math.floor(idx / NL) % 3) * 1.3 - 1.3; b.y = cp.y + 4; b.z = LANES[d.lane];
         b.vx = b.vy = b.vz = 0; b.grounded = false;
@@ -815,8 +827,8 @@
         const asp = camera.aspect || 16 / 9, th = Math.tan((camera.fov * PI / 180) / 2);
         const tv = th * Math.min(1, asp / (16 / 9));   // HUD — в полосе 16:9; на 4:3 по высоте кадрируем по ней
         const tx = (x0 + x1) / 2 + 3, ty = (y0 + y1) / 2 + 2.2;
-        const needW = ((x1 - x0) / 2 + 8) / (th * asp), needH = ((y1 - y0) / 2 + 5) / tv;
-        const td = clamp(Math.max(needW, needH), 19, 40);
+        const needW = ((x1 - x0) / 2 + 6.5) / (th * asp), needH = ((y1 - y0) / 2 + 5) / tv;
+        const td = clamp(Math.max(needW, needH), 19, 46);
         if (cam.first) { cam.c.set(tx, ty, 0); cam.d = td; cam.first = false; }
         const k = 1 - Math.exp(-3.2 * dt);
         cam.c.x += (tx - cam.c.x) * k; cam.c.y += (ty - cam.c.y) * (1 - Math.exp(-2 * dt));
@@ -930,21 +942,17 @@
           playT += dt;
           if (playT > 6 && !order.length && G.statusText && G.statusText.startsWith('Беги')) G.status('');
           simulate(dt, true);
-          // кто в кадре: всё, что не дальше 30 от лидера; отставших подтягиваем к флажку
+          // в кадре все, кто бежит; отстал — через секунду подтягиваем к своим
           const run = G.players.filter((p) => p.data.fin == null);
-          let lead = -1e9;
-          for (const p of run) if (!p.data.fallen) lead = Math.max(lead, p.data.b.x);
-          const group = [];
+          const lead = leadX(), group = [];
           for (const p of run) {
-            const d = p.data, pr = prog(p);
-            if (pr < lead - 30) {
+            const d = p.data;
+            if (d.fallen) continue;
+            group.push(p);
+            if (d.b.x < lead - LAG) {
               d.lagT += dt;
-              if (d.lagT > 3.5) {
-                let j = -1;
-                for (let i = cps.length - 1; i > d.cp; i--) if (cps[i].x <= lead - 8) { j = i; break; }
-                if (j > 0) { d.cp = j; respawn(p, 'Подтянули!'); } else d.lagT = 0;
-              }
-            } else { d.lagT = 0; if (!d.fallen) group.push(p); }
+              if (d.lagT > 0.9 || d.b.x < lead - LAG - 10) respawn(p, 'Подтянули!');
+            } else d.lagT = 0;
           }
           camFollow(dt, group.length ? group : G.players.filter((p) => p.data.fin != null));
           if (endAt && G.time >= endAt) { endAt = 0; G.finish(buildOrder()); return; }
