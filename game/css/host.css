@@ -114,53 +114,43 @@ body[data-screen="game"] #sound-hint { display: none !important; }
   to   { transform: rotate(var(--rot, 0deg)); opacity: 1; }
 }
 
-/* ---------- чек с QR ---------- */
+/* ---------- приглашение с QR: место и масштаб задаёт host.js (координаты кухни) ---------- */
 #join {
   position: fixed;
-  top: 2.2vh;
-  right: 2vw;
-  width: clamp(180px, 17vw, 280px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.code-tag {
-  position: relative;
-  z-index: 2;
-  margin-bottom: -10px;
-  font-size: clamp(16px, 1.3vw, 20px);
-  transform: rotate(-4deg);
-}
-.code-tag b {
-  font-family: var(--f-display);
-  font-weight: 400;
-  font-size: 1.7em;
-  letter-spacing: 0.06em;
-  margin-left: 6px;
-  vertical-align: -2px;
-}
-
-#receipt {
-  width: 100%;
-  padding: 22px 14px 26px;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 184px 1fr;
+  grid-template-rows: 184px 1fr;
+  gap: 10px 16px;
+  padding: 16px 8px 2px 18px;   /* белое поле вокруг QR нужно камере */
   background: var(--paper);
   border: var(--ink);
-  border-bottom: 0;
-  text-align: center;
-  font-size: clamp(14px, 1.15vw, 18px);
-  line-height: 1.25;
-  transform: rotate(1.5deg);
-  /* зубчатый край снизу, как у чека */
-  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 20px 10px repeat-x;
-  mask: linear-gradient(#000 0 0) top / 100% calc(100% - 10px) no-repeat,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 20px 10px repeat-x;
+  border-radius: 10px;
+  box-shadow: 5px 6px 0 var(--plum);
+  transform-origin: 0 0;
 }
-#qr { width: 100%; aspect-ratio: 1; margin-bottom: 10px; }
+#qr { width: 184px; height: 184px; }
 #qr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-#receipt .addr { margin-top: 6px; color: #5D4E6D; word-break: break-all; }
-#receipt .bad { color: var(--cloth); }
+.join-side { display: flex; flex-direction: column; justify-content: center; font-size: 23px; line-height: 1.15; }
+.join-side .or { margin-top: 14px; font-size: 19px; color: #5D4E6D; }
+#code {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 5px 10px 8px;
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  background: var(--butter);
+  border: var(--ink);
+  border-radius: 8px;
+  transform: rotate(-2deg);
+}
+#join .addr { grid-column: 1 / -1; font-size: 15px; line-height: 1.1; color: #5D4E6D; white-space: nowrap; }
+#join .bad { color: var(--cloth); white-space: normal; }
 
 /* ---------- карточка поверх стола ---------- */
 #card {
@@ -244,26 +234,28 @@ body[data-screen="game"] #sound-hint { display: none !important; }
 
 /* ---------- игра с клавиатуры ---------- */
 #kb-join {
-  margin-top: 20px;
-  padding: 10px 16px 12px 38px;
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 6px 16px 8px 36px;
   font: inherit;
-  font-size: clamp(16px, 1.35vw, 22px);
+  font-size: 21px;
+  white-space: nowrap;
   background: #FFD23F;
   line-height: 1.2;
-  text-align: left;
   color: var(--plum);
   cursor: pointer;
-  transform: rotate(2deg);
+  transform-origin: 0 0;
 }
 #kb-join::before { left: 10px; width: 10px; height: 10px; margin-top: -5px; }
 #kb-join:hover { background: #FFE14D; }
-#kb-join:active { transform: rotate(2deg) translate(3px, 3px); box-shadow: 2px 2px 0 var(--plum); }
+#kb-join:active { box-shadow: 1px 1px 0 var(--plum); }
 body[data-screen="game"] #kb-join { display: none; }
 
 #kbhint {
   position: fixed;
   left: 2vw;
-  bottom: 2.2vh;
+  bottom: 0.9vh;
   max-width: min(560px, 44vw);
   padding: 10px 16px 12px;
   background: var(--paper);

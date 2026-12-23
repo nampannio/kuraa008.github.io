@@ -34,8 +34,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=29">
-  <link rel="stylesheet" href="css/host.css?v=29">
+  <link rel="stylesheet" href="css/kitchen.css?v=30">
+  <link rel="stylesheet" href="css/host.css?v=30">
 </head>
 <body data-screen="title" style="background:#FBE7CF">
 
@@ -58,16 +58,17 @@
     </section>
   </div>
 
-  <!-- чек с QR-кодом -->
+  <!-- приглашение с QR-кодом: висит над холодильником, стол остаётся свободным -->
   <aside id="join">
-    <div class="tag code-tag">Код <b id="code">····</b></div>
-    <div id="receipt">
-      <div id="qr"></div>
-      <p>Наведи камеру телефона на код</p>
-      <p class="addr" id="addr">Открываю комнату…</p>
+    <div id="qr"></div>
+    <div class="join-side">
+      <p>Наведи камеру телефона</p>
+      <p class="or">или введи код</p>
+      <b id="code">····</b>
     </div>
-    <button id="kb-join" class="tag" type="button">Нет телефона? Играй с клавиатуры</button>
+    <p class="addr" id="addr">Открываю комнату…</p>
   </aside>
+  <button id="kb-join" class="tag" type="button">Нет телефона? Играй с клавиатуры</button>
 
   <!-- подсказка для игроков с клавиатуры -->
   <div id="kbhint" hidden></div>
@@ -93,22 +94,22 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="js/sfx.js?v=29"></script>
-  <script src="js/physics.js?v=29"></script>
-  <script src="js/wardrobe.js?v=29"></script>
-  <script src="js/jelly.js?v=29"></script>
-  <script src="js/fx.js?v=29"></script>
-  <script src="js/replay.js?v=29"></script>
-  <script src="js/party.js?v=29"></script>
-  <script src="js/cup.js?v=29"></script>
-  <script src="js/games/list.js?v=29"></script>
+  <script src="js/sfx.js?v=30"></script>
+  <script src="js/physics.js?v=30"></script>
+  <script src="js/wardrobe.js?v=30"></script>
+  <script src="js/jelly.js?v=30"></script>
+  <script src="js/fx.js?v=30"></script>
+  <script src="js/replay.js?v=30"></script>
+  <script src="js/party.js?v=30"></script>
+  <script src="js/cup.js?v=30"></script>
+  <script src="js/games/list.js?v=30"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="js/backdrop.js?v=29"></script>
-  <script src="js/stage3d.js?v=29"></script>
-  <script src="js/kit3d.js?v=29"></script>
-  <script src="js/games3d/list.js?v=29"></script>
-  <script src="js/menufun.js?v=29"></script>
-  <script src="js/net.js?v=29"></script>
-  <script src="js/host.js?v=29"></script>
+  <script src="js/backdrop.js?v=30"></script>
+  <script src="js/stage3d.js?v=30"></script>
+  <script src="js/kit3d.js?v=30"></script>
+  <script src="js/games3d/list.js?v=30"></script>
+  <script src="js/menufun.js?v=30"></script>
+  <script src="js/net.js?v=30"></script>
+  <script src="js/host.js?v=30"></script>
 </body>
 </html>

@@ -178,8 +178,8 @@
   let shake = 0;
   const JR = 48;   // радиус желейки — крупно, чтобы видно с дивана
 
-  // новичок сам выходит из-за QR-кода на открытое место стола; тронул пульт — дальше идёт сам
-  const SEATS = [1150, 520, 1010, 660, 1220, 590, 940, 460];
+  // новичок сам выходит от банки на открытое место стола; тронул пульт — дальше идёт сам
+  const SEATS = [1150, 1010, 780, 1320, 895, 660, 1420, 560];
   let seatN = 0;
   function walkIn(a, dt) {
     const w = a.walk, i = a.inp, b = a.body, d = w.x - b.x;
@@ -393,9 +393,10 @@
     $('code').textContent = code;
     try { sessionStorage.setItem('zh-code', code); } catch (e) {}
     const url = NET.joinUrl(code);
-    $('addr').textContent = 'или открой ' + url.replace(/^https?:\/\//, '').replace(/\?r=.*$/, '') + ' и введи код';
+    const addr = url.replace(/^https?:\/\//, '').replace(/\?r=.*$/, '');
+    $('addr').textContent = /github\.io/.test(addr) ? addr.replace(/\.html$/, '') : addr;   // GitHub открывает страницу и без «.html»
     try {
-      const qr = qrcode(0, 'M');
+      const qr = qrcode(0, 'L');
       qr.addData(url);
       qr.make();
       $('qr').innerHTML = '<img alt="QR-код для входа" src="' + qr.createDataURL(8, 0) + '">';
@@ -994,7 +995,7 @@
       card.innerHTML =
         '<h2>Как играть</h2>' +
         '<ol>' +
-          '<li>Наведи камеру телефона на QR-код справа. Или открой адрес с чека и введи код.</li>' +
+          '<li>Наведи камеру телефона на QR-код слева вверху. Или открой адрес под ним и введи код.</li>' +
           '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
           '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
           '<li>Нажми «Готов». Начать игру и открыть меню можно только на компьютере.</li>' +
@@ -1571,6 +1572,11 @@
     door.style.width = DOOR.w + 'px';
     door.style.height = DOOR.h + 'px';
     door.style.transform = 'scale(' + S + ')';
+    // приглашение — над холодильником, кнопка клавиатуры — на передней доске стола
+    const at = (id, x, y, r) => { const s = $(id).style; s.left = (OX + x * S) + 'px'; s.top = (OY + y * S) + 'px'; s.transform = 'scale(' + S + ') rotate(' + r + 'deg)'; };
+    $('join').style.width = '386px'; $('join').style.height = '234px';
+    at('join', 24, 8, -0.6);
+    at('kb-join', 34, 850, -0.4);
   }
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
