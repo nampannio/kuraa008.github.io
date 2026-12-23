@@ -829,6 +829,8 @@
       r.pts = points > 0 ? '+' + points + ' ' + plural(points, 'очко', 'очка', 'очков') : 'без очков';
       r.sub = 'Всего: ' + total;
     }
+    // турнир присылает свои слова
+    for (const k of ['big', 'pts', 'sub']) if (typeof msg[k] === 'string') { r[k] = msg[k].slice(0, 60); r.own = true; }
     setResult(r);
     renderPad();
     if (!win) vib(25);
@@ -878,7 +880,7 @@
   }
   function celebrate(r) {
     const rs = $('result');
-    countTo($('r-total'), Math.max(0, r.total - (r.final ? 0 : r.points)), r.total, (v) => (r.final ? 'Всего ' + v + ' ' + plural(v, 'очко', 'очка', 'очков') : 'Всего: ' + v));
+    if (!r.own) countTo($('r-total'), Math.max(0, r.total - (r.final ? 0 : r.points)), r.total, (v) => (r.final ? 'Всего ' + v + ' ' + plural(v, 'очко', 'очка', 'очков') : 'Всего: ' + v));
     if (r.mood === 'win') {
       burstConfetti(r.final ? 44 : 30);
       rs.classList.remove('is-flash');

@@ -304,14 +304,16 @@
   }
 
   // ---------------- партия из мини-игр ----------------
-  let lastPad = { layout: 'move', phase: 'off' };
+  let lastPad = { layout: 'move', phase: 'off' }, padOf = null;
   const party = window.ZH && ZH.Party ? new ZH.Party({
     sfx: (n, o) => play(n, o),
     buzz: (pid, ms) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, { t: 'buzz', ms }); },
     shake: (n) => { if (settings.shake) shake = Math.min(16, shake + n); },
-    pad: (spec) => {
-      lastPad = spec;
-      if (host) host.broadcast(Object.assign({ t: 'pad' }, spec));
+    // who(pid) — свой пульт каждому (турнир: двое играют, остальные болеют)
+    pad: (spec, who) => {
+      lastPad = spec; padOf = who || null;
+      if (host && who) { for (const p of host.players.values()) if (p.online) host.send(p, Object.assign({ t: 'pad' }, who(p.pid))); }
+      else if (host) host.broadcast(Object.assign({ t: 'pad' }, spec));
       musicFor(spec.phase);
       renderKbHint();
     },
@@ -387,7 +389,7 @@
       // в партии он уже есть — вернуть его схему; новенький пока смотрит
       const inParty = party.findPlayer(p.pid);
       const soon = !inParty && party.join(p);   // новенький сядет за стол со следующего раунда
-      host.send(p, Object.assign({ t: 'pad' }, inParty ? lastPad : { layout: 'none', title: soon ? 'Ты в игре со следующего раунда' : 'Идёт партия', phase: lastPad.phase }));
+      host.send(p, Object.assign({ t: 'pad' }, padOf && party.cup ? padOf(p.pid) : inParty ? lastPad : { layout: 'none', title: soon ? 'Ты в игре со следующего раунда' : 'Идёт партия', phase: lastPad.phase }));
       if (soon && isNew) toast(p.name + ' играет со следующего раунда');
       if (inParty && inParty.place && (party.phase === 'results' || party.phase === 'scores')) {
         host.send(p, { t: 'result', place: inParty.place, points: inParty.lastPoints, total: inParty.total, of: party.players.length });
@@ -447,6 +449,7 @@
         if (EMOTES[msg.id]) {
           a.emote = EMOTES[msg.id];
           a.emoteT = 2.6;
+          if (party && party.active) party.cheer(p.pid, a.emote);
           play('emote', { vol: 0.5 });
           if (msg.id === 'love') burst('hearts', a.body.x, a.body.y - JR, { n: 6 });
           if (msg.id === 'go' || msg.id === 'lol') celebrate(a);
@@ -644,13 +647,16 @@
     return window.ZH && ZH.games ? ZH.games.map((g) => ({ id: g.id, name: g.name })) : [];
   }
 
+  let mode = 'party';   // что начнётся из лобби: 'party' — вечеринка, 'cup' — турнир
+
   function go(s) {
+    if (s === 'cup') { mode = 'cup'; s = 'lobby'; } else if (s === 'lobby' && screen === 'title') mode = 'party';
     if (s === 'settings' || s === 'howto' || s === 'games') back = screen === 'lobby' ? 'lobby' : 'title';
     if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
     if (s !== 'game' && paused) { paused = false; renderPause(); sendPause(); }
     screen = s;
     document.body.dataset.screen = s;
-    if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
+    if (s === 'lobby') { allReadyShown = false; checkAllReady(); renderGuests(); }
     if (s === 'game') { clearTimeout(toastTimer); $('toast').hidden = true; }
     for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
     held.clear();
@@ -679,8 +685,9 @@
     if (!party || !window.ZH || !ZH.games.length) { go('oven'); return; }
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
+    const cup = !games && mode === 'cup';
     const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay });
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay, cup });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
@@ -765,7 +772,7 @@
     box.querySelector('h2').textContent = pauseView === 'settings' ? 'Настройки' : 'Пауза';
     box.querySelector('.muted').textContent = pauseView === 'settings'
       ? 'Меняются сразу, игра ждёт'
-      : (party && party.def ? 'Раунд ' + party.round + ' из ' + party.rounds + ': ' + party.def.name : 'Игра ждёт');
+      : (party && party.def ? party._roundLabel(party.round) + ': ' + party.def.name : 'Игра ждёт');
     const list = box.querySelector('.pause-list');
     items.forEach((it, i) => {
       const b = document.createElement('button');
@@ -929,9 +936,10 @@
           '<li>Наведи камеру телефона на QR-код справа. Или открой адрес с чека и введи код.</li>' +
           '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
           '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
-          '<li>Нажми «Готов». Когда готовы все, нажми «Начать» на компьютере: меню, настройки и пауза есть только там.</li>' +
+          '<li>Нажми «Готов». Начать игру и открыть меню можно только на компьютере.</li>' +
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
-          '<li>Мышкой можно схватить любое желе на столе и бросить.</li>' +
+          '<li>«Турнир» — пары на вылет, остальные болеют.</li>' +
+          '<li>Любое желе можно схватить мышкой и бросить.</li>' +
           '<li>Нет телефона? Нажми «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
         '</ol>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
@@ -988,6 +996,7 @@
 
   // список гостей на дверце
   function renderGuests() {
+    $('guests').querySelector('h2').textContent = mode === 'cup' ? 'Турнир' : 'Гости';
     const ul = $('guest-list');
     ul.innerHTML = '';
     const list = [...actors.values()].filter((a) => a.player);

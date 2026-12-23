@@ -330,14 +330,17 @@
     if (phase === 'setgo') return 'Дубль ' + (this.set.no + (this.phase === 'set' ? 1 : 0));
     if (phase === 'awards') return 'Награды!';
     if (phase === 'final') return 'Итоги!';
-    if (phase === 'vote') return 'Раунд ' + (this.round + 1) + ' из ' + this.rounds;
-    return 'Раунд ' + (this.round) + ' из ' + this.rounds;
+    return this._roundLabel(this.round + (phase === 'vote' ? 1 : 0));
   };
+  // подписи и сообщения, которые турнир (js/cup.js) заменяет своими
+  Party.prototype._roundLabel = function (n) { return 'Раунд ' + n + ' из ' + this.rounds; };
+  Party.prototype._scoreText = function (p) { return p.total + ' очк.'; };
+  Party.prototype._resultMsg = function (p) { return { t: 'result', place: p.place, points: p.lastPoints, total: p.total, of: this.players.length }; };
 
   // закрыть экран вареньем перед сменой: when — сколько секунд осталось до конца фазы
   Party.prototype._curtainIn = function (left, nextPhase) {
     if (left > CUR_IN || (this.curtain && !this.curtain.out)) return;
-    const label = nextPhase === 'intro' ? 'Раунд ' + (this.round + 1) + ' из ' + this.rounds : this._curtainLabel(nextPhase);
+    const label = nextPhase === 'intro' ? this._roundLabel(this.round + 1) : this._curtainLabel(nextPhase);
     // одиночная игра из книги: сразу итоги, без надписи про раунды
     const nextDef = nextPhase === 'intro' ? this.queue[this.round] : null;
     const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : nextPhase === 'setgo' ? this.def.name + ', ещё раз' : '';
@@ -530,7 +533,7 @@
       this._sfx('fanfare', { vol: 0.6 });
       for (const p of this.players) {
         if (p.bot || !this.h.sendTo) continue;
-        this.h.sendTo(p.id, { t: 'result', place: p.place, points: p.lastPoints, total: p.total, of: this.players.length });
+        this.h.sendTo(p.id, this._resultMsg(p));
       }
     } else if (phase === 'scores') {
       this._sfx('blip', { vol: 0.5 });
@@ -567,8 +570,11 @@
   Party.prototype._finishRound = function (order) {
     if (this.phase !== 'play') return;
     let groups = normalizeOrder(order, this.players);
-    if (this._takeSet(groups)) return;
-    groups = this._setsTotal(groups);
+    if (!this._sudden) {
+      if (this._takeSet(groups)) return;
+      groups = this._setsTotal(groups);
+    }
+    if (this.cup && this._cupTie(groups)) return;
     // командные игры: очки за место команды, а не за число людей в ней (победители 5, проигравшие 2, ничья — по 3)
     const team = !!(this.def && this.def.team);
     let place = 1;
@@ -753,6 +759,7 @@
       }
       if (this.t >= T.final) { this.stop(); if (this.h.onEnd) this.h.onEnd(); }
     }
+    if (this.cup) this._updateCup(dt);
     if (this.curtain) {
       this.curtain.t += dt;
       if (this.curtain.out && this.curtain.t > CUR_HOLD + CUR_OUT) this.curtain = null;
@@ -764,7 +771,7 @@
   Party.prototype.draw = function (ctx) {
     if (!this.active) return;
     const ph = this.phase;
-    const inGame = (ph === 'intro' || ph === 'play' || ph === 'results' || ph === 'set' || ph === 'setgo') && this.game;
+    const inGame = (ph === 'intro' || ph === 'play' || ph === 'results' || ph === 'set' || ph === 'setgo' || ph === 'sudden') && this.game;
     const is3d = !!(inGame && this.def && this.def.dim === '3d' && this.G && this.G._scene);
     if (window.STAGE3D) {
       STAGE3D.show(is3d);
@@ -787,6 +794,7 @@
     if (ph === 'scores') this._drawScores(ctx);
     if (ph === 'awards') this._drawAwards(ctx);
     if (ph === 'final') this._drawFinal(ctx);
+    if (this.cup) this._drawCup(ctx);
     if (this.curtain) this._drawCurtain(ctx);
   };
 
@@ -963,7 +971,7 @@
       if (hurry && sec !== this._hurrySec && sec > 0) { this._hurrySec = sec; this._sfx('tick', { vol: 0.35, pitch: 1.3 }); }
     }
     // раунд
-    const rl = 'Раунд ' + this.round + ' из ' + this.rounds + (this.set && this.set.no > 1 ? ', дубль ' + this.set.no : '');
+    const rl = this._roundLabel(this.round) + (this.set && this.set.no > 1 ? ', дубль ' + this.set.no : '');
     ctx.font = '22px Pangolin, cursive';
     draw.panel(ctx, 16, 18, ctx.measureText(rl).width + 32, 40, { r: 12, fill: '#FFF8E7', lw: 3, shadow: false });
     draw.text(ctx, rl, 32, 39, { size: 22, align: 'left', font: 'hand' });
@@ -1000,7 +1008,7 @@
     ctx.strokeStyle = 'rgba(77,107,254,0.18)'; ctx.lineWidth = 2;
     for (let y = -130; y < 210; y += 44) { ctx.beginPath(); ctx.moveTo(-470, y); ctx.lineTo(470, y); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(215,38,61,0.35)'; ctx.beginPath(); ctx.moveTo(-400, -215); ctx.lineTo(-400, 215); ctx.stroke();
-    draw.text(ctx, 'Раунд ' + this.round + ' из ' + this.rounds, -360, -170, { size: 26, font: 'hand', align: 'left', color: '#5D4E6D' });
+    draw.text(ctx, this._roundLabel(this.round), -360, -170, { size: 26, font: 'hand', align: 'left', color: '#5D4E6D' });
     const map = d.maps && this.G && d.maps.find((m) => m.id === this.G.map);
     if (map) draw.text(ctx, 'Карта: ' + map.name, 440, -170, { size: 26, font: 'hand', align: 'right', color: CLOTH });
     if (d.dim === '3d') {
@@ -1260,8 +1268,8 @@
       ctx.restore();
     }
     // зрители
-    const n = this.players.length, gap = Math.min(150, 1080 / n);   // слева внизу кнопки «Пауза» и «Пропустить»
-    this.players.forEach((p, i) => {
+    const crowd = this.cup ? this.cup.all : this.players, n = crowd.length, gap = Math.min(150, 1080 / n);   // слева внизу кнопки «Пауза» и «Пропустить»
+    crowd.forEach((p, i) => {
       const hero = p === M.who, x = 1010 + (i - (n - 1) / 2) * gap;
       draw.portrait(ctx, p.look, x, 852 - Math.abs(Math.sin(t * (hero ? 9 : 3.2) + i * 1.7)) * (hero ? 26 : 5), 86, t + i);
     });
@@ -1284,7 +1292,7 @@
     // линейки карточки рецепта
     ctx.strokeStyle = 'rgba(77,107,254,0.16)'; ctx.lineWidth = 2;
     for (let y = y0 + 110; y < y0 + h - 10; y += rh) { ctx.beginPath(); ctx.moveTo(VW / 2 - W2 + 10, y); ctx.lineTo(VW / 2 + W2 - 10, y); ctx.stroke(); }
-    draw.text(ctx, 'Итоги раунда' + (this.twist ? ' — ' + TWISTS[this.twist].name.toLowerCase() : ''), VW / 2, y0 + 34, { size: 24, font: 'hand', color: '#5D4E6D' });
+    draw.text(ctx, (this.cup ? 'Итоги матча' : 'Итоги раунда') + (this.twist ? ' — ' + TWISTS[this.twist].name.toLowerCase() : ''), VW / 2, y0 + 34, { size: 24, font: 'hand', color: '#5D4E6D' });
     draw.text(ctx, this.def.name, VW / 2, y0 + 74, { size: 40 });
     rows.forEach((p, i) => {
       const y = y0 + 110 + i * rh + rh / 2;
@@ -1324,7 +1332,7 @@
         }
         ctx.restore();
       } else {
-        draw.text(ctx, '0', VW / 2 + W2 - 80, y + 2, { size: 26, color: 'rgba(43,26,61,0.35)' });
+        if (!this.cup) draw.text(ctx, '0', VW / 2 + W2 - 80, y + 2, { size: 26, color: 'rgba(43,26,61,0.35)' });
       }
       ctx.restore();
     });
@@ -1419,7 +1427,7 @@
         draw.portrait(ctx, p.look, x, 820 - h - sz / 2 - 5 + bob, sz, this.time + i + j);
         const ny = 820 - h - sz - 30 - (j % 2) * (group.length > 2 ? 40 : 0);
         draw.text(ctx, p.name, x, ny, { size: group.length > 1 ? 28 : 34, font: 'hand' });
-        draw.text(ctx, p.total + ' очк.', x, ny - 34, { size: 22, color: '#5D4E6D' });
+        draw.text(ctx, this._scoreText(p), x, ny - 34, { size: 22, color: '#5D4E6D' });
       });
     });
     // остальные места — строкой магнитов внизу
@@ -1428,9 +1436,9 @@
       const a = ease((this.t - 2.4) / 0.5);
       if (a > 0) {
         ctx.globalAlpha = a;
-        const cw2 = Math.min(220, 1400 / rest.length);
+        const cw2 = Math.min(220, 1130 / rest.length);
         rest.forEach((p, i) => {
-          const x = VW / 2 + (i - (rest.length - 1) / 2) * cw2;
+          const x = 1010 + (i - (rest.length - 1) / 2) * cw2;   // слева — кнопки
           draw.panel(ctx, x - cw2 / 2 + 8, 834, cw2 - 16, 56, { r: 14, fill: PAPER, lw: 3, shadow: false });
           draw.text(ctx, String(p.finalPlace), x - cw2 / 2 + 30, 863, { size: 22, color: '#5D4E6D' });
           draw.portrait(ctx, p.look, x - cw2 / 2 + 70, 862, 40, this.time + i);
@@ -1648,4 +1656,6 @@
     party._outSeq = 0;
     return G;
   }
+  // для турнира (js/cup.js)
+  ZH.kit = { draw, T, INK, PAPER, CLOTH, clamp, rand, pick, shuffle, ease, popEase, drawCrown, thumb, freshFirst, freshMaps };
 })();
