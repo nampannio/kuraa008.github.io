@@ -1445,7 +1445,9 @@
     var tagFs = Math.max(14, r * 0.5), cvs = ctx.canvas;
     if (PK && cvs) tagFs = Math.max(tagFs, Math.min(34, 21 * Math.min(cvs.width / 1600, cvs.height / 900) / PK));
     ctx.globalAlpha = A * tagA;
-    if (tagA > 0.01) {
+    if (tagA > 0.01 && o.tags) {   // отложить: имена всех рисует Jelly.drawTags
+      if ((o.name != null && o.name !== '') || o.ready || this._emote) o.tags.push({ J: this, m: ctx.getTransform(), a: A * tagA, name: o.name != null ? String(o.name) : '', ready: !!o.ready, cx: cx, top: top, headTop: headTop, fs: tagFs, r: r, tilt: -0.05 + this.lean * 0.25 });
+    } else if (tagA > 0.01) {
       if (o.name != null && o.name !== '') {
         top = drawTag(ctx, String(o.name), cx, top, headTop, tagFs, !!o.ready, -0.05 + this.lean * 0.25) - r * 0.12;
       } else if (o.ready) {
@@ -1674,6 +1676,47 @@
 
   // возвращает y верхнего края бирки
   var tagW = new Map();
+  // Имена одной пачкой: поверх желеек; что налезло — плавно поднимается над соседом, ниточка тянется следом.
+  Jelly.drawTags = function (ctx, list) {
+    var now = performance.now(), put = [], i, j, q, k;
+    for (i = 0; i < list.length; i++) {
+      q = list[i]; k = q.m.d || 1;
+      if (q.name) {
+        var key = q.fs + '|' + q.name;
+        q.tw = tagW.get(key);
+        if (q.tw === undefined) { ctx.font = q.fs + 'px ' + FONT; q.tw = ctx.measureText(q.name).width; }
+        q.w = (q.tw + q.fs * (q.ready ? 2.4 : 1.7)) * k; q.h = q.fs * 1.7 * k;
+      } else { q.w = q.r * k; q.h = q.r * 0.65 * k; }
+      q.X = q.m.a * q.cx + q.m.e; q.Y = q.m.d * q.top + q.m.f;
+    }
+    // порядок по кругу постоянный (кто раньше в списке, тот на месте) — ярлычки не мечутся
+    for (i = 0; i < list.length; i++) {
+      q = list[i]; q.up = 0;
+      for (var pass = 0; pass < 8; pass++) {
+        var hit = false;
+        for (j = 0; j < put.length; j++) {
+          var b = put[j], y = q.Y - q.up, by = b.Y - b.up;
+          if (Math.abs(q.X - b.X) < (q.w + b.w) / 2 && y - q.h < by && by - b.h < y) { q.up = q.Y - (by - b.h) + 1; hit = true; }
+        }
+        if (!hit) break;
+      }
+      if (q.Y - q.up - q.h < 0) q.up = Math.max(0, q.Y - q.h);   // не выше края экрана
+      put.push(q);
+    }
+    for (i = 0; i < list.length; i++) {
+      q = list[i]; k = q.m.d || 1;
+      var J = q.J, dt = Math.min(0.1, (now - (J._tagT || now)) / 1000), up = q.up / k;
+      J._tagUp = J._tagUp == null ? up : J._tagUp + (up - J._tagUp) * (1 - Math.exp(-dt * 14)); J._tagT = now;
+      if (Math.abs(up - J._tagUp) < 0.3) J._tagUp = up;
+      var top = q.top - J._tagUp, r = q.r;
+      ctx.save(); ctx.setTransform(q.m); ctx.globalAlpha = q.a; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      if (q.name) top = drawTag(ctx, q.name, q.cx, top, q.headTop, q.fs, q.ready, q.tilt) - r * 0.12;
+      else if (q.ready) { drawCheck(ctx, q.cx, top - r * 0.3, q.fs * 0.62); top -= r * 0.65; }
+      if (J._emote) drawBubble(ctx, String(J._emote), q.cx, top, Math.max(15, r * 0.56), backOut(clamp(J._emoteAge / 0.22, 0, 1)), J.t);
+      ctx.restore();
+    }
+  };
+
   function drawTag(ctx, text, cx, bottom, headTop, fs, ready, tilt) {
     var font = fs + 'px ' + FONT, tw, fr = PK && fontReady(font, text);
     var key = fs + '|' + text;

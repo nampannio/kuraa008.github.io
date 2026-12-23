@@ -2201,7 +2201,69 @@
   }
 
   // большая кухня: пол-плитка, три стены, окно со светом, шкафчики, холодильник. Центр пола — (0,0,0).
+  /* ---------- Новый год на 3D-кухне: снег за окном, гирлянды, ёлка, подарки ---------- */
+  function winterTex() {
+    var c = cnv(256, 160), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 160), i;
+    g.addColorStop(0, '#7FB2EA'); g.addColorStop(0.7, '#D6EBFF'); x.fillStyle = g; x.fillRect(0, 0, 256, 160);
+    x.fillStyle = '#EAF4FF'; ell(x, 60, 170, 130, 58); x.fill(); x.fillStyle = '#FFFFFF'; ell(x, 200, 176, 130, 52); x.fill();
+    [[40, 122, 34], [92, 118, 24], [170, 132, 40], [222, 126, 28]].forEach(function (f) {
+      for (i = 0; i < 3; i++) {
+        var y = f[1] - f[2] * 0.42 * i, w = f[2] * (0.5 - i * 0.12);
+        x.beginPath(); x.moveTo(f[0] - w, y); x.lineTo(f[0], y - f[2] * 0.62); x.lineTo(f[0] + w, y); x.closePath(); x.fillStyle = i % 2 ? '#4FB286' : '#3F9E76'; x.fill();
+      }
+    });
+    return ctex(c);
+  }
+  function snowTex() {
+    var c = cnv(128, 128), x = c.getContext('2d'); x.fillStyle = '#FFFFFF';
+    for (var i = 0; i < 26; i++) { circ(x, rnd(6, 122), 5 + i * 4.6, 1.4 + (i % 4) * 0.7); x.fill(); }
+    var t = ctex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  var NYC = ['#FF4F79', '#FFC93C', '#37D0A0', '#5B7BFF', '#FF8A3D', '#B36BE8'];
+  function newYearRoom(G, r) {
+    var W = r.W, D = r.D, z0 = -D / 2, wire = [], lamps = [[], []], n = 0, i, j;
+    function swag(x0, x1, y, z, sag, cnt) {   // провод дугой и лампочки на нём
+      var p = [];
+      for (i = 0; i <= 8; i++) p.push([x0 + (x1 - x0) * i / 8, y - sag * 4 * (i / 8) * (1 - i / 8), z]);
+      wire.push(P(tube(p, 0.05, 14, 5), '#3F8F62'));
+      for (i = 0; i < cnt; i++) { var u = (i + 0.5) / cnt; lamps[n % 2].push(P(sphere(0.19, 8, 6), NYC[n % 6], [x0 + (x1 - x0) * u, y - sag * 4 * u * (1 - u) - 0.2, z + 0.06], null, [1, 1.35, 1])); n++; }
+    }
+    var k = Math.max(2, Math.round(r.cw / 6));
+    for (j = 0; j < k; j++) swag(r.cx - r.cw / 2 + j * r.cw / k, r.cx - r.cw / 2 + (j + 1) * r.cw / k, r.ch - 0.1, z0 + r.cd + 0.45, 0.8, 6);   // по краю тумб
+    k = Math.max(3, Math.round(W / 9));
+    for (j = 0; j < k; j++) swag(-W / 2 + j * W / k, -W / 2 + (j + 1) * W / k, r.H * 0.62 - 0.1, z0 + 0.45, 0.9, 7);                         // по рейке на стене
+    // ёлка между окном и холодильником
+    var S = D < 20 ? 0.68 : 1, tx = W / 2 - 8.3, tz = z0 + 2.3 * S;   // в узкой комнате (драка) ёлка меньше и у самой стены
+    var T = [P(cyl(0.35, 0.4, 0.9, 10), WOOD_D, [tx, 0.45 * S, tz], null, S), P(cyl(0.9, 0.7, 0.7, 16), CLOTH, [tx, 0.35 * S, tz], null, S)];
+    for (i = 0; i < 4; i++) {
+      T.push(P(cone(2 - i * 0.42, 2.3, 18), i % 2 ? '#43B581' : '#349A6B', [tx, (1.9 + i * 1.25) * S, tz], null, S));
+      T.push(P(torus(1.86 - i * 0.42, 0.13, 6, 18), '#FFFFFF', [tx, (0.86 + i * 1.25) * S, tz], [PI / 2, 0, 0], S));
+      for (j = 0; j < 6 - i; j++) { var a = j * TAU / (6 - i) + i * 0.7, rr = (1.45 - i * 0.36) * S; lamps[n % 2].push(P(sphere(0.2 * S, 10, 8), NYC[n % 6], [tx + Math.cos(a) * rr, (1.55 + i * 1.25) * S, tz + Math.sin(a) * rr])); n++; }
+    }
+    T.push(P(starGeom(0.75, 0.34, 0.25), GOLD, [tx, 7.3 * S, tz + 0.05], null, S));
+    // подарки у ёлки и у тумб
+    var B = [[tx - 2.5, z0 + 3.2, 1.3, '#FF6F91', 0.3], [tx - 1.5, z0 + 3.9, 0.85, '#5B7BFF', -0.4], [-W / 2 + 4.2, z0 + 4.1, 1.05, '#37D0A0', 0.25], [-W / 2 + 5.6, z0 + 4.2, 0.8, '#FFC93C', -0.3]];
+    B.forEach(function (b) {
+      var s = b[2], c = Math.cos(b[4]), e = Math.sin(b[4]);
+      T.push(P(rbox(s, s * 0.85, s, 0.1, 2), b[3], [b[0], s * 0.425, b[1]], [0, b[4], 0]));
+      T.push(P(rbox(s * 1.03, s * 0.88, s * 0.2, 0.03, 1), '#FFF6E0', [b[0], s * 0.44, b[1]], [0, b[4], 0]), P(rbox(s * 0.2, s * 0.88, s * 1.03, 0.03, 1), '#FFF6E0', [b[0], s * 0.44, b[1]], [0, b[4], 0]));
+      [-1, 1].forEach(function (q) { T.push(P(torus(s * 0.17, s * 0.055, 6, 14), '#FFF6E0', [b[0] + q * c * s * 0.17, s * 0.98, b[1] - q * e * s * 0.17], [0.5, b[4], 0])); });
+    });
+    G.add(build(T, { outline: 0.05 }), build(wire, { outline: false, cast: false }));
+    lamps.forEach(function (list, half) {   // две половины лампочек горят по очереди
+      var m = build(list, { mat: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), outline: 0.035, cast: false, receive: false });
+      m.onBeforeRender = function () { m.material.color.setScalar(Math.floor(performance.now() / 700) % 2 === half ? 1.25 : 0.55); };
+      G.add(m);
+    });
+    // снег за окном: одна картинка едет вниз
+    var st = snowTex(), sn = new THREE.Mesh(new THREE.PlaneGeometry(r.ww, r.wh), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+    st.repeat.set(2.4, 1.5); sn.position.set(r.wx, r.wy, z0 + 0.09);
+    sn.onBeforeRender = function () { var t = performance.now() / 1000; st.offset.set(Math.sin(t * 0.5) * 0.04, (t * 0.16) % 1); };
+    G.add(sn);
+  }
+
   function kitchenRoom(o) {
+    var ny = !!window.BACKDROP && BACKDROP.season === 'ny';
     o = o || {};
     var W = o.w || 60, D = o.d || 40, Hh = o.h || 16, G = grp('kitchenRoom'), solids = [];
     var floorM = lit({ map: tilesTex().clone(), roughness: 0.7 });
@@ -2243,7 +2305,7 @@
     var skyC = cnv(4, 128), sx = skyC.getContext('2d'), sg = sx.createLinearGradient(0, 0, 0, 128);
     sg.addColorStop(0, '#8FD3FF'); sg.addColorStop(0.7, '#DDF3FF'); sg.addColorStop(1, '#FFF4D0');
     sx.fillStyle = sg; sx.fillRect(0, 0, 4, 128);
-    var glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshBasicMaterial({ map: ctex(skyC), toneMapped: false, fog: false }));
+    var glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshBasicMaterial({ map: ny ? winterTex() : ctex(skyC), toneMapped: false, fog: false }));
     glass.position.set(wx, wy, -D / 2 + 0.05); G.add(glass);
     var fr = [P(rbox(ww + 0.8, 0.5, 0.5, 0.15, 2), '#FFFFFF', [wx, wy + wh / 2, -D / 2 + 0.2]), P(rbox(ww + 1.4, 0.5, 1.2, 0.15, 2), '#FFFFFF', [wx, wy - wh / 2, -D / 2 + 0.5]),
       P(rbox(0.5, wh, 0.5, 0.15, 2), '#FFFFFF', [wx - ww / 2, wy, -D / 2 + 0.2]), P(rbox(0.5, wh, 0.5, 0.15, 2), '#FFFFFF', [wx + ww / 2, wy, -D / 2 + 0.2]),
@@ -2294,6 +2356,7 @@
     shelf.push(P(rbox(0.1, 1.1, 0.14, 0.05, 1), PLUM, [-W / 2 + 0.5, Hh * 0.78 + 0.45, -D * 0.2]));
     shelf.push(P(rbox(0.1, 0.14, 0.8, 0.05, 1), PLUM, [-W / 2 + 0.5, Hh * 0.78, -D * 0.2 + 0.35]));
     G.add(build(shelf, { outline: 0.05 }));
+    if (ny) newYearRoom(G, { W: W, D: D, H: Hh, cx: cx, cw: cw, ch: ch, cd: cd, wx: wx, wy: wy, ww: ww, wh: wh });
     G.userData.solids = solids; G.userData.size = { w: W, d: D, h: Hh };
     return G;
   }

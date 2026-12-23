@@ -1083,7 +1083,7 @@
             if (d.lagT > 0.5) D.text(ctx, '…', x + 14, y + 34, { size: 22 });
           }
           // полоска трассы с портретами
-          const bx0 = 380, bx1 = 1220, by = 862;
+          const bx0 = 490, bx1 = 1530, by = 862;   // правее кнопок «Пауза» и «Пропустить»
           D.panel(ctx, bx0 - 30, by - 22, bx1 - bx0 + 60, 44, { r: 22, fill: '#FFFFFF', lw: 3, shadow: false });
           const fx2 = (x) => bx0 + (bx1 - bx0) * clamp((x - START_X) / (finishX - START_X), 0, 1);
           ctx.fillStyle = '#FFE9A8'; D.rr(ctx, bx0, by - 6, bx1 - bx0, 12, 6); ctx.fill();

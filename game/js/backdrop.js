@@ -723,6 +723,32 @@
     }
     c.fill(); c.restore();
   }
+  // в играх: гирлянда по верхнему краю экрана. Две готовые картинки (горят чётные / нечётные), на кадр — пара drawImage
+  const GW = 1600, GH = 48, strips = [];
+  let stripK = 0;
+  function gameGarland(c, t) {
+    if (BACKDROP.season !== 'ny') return;
+    const m = c.getTransform(), k = Math.min(2, Math.max(0.5, Math.round(m.a * 4) / 4));
+    if (k !== stripK) {
+      stripK = k;
+      for (let n = 0; n < 2; n++) {
+        const cv = strips[n] || (strips[n] = document.createElement('canvas'));
+        cv.width = GW * k; cv.height = GH * k;
+        const g = cv.getContext('2d'); g.scale(k, k);
+        g.beginPath();
+        for (let i = 0; i < 8; i++) { g.moveTo(i * 200, -2); g.quadraticCurveTo(i * 200 + 100, 46, i * 200 + 200, -2); }
+        g.lineWidth = 3; g.strokeStyle = '#5E9470'; g.stroke();
+        for (let i = 0; i < 48; i++) {
+          const u = (i % 6 + 0.5) / 6, x = Math.floor(i / 6) * 200 + u * 200, y = -2 + 96 * u * (1 - u) + 9, on = i % 2 === n, col = ['#FF5C7A', '#FFC93C', '#4ECDA4', '#5B7BFF', '#FF8A3D', '#B36BE8'][i % 6];
+          if (on) { g.globalAlpha = 0.3; g.fillStyle = col; circle(g, x, y + 1, 14); g.fill(); g.globalAlpha = 1; }
+          g.beginPath(); g.ellipse(x, y, 6, 8.5, 0, 0, Math.PI * 2); g.fillStyle = col; g.fill(); g.lineWidth = 2; g.strokeStyle = '#2B1A3D'; g.stroke();
+          if (on) { g.fillStyle = '#FFF6D8'; g.beginPath(); g.ellipse(x - 0.5, y, 3, 5, 0, 0, Math.PI * 2); g.fill(); }
+        }
+      }
+    }
+    const y0 = -m.f / m.d, x0 = -m.e / m.a, x1 = x0 + c.canvas.width / m.a, im = strips[Math.floor(t * 1.4) & 1];
+    for (let x = x0 < 0 ? -GW : 0; x < x1; x += GW) if (x + GW > x0) c.drawImage(im, x, y0, GW, GH);
+  }
   // с 15 декабря по 14 января
   function isNewYear(d) { d = d || new Date(); const m = d.getMonth(), n = d.getDate(); return (m === 11 && n >= 15) || (m === 0 && n <= 14); }
 
@@ -838,7 +864,7 @@
   }
 
   const BACKDROP = {
-    apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive,
+    apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive, gameGarland,
     setSeason(s) { s = s || null; if (s === BACKDROP.season) return; BACKDROP.season = s; refresh(true); if (s && document.fonts) Promise.all([document.fonts.load('40px "Dela Gothic One"', '1'), document.fonts.load('18px Pangolin', 'д')]).then(() => refresh(true), () => {}); },
   };
   window.BACKDROP = BACKDROP;

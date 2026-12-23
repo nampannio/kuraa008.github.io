@@ -29,7 +29,7 @@ ZH.registerGame({
 
     function layout() {
       n = Math.max(1, G.players.length);
-      const avail = 722;
+      const avail = 664;
       laneH = Math.min(124, avail / n);
       top0 = 158 + (avail - laneH * n) / 2;
       r = Math.max(24, Math.min(44, Math.floor(laneH * 0.36)));

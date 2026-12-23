@@ -319,6 +319,7 @@ body.has-kb #kb-join { display: none; }
 /* ---------- пауза во время партии ---------- */
 #gamebtns {
   position: fixed;
+  transform-origin: 0 100%;
   left: 14px;
   bottom: 14px;
   z-index: 6;

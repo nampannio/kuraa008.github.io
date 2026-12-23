@@ -1525,7 +1525,7 @@
     letters.forEach(drawLetter);
     drawBall();
 
-    const list = [...actors.values()].sort((a, b) => (b.offline - a.offline));
+    const list = [...actors.values()].sort((a, b) => (b.offline - a.offline)), tags = [];
     for (const a of list) {
       try {
         a.jelly.draw(ctx, {
@@ -1533,10 +1533,11 @@
           alpha: a.offline ? 0.4 : 1,
           emote: a.emote,
           ready: a.ready && !a.offline,
-          scale: 1,
+          scale: 1, tags,
         });
       } catch (e) { /* художник ещё рисует */ }
     }
+    if (window.Jelly && Jelly.drawTags) Jelly.drawTags(ctx, tags);   // имена поверх всех и без наложений
     if (fun) fun.drawFront(ctx);
     if (fx) try { fx.draw(ctx); } catch (e) {}
   }
@@ -1573,6 +1574,7 @@
     door.style.height = DOOR.h + 'px';
     door.style.transform = 'scale(' + S + ')';
     // приглашение — над холодильником, кнопка клавиатуры — на передней доске стола
+    $('gamebtns').style.transform = 'scale(' + Math.max(0.6, S) + ')';   // кнопки растут вместе с полем и не лезут на счёт
     const at = (id, x, y, r) => { const s = $(id).style; s.left = (OX + x * S) + 'px'; s.top = (OY + y * S) + 'px'; s.transform = 'scale(' + S + ') rotate(' + r + 'deg)'; };
     $('join').style.width = '386px'; $('join').style.height = '234px';
     at('join', 24, 8, -0.6);

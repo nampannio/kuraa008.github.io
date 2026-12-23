@@ -1077,7 +1077,7 @@
       }
       function drawCards(ctx) {
         var n = G.players.length; if (!n) return;
-        var cw = Math.min(200, 1560 / n), x0 = 800 - cw * n / 2, y = 900 - 80;
+        var cw = Math.min(200, 1140 / n), x0 = 1016 - cw * n / 2, y = 900 - 80, sm = cw < 165, tx = sm ? 54 : 74;   // правее кнопок «Пауза» и «Пропустить»
         for (var i = 0; i < n; i++) {
           var p = G.players[i], d = p.data, x = x0 + i * cw;
           if (!d.J) continue;
@@ -1085,16 +1085,16 @@
           ctx.globalAlpha = p.out ? 0.45 : 1;
           G.draw.panel(ctx, x + 5, y, cw - 10, 68, { r: 14, fill: '#FFF8E7', lw: 3, shadow: true });
           ctx.fillStyle = p.color; G.draw.rr(ctx, x + 9, y + 4, 8, 60, 4); ctx.fill();
-          G.draw.portrait(ctx, p.look, x + 44, y + 34, 50, G.time + i);
-          var name = p.name.length > 9 && cw < 170 ? p.name.slice(0, 8) + '…' : p.name;
-          G.draw.text(ctx, name, x + 74, y + 18, { size: 18, font: 'hand', align: 'left' });
-          for (var k = 0; k < LIVES; k++) drawCherry(ctx, x + 79 + k * 14, y + 49, 4.6, k < d.lives);
+          G.draw.portrait(ctx, p.look, x + (sm ? 35 : 44), y + (sm ? 27 : 34), sm ? 34 : 50, G.time + i);
+          var name = p.name.length > 9 && cw < 175 ? p.name.slice(0, 8) + '…' : p.name;
+          G.draw.text(ctx, name, x + tx, y + 18, { size: sm ? 16 : 18, font: 'hand', align: 'left' });
+          for (var k = 0; k < LIVES; k++) drawCherry(ctx, sm ? x + 25 + k * 11 : x + 79 + k * 14, y + (sm ? 57 : 49), sm ? 4 : 4.6, k < d.lives);
           if (p.out) G.draw.text(ctx, 'выбыл', x + cw - 16, y + 44, { size: 22, font: 'hand', align: 'right', color: CLOTH });
           else if (d.ko) G.draw.text(ctx, 'летит…', x + cw - 16, y + 44, { size: 20, font: 'hand', align: 'right', color: '#9B5DE5' });
           else {
             var ps = 1 + d.pctPop * 0.35;
             ctx.save(); ctx.translate(x + cw - 16, y + 44); ctx.scale(ps, ps);
-            G.draw.text(ctx, Math.round(d.pct) + '%', 0, 0, { size: d.pct >= 99.5 ? 19 : 22, align: 'right', color: pctColor(d.pct), outline: 5 });
+            G.draw.text(ctx, Math.round(d.pct) + '%', 0, 0, { size: (d.pct >= 99.5 ? 19 : 22) - (sm ? 2 : 0), align: 'right', color: pctColor(d.pct), outline: 5 });
             ctx.restore();
             if (d.pin > 0) drawIcon(ctx, 'pin', x + cw - 30, y + 14, 0.6);
             if (d.chili > 0) drawIcon(ctx, 'chili', x + cw - 58, y + 14, 0.7);

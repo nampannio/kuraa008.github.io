@@ -210,6 +210,7 @@
     const names = shuffle(BOT_NAMES);
     for (let i = 0; i < nb; i++) {
       const look = ownFlavor(window.WARDROBE ? WARDROBE.randomLook() : {}, used, true);
+      if (window.BACKDROP && BACKDROP.season === 'ny' && Math.random() < 0.6) look.hat = pick(['santa', 'antlers', 'tree']);   // боты наряжаются
       this.players.push(this._makePlayer('bot' + i, names[i % names.length], look, true));
     }
     this.setLevel(opts.botLevel);
@@ -856,6 +857,7 @@
       if (is3d) STAGE3D.render(this.G._scene, this.G._camera);
     }
     if (inGame) {
+      if (window.BACKDROP) BACKDROP.gameGarland(ctx, performance.now() / 1000);   // под счётом и табличками
       try { if (this.game.draw) this.game.draw(ctx); else if (!is3d) this.G.drawJellies(ctx); } catch (e) { console.error(e); }
       if (this.G && this.G.fx) this.G.fx.draw(ctx);
       if (this.G) this.G._drawPopups(ctx);
@@ -1061,13 +1063,13 @@
     }
     // очки игроков снизу, если игра на очки
     if (d.showScores) {
-      const n = this.players.length, cw = Math.min(190, 1500 / n);
-      const x0 = VW / 2 - (cw * n) / 2;
+      const n = this.players.length, cw = Math.min(180, 1136 / n);
+      const x0 = 1016 - (cw * n) / 2;   // правее кнопок «Пауза» и «Пропустить»
       this.players.forEach((p, i) => {
         const x = x0 + i * cw;
         draw.panel(ctx, x + 6, VH - 62, cw - 12, 50, { r: 12, fill: '#FFF', lw: 3, shadow: false });
         draw.portrait(ctx, p.look, x + 34, VH - 37, 36, this.time);
-        draw.text(ctx, String(p.score), x + cw - 30, VH - 36, { size: 28, align: 'right' });
+        draw.text(ctx, String(p.score), x + cw - (cw > 160 ? 30 : 22), VH - 36, { size: 28, align: 'right' });
       });
     }
   };
@@ -1665,13 +1667,14 @@
         if (!p.jelly) return;
         o = o || {};
         try {
-          p.jelly.draw(ctx, { name: o.name === false ? '' : (o.name || p.name), alpha: o.alpha != null ? o.alpha : (p.out ? 0.35 : 1), emote: o.emote || null, ready: false, scale: o.scale || 1 });
+          p.jelly.draw(ctx, { name: o.name === false ? '' : (o.name || p.name), alpha: o.alpha != null ? o.alpha : (p.out ? 0.35 : 1), emote: o.emote || null, ready: false, scale: o.scale || 1, tags: o.tags });
         } catch (e) {}
       },
       drawJellies(ctx, o) {
-        // выбывших рисуем первыми и бледно
-        const list = G.players.filter((p) => p.jelly).sort((a, b) => (b.out - a.out));
-        for (const p of list) if (!(o && o.skipOut && p.out)) G.drawJelly(ctx, p, o);
+        // выбывших рисуем первыми и бледно; имена — поверх всех желеек и без наложений
+        const list = G.players.filter((p) => p.jelly).sort((a, b) => (b.out - a.out)), tags = [];
+        for (const p of list) if (!(o && o.skipOut && p.out)) G.drawJelly(ctx, p, Object.assign({}, o, { tags }));
+        if (Jelly.drawTags) Jelly.drawTags(ctx, tags);
       },
 
       // выбыл (порядок выбывания идёт в итог)
