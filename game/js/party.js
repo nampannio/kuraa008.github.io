@@ -201,6 +201,7 @@
     const games = kept.length >= 3 ? kept : all;
     if (!games.length) return false;
     this.opts = opts;
+    this._key = Date.now().toString(36); this._facted = 0;
     const used = new Set();
     this.players = humans.map((h) => this._makeHuman(h, used));
     let nb = opts.bots === 'auto' || opts.bots == null ? Math.max(0, 4 - this.players.length) : (+opts.bots || 0);
@@ -389,7 +390,16 @@
   // подписи и сообщения, которые турнир (js/cup.js) заменяет своими
   Party.prototype._roundLabel = function (n) { return 'Раунд ' + n + ' из ' + this.rounds; };
   Party.prototype._scoreText = function (p) { return p.total + ' очк.'; };
-  Party.prototype._resultMsg = function (p) { return { t: 'result', place: p.place, points: p.lastPoints, total: p.total, of: this.players.length }; };
+  Party.prototype._resultMsg = function (p) { return { t: 'result', place: p.place, points: p.lastPoints, total: p.total, of: this.players.length, f: this._facts(p) }; };
+  // что было в раунде — телефону для альбома наклеек (js/stickers.js); за того, кто отошёл, играл бот — ему ничего
+  Party.prototype._facts = function (p, final) {
+    const key = this._key + (final ? '-end' : '-' + (this._facted = this._facted || 0));
+    if (final) return { k: key, cup: !!this.cup };
+    if (p.afk || p.offline) return undefined;
+    const d = this.def || {}, all = this.cup ? this.cup.all || this.players : this.players;
+    const g = this.ranking || [], tail = g.length > 1 ? g[g.length - 1] : [];
+    return { k: key, g: d.id, gn: (ZH.games || []).length, d3: d.dim === '3d', team: !!d.team, tw: this.twist || '', h: all.filter((q) => !q.bot && !q.offline).length, last: this.players.length > 2 && !d.team && tail.includes(p) };
+  };
 
   // закрыть экран вареньем перед сменой: when — сколько секунд осталось до конца фазы
   Party.prototype._curtainIn = function (left, nextPhase) {
@@ -614,7 +624,7 @@
       order.forEach((p, i) => {
         if (i > 0 && p.total < order[i - 1].total) place = i + 1;
         p.finalPlace = place;
-        if (!p.bot && this.h.sendTo) this.h.sendTo(p.id, { t: 'result', final: true, place, total: p.total, of: order.length });
+        if (!p.bot && this.h.sendTo) this.h.sendTo(p.id, { t: 'result', final: true, place, total: p.total, of: order.length, f: this._facts(p, true) });
       });
       this.finalFx = window.FX ? FX.create() : null;
     }
@@ -643,6 +653,7 @@
     this._tuneBots();
     this._applyTwist();
     this.ranking = groups;
+    this._facted++;
     const lastPlace = groups.length > 1 ? groups[groups.length - 1] : [];
     for (const p of this.players) {
       if (p.out) p.stats.outs++;
@@ -938,9 +949,9 @@
 
   const AWARDS = [
     { id: 'taps', title: 'Кнопкодав', color: '#FF4F79', min: 30, pick: 'max', note: (s) => plural(s.taps, 'нажатие', 'нажатия', 'нажатий') + ' за вечер' },
-    { id: 'dist', title: 'Непоседа', color: '#4D6BFE', min: 1500, pick: 'max', note: (s) => 'намотал ' + Math.round(s.dist / 100) + ' м по скатерти' },
-    { id: 'air', title: 'Летучее желе', color: '#2EC4B6', min: 4, pick: 'max', note: (s) => 'провёл в полёте ' + Math.round(s.air) + ' с' },
-    { id: 'outs', title: 'Ныряльщик в варенье', color: '#D7263D', min: 2, pick: 'max', note: (s) => plural(s.outs, 'раз', 'раза', 'раз') + ' улетал с поля' },
+    { id: 'dist', title: 'Непоседа', color: '#4D6BFE', min: 1500, pick: 'max', note: (s) => Math.round(s.dist / 100) + ' м пробежки по скатерти' },
+    { id: 'air', title: 'Летучее желе', color: '#2EC4B6', min: 4, pick: 'max', note: (s) => Math.round(s.air) + ' с в полёте' },
+    { id: 'outs', title: 'Ныряльщик в варенье', color: '#D7263D', min: 2, pick: 'max', note: (s) => plural(s.outs, 'раз', 'раза', 'раз') + ' за край поля' },
     { id: 'wins', title: 'Король раундов', color: '#FFD23F', min: 2, pick: 'max', note: (s) => plural(s.wins, 'победа', 'победы', 'побед') + ' в раундах' },
     { id: 'lasts', title: 'Утешительная вишенка', color: '#8EDB4F', min: 2, pick: 'max', note: (s) => plural(s.lasts, 'раз', 'раза', 'раз') + ' последний, но с улыбкой' },
     { id: 'taps', key: 'calm', title: 'Дзен-желе', color: '#B48BE0', min: 0, pick: 'min', note: (s) => 'всего ' + plural(s.taps, 'нажатие', 'нажатия', 'нажатий') + '. Само спокойствие' },

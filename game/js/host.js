@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true, season: 'auto' };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -31,6 +31,7 @@
     { key: 'music', label: 'Мелодия', values: [true, false] },
     { key: 'shake', label: 'Тряска экрана', values: [true, false] },
     { key: 'gfx', label: 'Графика 3D', values: ['auto', 'low', 'high'] },
+    { key: 'season', label: 'Новый год на кухне', values: ['auto', true, false] },
   ];
 
   function showValue(key, v) {
@@ -39,6 +40,7 @@
     if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
     if (key === 'length') return { short: 'короткие', normal: 'обычные, от минуты', long: 'длинные, от двух минут' }[v];
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
+    if (key === 'season') return v === 'auto' ? 'по календарю' : v ? 'вкл' : 'выкл';
     if (key === 'gfx') return { auto: 'сама подстроится', low: 'быстрая', high: 'красивая' }[v];
     if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
     if (key === 'music' || key === 'shake' || key === 'twists' || key === 'replay') return v ? 'вкл' : 'выкл';
@@ -53,11 +55,34 @@
     } else if (!row.values.some((v) => v === value)) return;
     settings[key] = value;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+    applySeason();
     applySound();
     applyGfx();
     if (screen === 'settings') renderCard();
     sendScreenAll();
   }
+
+  // Новый год: украшенная кухня и своя мелодия в меню
+  let festive = false, yearSeen = new Date().getFullYear();
+  function applySeason() {
+    const B = window.BACKDROP;
+    festive = !!B && (settings.season === 'auto' ? B.isNewYear() : settings.season === true);
+    if (B) B.setSeason(festive ? 'ny' : null);
+  }
+  // полночь 31 декабря: кухня поздравляет сама
+  setInterval(() => {
+    const y = new Date().getFullYear();
+    if (y === yearSeen) return;
+    yearSeen = y;
+    applySeason();
+    if (window.BACKDROP) BACKDROP.refresh();
+    toast('С Новым ' + y + ' годом!');
+    if (party && party.active) return;
+    play('fanfare', { vol: 0.8 });
+    for (let i = 0; i < 5; i++) setTimeout(() => burst('confetti', 300 + i * 250, 260, { n: 40, power: 1.4 }), i * 260);
+  }, 1000);
+
+  const tune = (t) => (t === 'menu' && festive ? 'ny' : t);
 
   function applyGfx() {
     if (window.STAGE3D && STAGE3D.setQuality) STAGE3D.setQuality(settings.gfx);
@@ -73,7 +98,7 @@
   function applySound() {
     sfx.volume = settings.sfx;
     sfx.muted = settings.sfx === 0;
-    if (soundOn) try { sfx.music(!!settings.music, musicTrack); } catch (e) {}
+    if (soundOn) try { sfx.music(!!settings.music, tune(musicTrack)); } catch (e) {}
   }
 
   function unlockSound() {
@@ -326,7 +351,7 @@
     const track = phase === 'final' ? 'final' : (phase === 'intro' || phase === 'play' || phase === 'results') ? 'game' : 'menu';
     if (track === musicTrack) return;
     musicTrack = track;
-    if (soundOn && settings.music) try { sfx.music(true, track); } catch (e) {}
+    if (soundOn && settings.music) try { sfx.music(true, tune(track)); } catch (e) {}
   }
 
   // ---------------- связь ----------------
@@ -397,7 +422,7 @@
       if (inParty && inParty.skin) host.send(p, { t: 'skin', flavor: inParty.skin });
       if (soon && isNew) toast(p.name + ' играет со следующего раунда');
       if (inParty && inParty.place && (party.phase === 'results' || party.phase === 'scores')) {
-        host.send(p, { t: 'result', place: inParty.place, points: inParty.lastPoints, total: inParty.total, of: party.players.length });
+        host.send(p, { t: 'result', place: inParty.place, points: inParty.lastPoints, total: inParty.total, of: party.players.length, f: party._facts(inParty) });
       }
       if (paused) sendPause();
     }
@@ -1476,6 +1501,7 @@
 
     if (party && party.active) { party.draw(ctx); return; }
 
+    if (festive) BACKDROP.drawLive(ctx, performance.now() / 1000);
     if (fun) fun.drawBack(ctx);
     drawTable();
     drawFridge();
@@ -1543,6 +1569,7 @@
   if (window.BACKDROP) try { BACKDROP.apply(document.body); } catch (e) { console.warn(e); }
   resize();
   settings.sfx = typeof settings.sfx === 'number' ? clamp(settings.sfx, 0, 1) : DEFAULTS.sfx;
+  applySeason();
   applySound();
   applyGfx();
   syncDemos();

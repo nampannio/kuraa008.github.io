@@ -95,9 +95,11 @@
     return {};
   }
   function randomLook() {
-    try { if (window.WARDROBE) return window.WARDROBE.randomLook(); } catch (e) { /* пусто */ }
+    try { if (window.WARDROBE) return window.WARDROBE.randomLook(opened); } catch (e) { /* пусто */ }
     return defaultLook();
   }
+  /* шапки за наклейки: на этом телефоне открыты, когда альбом достаточно полон */
+  function opened(it) { return !window.STICKERS || STICKERS.allows(it); }
   function flavorColor(look) {
     const list = (window.WARDROBE && window.WARDROBE.flavors) || [];
     const f = list.find((x) => look && x.id === look.flavor);
@@ -333,7 +335,10 @@
     if (cat === 'flavor') return wd.flavors || [];
     return (wd.items && wd.items[cat]) || [];
   }
-  function catList() { return (window.WARDROBE && window.WARDROBE.categories) || []; }
+  function catList() {
+    const l = (window.WARDROBE && window.WARDROBE.categories) || [];
+    return window.STICKERS ? l.concat({ id: 'stickers', name: 'Наклейки' }) : l;
+  }
   function itemName(cat, id) {
     const it = itemsFor(cat).find((x) => x.id === id);
     return it ? (it.name || it.id) : '';
@@ -370,7 +375,7 @@
     now.textContent = '';
     if (!c) return;
     now.appendChild(el('small', null, c.name));
-    now.appendChild(el('span', null, itemName(S.cat, S.look[S.cat]) || '—'));
+    now.appendChild(el('span', null, S.cat === 'stickers' ? STICKERS.count() + ' из ' + STICKERS.list.length : itemName(S.cat, S.look[S.cat]) || '—'));
   }
 
   function renderGrid(dir) {
@@ -379,7 +384,10 @@
     grid.textContent = '';
     grid.scrollTop = 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    itemsFor(S.cat).forEach((it, i) => {
+    const album = S.cat === 'stickers';
+    grid.classList.toggle('is-album', album);
+    if (album) $('b-ward').classList.remove('has-new');
+    (album ? STICKERS.list : itemsFor(S.cat)).forEach((it, i) => {
       const b = el('button', 'cell');
       b.type = 'button';
       b.dataset.id = it.id;
@@ -388,7 +396,13 @@
       cv.width = Math.round(64 * dpr);
       cv.height = Math.round(64 * dpr);
       b.appendChild(cv);
+      const lock = album ? !STICKERS.got(it.id) : !opened(it);
+      b.classList.toggle('is-lock', lock);
       b.appendChild(el('span', null, it.name || it.id));
+      if (lock) {
+        const pr = album ? STICKERS.progress(it.id) : { have: STICKERS.count(), need: it.need };
+        if (pr.need > 1) b.appendChild(el('small', null, pr.have + ' из ' + pr.need));
+      }
       grid.appendChild(b);
     });
     grid.classList.remove('is-swap-l', 'is-swap-r');
@@ -402,6 +416,14 @@
 
   function refreshGrid() {
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (S.cat === 'stickers') {
+      $('w-grid').querySelectorAll('.cell').forEach((b) => {
+        const c = b.firstChild.getContext('2d');
+        c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, 64, 64);
+        STICKERS.draw(c, b.dataset.id, 32, 32, 64, STICKERS.got(b.dataset.id));
+      });
+      return;
+    }
     const items = itemsFor(S.cat);
     $('w-grid').querySelectorAll('.cell').forEach((b, i) => {
       const id = b.dataset.id;
@@ -459,6 +481,17 @@
 
   function setPart(cat, id) {
     if (W.spin) return;
+    if (cat === 'stickers') {
+      const x = STICKERS.list.find((s) => s.id === id);
+      if (x) { toast(STICKERS.got(id) ? x.name + ' — наклейка твоя!' : x.how); sfx('blip'); vib(8); }
+      return;
+    }
+    const it = itemsFor(cat).find((x) => x.id === id);
+    if (!opened(it)) {
+      toast('Шапка за наклейки: собери ' + it.need + ', у тебя ' + STICKERS.count());
+      sfx('wobble'); vib(8);
+      return;
+    }
     if (S.look[cat] === id) {
       if (W.jelly) { try { W.jelly.poke(0, -1, 0.4); } catch (e) { /* ничего */ } }
       sfx('wobble');
@@ -835,6 +868,7 @@
     for (const k of ['big', 'pts', 'sub']) if (typeof msg[k] === 'string') { r[k] = msg[k].slice(0, 60); r.own = true; }
     setResult(r);
     renderPad();
+    if (window.STICKERS) newStickers(msg);
     if (!win) vib(25);
     celebrate(r);
     sfx(win ? 'fanfare' : (sad ? 'wobble' : 'blip'), { vol: 0.5 });
@@ -842,6 +876,32 @@
   }
 
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+
+  /* ---------- новая наклейка: шлёпается сверху экрана, по одной ---------- */
+  const popQ = [];
+  let popOn = false;
+  function newStickers(msg) {
+    const before = STICKERS.count(), list = STICKERS.add(msg);
+    if (!list.length) return;
+    const now = before + list.length;
+    list.forEach((x) => popQ.push({ title: x.name, sub: 'Новая наклейка', paint: (c) => STICKERS.draw(c, x.id, 44, 44, 86, true) }));
+    itemsFor('hat').filter((h) => h.need > before && h.need <= now).forEach((h) => popQ.push({ title: h.name, sub: 'Открыта шапка', paint: (c) => JELLY.drawItemIcon(c, 'hat', h.id, S.look, 44, 44, 84) }));
+    $('b-ward').classList.add('has-new');
+    if (S.cat === 'stickers' || S.cat === 'hat') S.wardBuilt = false;   // альбом перерисуется при открытии
+    if (!popOn) { popOn = true; setTimeout(popNext, 1300); }
+  }
+  function popNext() {
+    const x = popQ.shift(), box = $('stk');
+    if (!x) { popOn = false; box.hidden = true; return; }
+    const cv = $('stk-cv'), dpr = Math.min(window.devicePixelRatio || 1, 3), c = cv.getContext('2d');
+    cv.width = cv.height = Math.round(88 * dpr);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    try { x.paint(c); } catch (e) { /* останется подпись */ }
+    $('stk-sub').textContent = x.sub; $('stk-name').textContent = x.title;
+    box.hidden = false; box.classList.remove('is-in'); void box.offsetWidth; box.classList.add('is-in');
+    sfx('pop'); vib(30);
+    setTimeout(popNext, 2300);
+  }
 
   /* числа «докручиваются», конфетти и вспышка для победителя */
   let countRaf = 0;
@@ -1494,7 +1554,13 @@
     }
 
     // пульт
-    $('b-ward').addEventListener('click', () => { releaseInput(); showView('ward'); });
+    $('b-ward').addEventListener('click', () => {
+      releaseInput();
+      if ($('b-ward').classList.contains('has-new')) { S.cat = 'stickers'; S.wardBuilt = false; }   // есть новая наклейка — сразу к альбому
+      showView('ward');
+      const on = document.querySelector('.cat.is-on');
+      if (on) try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (err) { /* ничего */ }
+    });
     $('b-ready').addEventListener('click', toggleReady);
     $('b-emote').addEventListener('click', toggleEmotes);
     $('me-frame').addEventListener('pointerdown', pokeLive);

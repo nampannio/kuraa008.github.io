@@ -181,7 +181,7 @@
       if (p.bot || !this.h.sendTo) continue;
       const pl = p.finalPlace;
       this.h.sendTo(p.id, {
-        t: 'result', final: true, place: pl, total: p.cupWins, of: all.length,
+        t: 'result', final: true, place: pl, total: p.cupWins, of: all.length, f: this._facts(p, true),
         big: pl === 1 ? 'Кубок твой!' : pl === 2 ? 'Серебро турнира!' : pl === 3 ? 'Полуфинал!' : 'Четвертьфинал',
         sub: 'Побед: ' + p.cupWins + (p.fanOf ? ', верных ставок: ' + p.fan : ''),
       });

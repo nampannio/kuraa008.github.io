@@ -184,8 +184,9 @@
     // небо
     c.save();
     rr(c, X, Y, W, H, [20, 20, 2, 2]); c.clip();
-    c.fillStyle = C.sky; c.fillRect(X, Y, W, H);
-    c.fillStyle = C.skyLow; c.fillRect(X, Y + H * 0.55, W, H * 0.45);
+    const ny = BACKDROP.season === 'ny';
+    c.fillStyle = ny ? '#BFD7EE' : C.sky; c.fillRect(X, Y, W, H);
+    c.fillStyle = ny ? '#D9E8F6' : C.skyLow; c.fillRect(X, Y + H * 0.55, W, H * 0.45);
     // солнце
     c.fillStyle = 'rgba(255,233,160,0.45)'; circle(c, X + W - 66, Y + 52, 34); c.fill();
     c.fillStyle = C.sun; circle(c, X + W - 66, Y + 52, 22); c.fill();
@@ -202,17 +203,23 @@
     cloud(X + 150, Y + 104, 0.8);
     cloud(X + 186, Y + 30, 0.55);
     // холмы и деревце
-    c.fillStyle = C.hill;
+    c.fillStyle = ny ? '#EAF3FB' : C.hill;
     c.beginPath(); c.moveTo(X, Y + H); c.lineTo(X, Y + H - 40);
     c.quadraticCurveTo(X + 90, Y + H - 86, X + 190, Y + H - 44);
     c.quadraticCurveTo(X + 260, Y + H - 20, X + W, Y + H - 52);
     c.lineTo(X + W, Y + H); c.fill();
-    c.fillStyle = C.hill2;
+    c.fillStyle = ny ? '#FFFFFF' : C.hill2;
     c.beginPath(); c.moveTo(X, Y + H); c.lineTo(X, Y + H - 14);
     c.quadraticCurveTo(X + 160, Y + H - 50, X + W, Y + H - 10); c.lineTo(X + W, Y + H); c.fill();
-    c.fillStyle = '#C9A27E'; c.fillRect(X + 92, Y + H - 92, 6, 30);
-    c.fillStyle = C.leafDark; circle(c, X + 95, Y + H - 98, 17); c.fill();
-    c.fillStyle = C.leaf; circle(c, X + 90, Y + H - 102, 10); c.fill();
+    if (ny) {
+      fir(c, X + 96, Y + H - 34, 84, true); fir(c, X + 214, Y + H - 26, 58, true); fir(c, X + 134, Y + H - 28, 46, true);
+      c.fillStyle = '#FFFFFF';
+      for (let i = 0; i < 34; i++) { circle(c, X + hash(i, 3) * W, Y + hash(i, 7) * (H - 30), 1.6 + hash(i, 11) * 2); c.fill(); }
+    } else {
+      c.fillStyle = '#C9A27E'; c.fillRect(X + 92, Y + H - 92, 6, 30);
+      c.fillStyle = C.leafDark; circle(c, X + 95, Y + H - 98, 17); c.fill();
+      c.fillStyle = C.leaf; circle(c, X + 90, Y + H - 102, 10); c.fill();
+    }
     // блики на стекле
     c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 8; c.lineCap = 'round';
     c.beginPath(); c.moveTo(X + 22, Y + 74); c.lineTo(X + 64, Y + 26); c.moveTo(X + 22, Y + 98); c.lineTo(X + 34, Y + 84); c.stroke();
@@ -234,8 +241,8 @@
     c.fillStyle = 'rgba(43,26,61,0.06)'; c.fillRect(X - 30, sy + 4, W + 40, 3);
 
     // цветочки на подоконнике
-    pottedPlant(c, X + 18, sy, 0);
-    pottedPlant(c, X + W - 18, sy, 1);
+    if (ny) { pottedFir(c, X + 18, sy, 58); pottedFir(c, X + W - 18, sy, 48); }
+    else { pottedPlant(c, X + 18, sy, 0); pottedPlant(c, X + W - 18, sy, 1); }
 
     // карниз и занавески
     curtain(c, X - 52, -1);
@@ -616,6 +623,109 @@
     }
   }
 
+  // ---------------- Новый год ----------------
+  function fir(c, x, y, h, snow) {          // x, y — низ ствола
+    c.fillStyle = '#C9A27E'; c.fillRect(x - h * 0.05, y - h * 0.14, h * 0.1, h * 0.14);
+    for (let i = 0; i < 3; i++) {
+      const w = h * (0.32 - i * 0.075), b = y - h * (0.1 + i * 0.25), t = b - h * 0.4;
+      c.beginPath(); c.moveTo(x, t); c.lineTo(x + w, b); c.quadraticCurveTo(x, b + h * 0.07, x - w, b); c.closePath();
+      c.fillStyle = i % 2 ? '#9CCB8F' : '#8ABF80'; c.fill(); ink(c, 1.8);
+      if (snow) { c.beginPath(); c.moveTo(x, t); c.lineTo(x + w * 0.42, t + h * 0.17); c.lineTo(x + w * 0.12, t + h * 0.14); c.lineTo(x - w * 0.14, t + h * 0.19); c.lineTo(x - w * 0.42, t + h * 0.17); c.closePath(); c.fillStyle = '#FFFFFF'; c.fill(); }
+    }
+  }
+  function star(c, x, y, r) {
+    c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.48 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    c.closePath(); fillInk(c, '#FFD86B', 1.6);
+  }
+  function pottedFir(c, x, y, h) {
+    fir(c, x, y - 16, h, false);
+    [[-0.12, 0.28, C.cherry], [0.13, 0.36, C.lemon], [-0.06, 0.52, C.berry], [0.07, 0.68, C.cherry]].forEach((b) => { circle(c, x + b[0] * h, y - 16 - b[1] * h, 3.6); fillInk(c, b[2], 1.2); });
+    star(c, x, y - 16 - h * 1.0, 8);
+    const pot = () => { c.beginPath(); c.moveTo(x - 15, y - 20); c.lineTo(x + 15, y - 20); c.lineTo(x + 11, y); c.lineTo(x - 11, y); c.closePath(); };
+    shade(c, pot, 4, 4); pot(); fillInk(c, '#E99AA0', 2);
+    rr(c, x - 17, y - 23, 34, 7, 3); fillInk(c, C.paper, 1.8);
+  }
+  function paperFlake(c, x, y, r) {         // вырезанная из бумаги снежинка на нитке
+    c.beginPath(); c.moveTo(x, 0); c.lineTo(x, y - r); c.lineWidth = 1.5; c.strokeStyle = C.inkSoft; c.stroke();
+    const path = () => {
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + 0.1, ca = Math.cos(a), sa = Math.sin(a);
+        c.moveTo(x, y); c.lineTo(x + ca * r, y + sa * r);
+        for (const q of [0.5, 0.75]) for (const d of [-0.9, 0.9]) { const l = r * (q === 0.5 ? 0.34 : 0.24); c.moveTo(x + ca * r * q, y + sa * r * q); c.lineTo(x + ca * r * q + Math.cos(a + d) * l, y + sa * r * q + Math.sin(a + d) * l); }
+      }
+    };
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); path(); c.lineWidth = 9; c.strokeStyle = C.ink; c.stroke();
+    c.beginPath(); path(); c.lineWidth = 5; c.strokeStyle = '#FFFFFF'; c.stroke();
+    circle(c, x, y, r * 0.2); c.fillStyle = '#CFE3F3'; c.fill();
+  }
+  function stocking(c, x, y, col) {
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + 10); ink(c, 2);
+    const leg = () => { c.beginPath(); c.moveTo(x - 13, y + 14); c.lineTo(x + 13, y + 14); c.lineTo(x + 13, y + 46); c.quadraticCurveTo(x + 14, y + 66, x - 6, y + 66); c.quadraticCurveTo(x - 30, y + 68, x - 28, y + 54); c.quadraticCurveTo(x - 14, y + 50, x - 13, y + 38); c.closePath(); };
+    shade(c, leg, 5, 5); leg(); fillInk(c, col, 2);
+    rr(c, x - 17, y + 8, 34, 14, 5); fillInk(c, C.paper, 2);
+  }
+  // отрывной календарь: сколько дней осталось
+  function calendar(c, x, y, a) {
+    const W = 136, H = 130, d = new Date(), next = d.getMonth() === 11;
+    const year = d.getFullYear() + (next ? 1 : 0);
+    const left = next ? Math.round((new Date(year, 0, 1) - new Date(d.getFullYear(), 11, d.getDate())) / 864e5) : 0;
+    c.save(); c.translate(x, y); c.rotate(a);
+    shade(c, () => rr(c, -W / 2, -H / 2, W, H, 6), 6, 6);
+    rr(c, -W / 2, -H / 2, W, H, 6); fillInk(c, '#FFFFFF', 2.2);
+    rr(c, -W / 2, -H / 2, W, 30, [6, 6, 0, 0]); fillInk(c, C.cherry, 2.2);
+    for (const q of [-36, 36]) { circle(c, q, -H / 2 + 3, 5); fillInk(c, C.metal, 1.6); }
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#FFFFFF';
+    c.font = '15px Pangolin, cursive'; c.fillText(next ? 'до Нового года' : 'с Новым годом!', 0, -H / 2 + 17);
+    c.fillStyle = 'rgba(43,26,61,0.72)';
+    c.font = (next ? 56 : 40) + 'px "Dela Gothic One", sans-serif'; c.fillText(next ? left : year, 0, next ? 8 : 14);
+    if (next) { const m = left % 100, n = left % 10; c.font = '18px Pangolin, cursive'; c.fillText(m > 10 && m < 20 ? 'дней' : n === 1 ? 'день' : n > 1 && n < 5 ? 'дня' : 'дней', 0, 48); }
+    c.restore();
+  }
+  // гирлянда: точки лампочек — в координатах мира, в меню они мигают (drawLive)
+  const BULB = ['#FF8FA8', '#FFD86B', '#8FD9C6', '#A9B4F5', '#FFB27A'];
+  const SWAGS = [[40, 250, 164, 250, 26, 5], [164, 250, 288, 250, 26, 5], [288, 250, 404, 250, 26, 5],
+    [588, 66, 729, 66, 24, 5], [729, 66, 871, 66, 24, 5], [871, 66, 1012, 66, 24, 5],
+    [1040, 34, 1196, 250, 60, 8], [1196, 250, 1320, 250, 26, 5], [1320, 250, 1444, 250, 26, 5], [1444, 250, 1560, 250, 26, 5]];
+  const bulbs = [];
+  SWAGS.forEach((w) => {
+    for (let i = 1; i <= w[5]; i++) {
+      const t = (i - 0.5) / w[5], u = 1 - t, mx = (w[0] + w[2]) / 2, my = (w[1] + w[3]) / 2 + w[4] * 1.4;
+      bulbs.push({ x: u * u * w[0] + 2 * u * t * mx + t * t * w[2], y: u * u * w[1] + 2 * u * t * my + t * t * w[3] + 9, c: BULB[bulbs.length % BULB.length] });
+    }
+  });
+  function newYear(c) {
+    paperFlake(c, 1072, 170, 28); paperFlake(c, 1142, 78, 24);
+    stocking(c, 1226, 252, '#EC9A9C'); stocking(c, 1282, 252, '#A8DCCD');
+    c.beginPath();
+    SWAGS.forEach((w) => { c.moveTo(w[0], w[1]); c.quadraticCurveTo((w[0] + w[2]) / 2, (w[1] + w[3]) / 2 + w[4] * 1.4, w[2], w[3]); });
+    c.lineWidth = 2.6; c.strokeStyle = '#7FA98A'; c.stroke();
+    bulbs.forEach((b) => { c.beginPath(); c.ellipse(b.x, b.y, 5.5, 8, 0, 0, Math.PI * 2); fillInk(c, b.c, 1.5); });
+    calendar(c, 498, 148, -0.04);
+  }
+  // меню и лобби: лампочки перемигиваются, за окном идёт снег (в играх этого нет — берегём кадры)
+  function drawLive(c, t) {
+    if (BACKDROP.season !== 'ny') return;
+    c.save();
+    for (let i = 0; i < bulbs.length; i++) {
+      const k = Math.sin(t * 2.6 + i * 2.1); if (k < 0) continue;
+      const b = bulbs[i];
+      c.globalAlpha = 0.28 * k; c.fillStyle = b.c; circle(c, b.x, b.y, 17); c.fill();
+      c.globalAlpha = k; c.fillStyle = '#FFF6D8'; c.beginPath(); c.ellipse(b.x, b.y, 3, 5, 0, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 0.95; c.fillStyle = '#FFFFFF';
+    c.beginPath(); c.rect(706, 100, 89, 48); c.rect(805, 100, 89, 48); c.rect(706, 160, 89, 98); c.rect(805, 160, 89, 98); c.clip();
+    c.beginPath();
+    for (let i = 0; i < 30; i++) {
+      const v = 16 + hash(i, 5) * 20, y = 96 + ((hash(i, 9) * 170 + t * v) % 170), x = 700 + hash(i, 2) * 200 + Math.sin(t * 0.9 + i) * 9, r = 1.6 + hash(i, 4) * 2.2;
+      c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2);
+    }
+    c.fill(); c.restore();
+  }
+  // с 15 декабря по 14 января
+  function isNewYear(d) { d = d || new Date(); const m = d.getMonth(), n = d.getDate(); return (m === 11 && n >= 15) || (m === 0 && n <= 14); }
+
   // ---------------- сборка ----------------
   function paint(c, w, h, k) {
     const S = Math.min(w / VW, h / VH);
@@ -647,6 +757,8 @@
 
     // посередине вверху: окно с занавесками
     drawWindow(c);
+
+    if (BACKDROP.season === 'ny') newYear(c);
 
     // поле сверху на «квадратных» экранах (4:3, 16:10) — гирлянда флажков
     const ey = OY / S;
@@ -687,7 +799,7 @@
   function refresh(force) {
     if (!target) return;
     const w = window.innerWidth, h = window.innerHeight, d = window.devicePixelRatio || 1;
-    const key = w + 'x' + h + '@' + d;
+    const key = w + 'x' + h + '@' + d + (BACKDROP.season || '') + new Date().getDate();
     if (!force && key === lastKey) return;
     lastKey = key;
     const my = ++gen;
@@ -725,6 +837,9 @@
     refresh(true);
   }
 
-  const BACKDROP = { apply, render, refresh: () => refresh(true), lastMs: 0, colors: C };
+  const BACKDROP = {
+    apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive,
+    setSeason(s) { s = s || null; if (s === BACKDROP.season) return; BACKDROP.season = s; refresh(true); if (s && document.fonts) Promise.all([document.fonts.load('40px "Dela Gothic One"', '1'), document.fonts.load('18px Pangolin', 'д')]).then(() => refresh(true), () => {}); },
+  };
   window.BACKDROP = BACKDROP;
 })();

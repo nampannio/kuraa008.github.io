@@ -79,7 +79,14 @@
       { id: 'umbrella',  name: 'Зонтик из коктейля' },
       { id: 'candle',    name: 'Свечка' },
       { id: 'pot',       name: 'Кастрюля' },
-      { id: 'eggshell',  name: 'Скорлупка' }
+      { id: 'eggshell',  name: 'Скорлупка' },
+      { id: 'santa',     name: 'Колпак Мороза' },
+      { id: 'antlers',   name: 'Оленьи рога' },
+      { id: 'tree',      name: 'Ёлочка' },
+      // need — сколько наклеек собрать, чтобы открыть на своём телефоне (js/stickers.js)
+      { id: 'goldcherry', name: 'Золотая вишня', need: 4 },
+      { id: 'bagel',     name: 'Нимб-баранка', need: 8 },
+      { id: 'cake',      name: 'Кусок торта', need: 13 }
     ],
     acc: [
       { id: 'none',       name: 'Без аксессуара' },
@@ -134,13 +141,15 @@
       return o;
     },
 
-    randomLook: function () {
+    // allow(item) — необязательный отсев: на телефоне закрытые шапки не выпадают
+    randomLook: function (allow) {
       var o = {};
       for (var i = 0; i < KEYS.length; i++) {
         var k = KEYS[i], l = list(k);
         // шапка почти всегда есть — так веселее
         if (k === 'hat' && Math.random() < 0.85) l = l.slice(1);
         if (k === 'acc' && Math.random() < 0.3) { o[k] = 'none'; continue; }
+        if (allow) l = l.filter(allow);
         o[k] = pick(l).id;
       }
       return o;
