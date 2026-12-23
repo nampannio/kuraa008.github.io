@@ -162,7 +162,7 @@
       }
 
       /* ---------------- ход игры ---------------- */
-      var ants = [], bodies = [], time = 0, spawnT = 1.2, wave = 0, waveT = 2.5, final = false, over = false, newCakeT = 0, statusT = 0, leftTick = 99, greeted = false, celebT = 0, champ = null;
+      var ants = [], bodies = [], time = 0, spawnT = 1.2, wave = 0, waveT = 2.5, final = false, over = false, newCakeT = 0, statusT = 0, leftTick = 99, greeted = false, celebT = 0, champ = null, press = 1;
       var dbg = G.antsDbg = { taken: 0, lost: 0, gone: 0, stomp: 0, dash: 0, gens: 0, min: 32 };
       function setStatus(s, t) { G.status(s); statusT = t || 2; }
       function popAt(text, x, y, z, col) { var pr = T3.project(_v2.set(x, y, z)); if (pr.visible !== false) G.popup(text, pr.x, pr.y, col); }
@@ -181,6 +181,7 @@
       function giveBack(a) {
         if (!a.crumb) return 0;
         var k = a.crumb; a.crumb = 0;
+        if (newCakeT > 0) return k;      // старый торт уже кончился, ждём новый
         pieces = Math.min(PIECES, pieces + k); cakeBump = 1;
         fx.burst('stars', { x: 0, y: LH * 2 + 0.6, z: 0 }, { n: 4, color: '#FFD23F', power: 0.5 });
         return k;
@@ -220,7 +221,7 @@
           if (a.hp > 0) {
             G.addScore(p, final ? 2 : 1);
             a.x = clamp(a.x + dx * 0.9, -HX, HX); a.z = clamp(a.z + dz * 0.9, -HZ, HZ);
-            if (a.crumb) { a.crumb--; pieces = Math.min(PIECES, pieces + 1); cakeBump = 1; }
+            if (a.crumb) { a.crumb--; if (newCakeT <= 0) { pieces = Math.min(PIECES, pieces + 1); cakeBump = 1; } }
             G.sfx('clunk', { vol: 0.5 }); trauma = Math.min(1, trauma + 0.25);
             fx.burst('stars', { x: a.x, y: 1.6, z: a.z }, { n: 4 });
             return;
@@ -230,7 +231,7 @@
       }
 
       function moveAnts(dt, live) {
-        var hurry = 1 + Math.min(1, time / TIME) * 0.45;
+        var hurry = 1 + Math.min(1, time / TIME) * 0.45 + Math.max(0, press - 1) * 0.22;
         for (var i = ants.length - 1; i >= 0; i--) {
           var a = ants[i];
           a.t += dt; a.phase += dt; if (a.flash > 0) a.flash -= dt;
@@ -245,7 +246,7 @@
           if (a.stun > 0) { a.stun -= dt; continue; }
           var r = Math.hypot(a.x, a.z) || 1, dx, dz, sp;
           if (a.state === 'walk') {
-            if (r < CR + 0.9) { if (pieces > 0) { a.state = 'grab'; a.t = 0; } continue; }
+            if (r < CR + 0.9) { if (pieces > 0 && newCakeT <= 0) { a.state = 'grab'; a.t = 0; } continue; }
             dx = -a.x / r; dz = -a.z / r; sp = (a.general ? 1.6 : 2.6) * hurry;
           } else if (a.state === 'grab') {
             if (a.t > (a.general ? 1.3 : 0.8)) {
@@ -280,7 +281,8 @@
         }
       }
       function cakeGone() {
-        newCakeT = 4; dbg.gone++;
+        if (newCakeT > 0) return;
+        newCakeT = 4; press = 0.6; dbg.gone++;
         setStatus('Торт растащили! Всем −5. Несём новый…', 3.5);
         G.players.forEach(function (p) { p.score = Math.max(0, p.score - 5); p.data.J.hit(0.5); G.buzz(p, 250); });
         G.sfx('lose', { vol: 0.6 }); trauma = 1; G.shake(10);
@@ -288,16 +290,19 @@
       function director(dt) {
         if (newCakeT > 0) { newCakeT -= dt; if (newCakeT <= 0) { pieces = PIECES; cakeBump = 1; setStatus('Свежий торт! Берегите', 2); G.sfx('ding', { vol: 0.5 }); fx.burst('confetti', { x: 0, y: 3, z: 0 }, { n: 30 }); } }
         var k = time / TIME;
+        // напор подстраивается под стол: торт цел — муравьёв больше и шаг быстрее, почти съели — передышка
+        var full = pieces / PIECES;
+        if (newCakeT <= 0) press = clamp(press + dt * (full > 0.8 ? 0.055 : full > 0.55 ? 0.02 : full > 0.3 ? -0.03 : -0.1), 0.6, 1 + n * 0.25);
         spawnT -= dt;
         if (spawnT <= 0) {
-          var rate = (0.55 + 0.28 * n) * (0.8 + 1.3 * k) * (final ? 1.35 : 1);
+          var rate = (0.55 + 0.28 * n) * (0.8 + 1.3 * k) * (final ? 1.35 : 1) * press;
           spawnT = rnd(0.7, 1.3) / rate;
           spawnAnt();
         }
         waveT -= dt;
         if (waveT <= 0 && G.left > 5) {
           wave++; waveT = final ? 7 : 13;
-          var side = Math.random() * TAU, m = 2 + Math.round(n * 0.7) + wave;
+          var side = Math.random() * TAU, m = Math.round((2 + n * 0.7 + wave) * (0.5 + press * 0.5));
           for (var i = 0; i < m; i++) spawnAnt(side + rnd(-0.45, 0.45));
           var gen = wave % 2 === 0;
           if (gen) { spawnAnt(side, true); if (wave >= 6 && n > 4) spawnAnt(side + PI, true); }

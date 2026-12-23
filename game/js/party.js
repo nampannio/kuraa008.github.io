@@ -22,6 +22,7 @@
   // заставка: 15 с на чтение правил + 3 с отсчёт; все нажали «А» — начинаем раньше
   const T = { set: 2.9, setgo: 2.8, intro: 18, readMin: 1.5, vote: 14, voteShow: 2.4, results: 4.2, scores: 3.6, final: 8, award: 1.7 };
   const CUR_IN = 0.5, CUR_HOLD = 0.3, CUR_OUT = 0.65;   // занавес из варенья между экранами
+  const TV_IN = 0.55, TV_OUT = 0.5;   // телевизор с повтором: включился — показал — погас
   const JAMS = ['#FF4F79', '#D7263D', '#FF8A3D', '#B455D6', '#2EC4B6', '#4D6BFE'];
 
   // Короткая игра продолжается «дублями», пока не наиграли столько секунд (настройка «Длина игр»)
@@ -260,6 +261,7 @@
       else this.voteEnd = Math.min(this.voteEnd, this.t + CUR_IN);
     } else if (ph === 'intro') this.t = Math.max(this.t, T.intro - 0.25);
     else if (ph === 'play' || ph === 'set' || ph === 'setgo') return this.skipRound();
+    else if (ph === 'replay') this._enter('results');
     else if (ph === 'results') this.t = Math.max(this.t, T.results);
     else if (ph === 'scores') this.t = Math.max(this.t, T.scores - CUR_IN);
     else if (ph === 'awards') this.t = Math.max(this.t, 0.5 + this.awards.length * T.award + 2.2 - CUR_IN);
@@ -430,6 +432,7 @@
     remember(this.def.id, this._map);
     this._pickTwist();
     this.set = { no: 1, time: 0, maps: [this._map], pts: new Map(this.players.map((p) => [p.id, 0])), gain: null };
+    if (window.REPLAY) { REPLAY.on = this.opts.replay !== false; REPLAY.reset(); }
     this._create();
     this._enter('intro');
   };
@@ -453,6 +456,7 @@
     let below = this.players.length;
     for (const g of groups) { below -= g.length; for (const p of g) { S.gain.set(p.id, below); S.pts.set(p.id, (S.pts.get(p.id) || 0) + below); } }
     S.last = groups;
+    if (window.REPLAY) REPLAY.end();
     if (this._skipping || S.no >= MAX_SETS || S.time >= (MIN_PLAY[this.opts.length] || MIN_PLAY.normal)) return false;
     this._enter('set');
     return true;
@@ -480,6 +484,7 @@
       this._map = (this.opts.map && maps.length ? this._map : pick(fresh.length ? fresh : maps).id);
       S.maps.push(this._map);
     }
+    if (window.REPLAY) REPLAY.fresh();
     this._create();
     this._enter('setgo');
   };
@@ -516,6 +521,9 @@
       this._sfx('fanfare', { vol: 0.45 });
     } else if (phase === 'setgo') {
       this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'play' });
+    } else if (phase === 'replay') {
+      this._pad({ layout: 'none', title: 'Момент раунда', phase: 'results' });
+      this._sfx('whoosh', { vol: 0.5, pitch: 0.6 });
     } else if (phase === 'results') {
       this._rowsShown = 0;
       this._pad({ layout: 'none', title: d.name, phase: 'results' });
@@ -580,8 +588,19 @@
       if (p.place === 1) p.stats.wins++;
       if (this.players.length > 2 && lastPlace.includes(p)) p.stats.lasts++;
     }
-    this._enter('results');
+    if (window.REPLAY) REPLAY.end();
+    const moment = window.REPLAY && !this._skipping && REPLAY.has() ? REPLAY.info() : null;
+    if (moment) { this._moment = { len: REPLAY.length(), who: moment.who, text: momentText(moment) }; this._enter('replay'); } else this._enter('results');
   };
+
+  // подпись к повтору: без «упал/упала» — мы не знаем, кто играет
+  function momentText(m) {
+    const n = m.who && m.who.name;
+    if (!n) return pick(['Вот это было!', 'Ещё разок!', 'Кухня в восторге!']);
+    if (m.kind === 'out') return pick([n + ' — плюх!', 'Пока-пока, ' + n + '!', 'Минус ' + n + '…', n + ' летит!']);
+    if (m.kind === 'score') return pick(['Браво, ' + n + '!', n + ' в ударе!', 'Чистая работа, ' + n + '!']);
+    return pick(['Вот это да, ' + n + '!', 'Смотрите, ' + n + '!', n + ' в самой гуще!']);   // толчок или удача — не знаем, поэтому нейтрально
+  }
 
   /* ---------------- сюрприз раунда: меняет только очки, поэтому годится для любой игры ---------------- */
   const TWISTS = {
@@ -707,6 +726,8 @@
     } else if (this.phase === 'setgo') {
       if (G) { G.frozen = true; G._tick(dt, false); }
       if (this.t >= T.setgo) { this.G.frozen = false; this._enter('play'); }
+    } else if (this.phase === 'replay') {
+      if (this.t >= TV_IN + this._moment.len + TV_OUT) this._enter('results');
     } else if (this.phase === 'results') {
       if (G) { G.frozen = true; G._tick(dt, false); }
       const nRows = (this.ranking || []).flat().length;
@@ -753,12 +774,15 @@
       try { if (this.game.draw) this.game.draw(ctx); else if (!is3d) this.G.drawJellies(ctx); } catch (e) { console.error(e); }
       if (this.G && this.G.fx) this.G.fx.draw(ctx);
       if (this.G) this.G._drawPopups(ctx);
+      if (ph === 'play' && window.REPLAY) REPLAY.grab(Math.min(0.1, Math.max(0, this.t - (this._grabT > this.t ? 0 : this._grabT || 0))), ctx, is3d ? STAGE3D.canvas : null);
     }
+    this._grabT = ph === 'play' ? this.t : 0;
     if (ph === 'play') this._drawHud(ctx);
     if (ph === 'vote') this._drawVote(ctx);
     if (ph === 'intro') this._drawIntro(ctx);
     if (ph === 'set') this._drawSet(ctx);
     if (ph === 'setgo') this._drawSetGo(ctx);
+    if (ph === 'replay') this._drawReplay(ctx);
     if (ph === 'results') this._drawResults(ctx);
     if (ph === 'scores') this._drawScores(ctx);
     if (ph === 'awards') this._drawAwards(ctx);
@@ -1180,6 +1204,69 @@
     ctx.restore();
   };
 
+  /* ---------------- повтор момента: кухонный телевизор на столе, желейки смотрят ---------------- */
+  Party.prototype._drawReplay = function (ctx) {
+    const M = this._moment, t = this.t, on = clamp((t - TV_IN * 0.6) / 0.25, 0, 1), left = TV_IN + M.len + TV_OUT - t;
+    const off = clamp((TV_OUT - left) / 0.3, 0, 1);
+    const sw = 1000, sh = sw * 9 / 16, bx = VW / 2 - sw / 2, by = 118;
+    draw.table(ctx, 760);
+    ctx.save();
+    const k = popEase(t / 0.45);
+    ctx.translate(VW / 2, 760); ctx.scale(0.86 + 0.14 * k, k); ctx.translate(-VW / 2, -760);
+    // усы антенны
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(VW / 2, 70); ctx.lineTo(VW / 2 + s * 120, -22 + Math.sin(t * 9 + s) * 3);
+      ctx.lineWidth = 13; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 6; ctx.strokeStyle = '#CFC7DA'; ctx.stroke();
+    }
+    // корпус и ножки
+    ctx.fillStyle = INK; ctx.fillRect(bx + 60, 730, 60, 36); ctx.fillRect(bx + sw - 120, 730, 60, 36);
+    draw.panel(ctx, bx - 46, by - 52, sw + 212, sh + 104, { r: 46, fill: '#FF8A5C', lw: 6 });
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; draw.rr(ctx, bx - 20, by - 42, sw + 160, 13, 7); ctx.fill();
+    // ручки и динамик
+    const px = bx + sw + 92;
+    for (const [y, a] of [[by + 78, t * 0.6], [by + 198, -0.7]]) {
+      ctx.beginPath(); ctx.arc(px, y, 40, 0, Math.PI * 2); ctx.fillStyle = PAPER; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px + Math.cos(a) * 28, y + Math.sin(a) * 28); ctx.lineWidth = 8; ctx.stroke();
+    }
+    ctx.lineWidth = 7; ctx.beginPath();
+    for (let i = 0; i < 6; i++) { ctx.moveTo(px - 36, by + 316 + i * 28); ctx.lineTo(px + 36, by + 316 + i * 28); }
+    ctx.stroke();
+    // экран
+    ctx.save();
+    draw.rr(ctx, bx, by, sw, sh, 34); ctx.fillStyle = INK; ctx.fill(); ctx.clip();
+    if (on > 0 && off < 1) {
+      const h = sh * Math.max(0.012, on * (1 - off));       // включается и гаснет полоской, как старый кинескоп
+      const slow = REPLAY.frame(ctx, clamp(t - TV_IN, 0, M.len), bx, by + sh / 2 - h / 2, sw, h);
+      if (on < 1 || off > 0) { ctx.globalAlpha = Math.max(1 - on, off) * 0.8; ctx.fillStyle = '#FFF'; ctx.fillRect(bx, by + sh / 2 - h / 2, sw, h); ctx.globalAlpha = 1; }
+      if (slow) { ctx.lineWidth = 16; ctx.strokeStyle = '#FFD23F'; draw.rr(ctx, bx, by, sw, sh, 34); ctx.stroke(); }
+      if (on === 1 && !off) {
+        draw.panel(ctx, bx + 26, by + 24, 190, 50, { r: 14, lw: 4, shadow: false });
+        if ((t * 2.2 % 1) < 0.6) { ctx.beginPath(); ctx.arc(bx + 54, by + 49, 10, 0, Math.PI * 2); ctx.fillStyle = CLOTH; ctx.fill(); }
+        draw.text(ctx, 'Повтор', bx + 134, by + 50, { size: 27 });
+      }
+    }
+    ctx.restore();
+    draw.rr(ctx, bx, by, sw, sh, 34); ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.restore();
+    // подпись
+    const c = popEase((t - TV_IN - 0.25) / 0.35);
+    if (c > 0) {
+      ctx.save(); ctx.translate(VW / 2 - 20, by + sh + 32); ctx.scale(c, c); ctx.rotate(-0.012);
+      ctx.font = '40px "Dela Gothic One", sans-serif';
+      const w = Math.min(1100, ctx.measureText(M.text).width + 70);
+      draw.panel(ctx, -w / 2, -36, w, 72, { r: 18, fill: '#FFE14D', lw: 5 });
+      draw.text(ctx, M.text, 0, 2, { size: 40 });
+      ctx.restore();
+    }
+    // зрители
+    const n = this.players.length, gap = Math.min(150, 1080 / n);   // слева внизу кнопки «Пауза» и «Пропустить»
+    this.players.forEach((p, i) => {
+      const hero = p === M.who, x = 1010 + (i - (n - 1) / 2) * gap;
+      draw.portrait(ctx, p.look, x, 852 - Math.abs(Math.sin(t * (hero ? 9 : 3.2) + i * 1.7)) * (hero ? 26 : 5), 86, t + i);
+    });
+  };
+
   Party.prototype._drawResults = function (ctx) {
     const groups = this.ranking || [];
     const rows = groups.flat();
@@ -1366,6 +1453,8 @@
   /* ---------------- API для мини-игры ---------------- */
   function makeAPI(party) {
     const def = party.def;
+    // «накал» для повтора лучшего момента (js/replay.js)
+    const warm = (n, p, kind) => { if (window.REPLAY && !G.frozen && party.phase === 'play') REPLAY.heat(n, p, kind, G.time / (def.time || 60)); };
     const G = {
       VW, VH, INK, PAPER, BUTTER, MINT, CLOTH, WOOD, JR,
       players: party.players,
@@ -1393,10 +1482,10 @@
       } : null,
 
       sfx(name, o) { party._sfx(name, o); },
-      buzz(p, ms) { if (p && !p.bot && party.h.buzz) party.h.buzz(p.id, ms || 40); },
-      shake(n) { if (party.h.shake) party.h.shake(n); },
+      buzz(p, ms) { if (p && ms >= 80) warm(ms / 22, p, 'hit'); if (p && !p.bot && party.h.buzz) party.h.buzz(p.id, ms || 40); },
+      shake(n) { warm(n * 1.2); if (party.h.shake) party.h.shake(n); },
       status(text) { G.statusText = text || ''; },
-      burst(kind, x, y, o) { if (G.fx) try { G.fx.burst(kind, x, y, o || {}); } catch (e) {} },
+      burst(kind, x, y, o) { if (kind === 'confetti') warm(6); if (G.fx) try { G.fx.burst(kind, x, y, o || {}); } catch (e) {} },
       popup(text, x, y, color) { G._popups.push({ text, x, y, color: color || '#1E9E8F', t: 0 }); },
       alive() { return G.players.filter((p) => !p.out); },
       humans() { return G.players.filter((p) => !p.bot); },
@@ -1503,6 +1592,7 @@
       eliminate(p, o) {
         if (!p || p.out) return;
         p.out = true;
+        warm(16, p, 'out');
         p.outAt = G.time + party._outSeq++ * 1e-6;
         o = o || {};
         if (o.fx !== false && p.body) G.burst('drops', p.body.x, p.body.y, { color: p.color, n: 14, power: 0.9 });
@@ -1520,6 +1610,7 @@
       },
       addScore(p, n, x, y) {
         p.score += n;
+        if (n >= 2) warm(Math.min(9, 2 + n), p, 'score');
         if (x != null) G.popup((n > 0 ? '+' : '') + n, x, y, n > 0 ? '#1E9E8F' : CLOTH);
       },
       // закончить раунд. order — от лучшего к худшему (элемент — игрок или массив-ничья). Без order — по очкам и выбыванию

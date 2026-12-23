@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, twists: true, gfx: 'auto', sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -24,6 +24,7 @@
     { key: 'length', label: 'Длина игр', values: ['short', 'normal', 'long'] },
     { key: 'dims', label: 'Какие игры', values: ['all', '2d', '3d'] },
     { key: 'twists', label: 'Сюрпризы раундов', values: [true, false] },
+    { key: 'replay', label: 'Повтор момента', values: [true, false] },
     { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
     { key: 'botLevel', label: 'Боты играют', values: ['easy', 'normal', 'hard'] },
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
@@ -40,7 +41,7 @@
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
     if (key === 'gfx') return { auto: 'сама подстроится', low: 'быстрая', high: 'красивая' }[v];
     if (key === 'sfx') return v === 0 ? 'без звука' : Math.round(v * 100) + '%';
-    if (key === 'music' || key === 'shake' || key === 'twists') return v ? 'вкл' : 'выкл';
+    if (key === 'music' || key === 'shake' || key === 'twists' || key === 'replay') return v ? 'вкл' : 'выкл';
     return String(v);
   }
 
@@ -679,7 +680,7 @@
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
     const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists });
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
