@@ -277,6 +277,7 @@
       case 'result': applyResult(msg); break;
       case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); liveBuzz(); break;
       case 'toast': if (msg.text) toast(msg.text); break;
+      case 'skin': S.skin = typeof msg.flavor === 'string' ? msg.flavor : null; syncLive(); break;   // вкус занят — на эту партию другой
       case 'pause': applyPause(msg); break;
       default: break;
     }
@@ -298,7 +299,7 @@
   function applyScreen(msg) {
     if ('s' in msg) {
       S.screen = msg.s;
-      if (S.screen !== 'game') { S.pad = null; setResult(null); }
+      if (S.screen !== 'game') { S.pad = null; setResult(null); if (S.skin) { S.skin = null; syncLive(); } }
     }
     if ('ready' in msg) S.ready = !!msg.ready;
     if (S.screen !== 'game') S.pause = null;
@@ -599,7 +600,8 @@
   M.ctx = M.cv.getContext('2d');
 
   function liveLook() {
-    return (S.offline || S.sad) ? Object.assign({}, S.look, { eyes: 'sleepy', mouth: 'flat' }) : S.look;
+    const look = S.skin ? Object.assign({}, S.look, { flavor: S.skin }) : S.look;
+    return (S.offline || S.sad) ? Object.assign({}, look, { eyes: 'sleepy', mouth: 'flat' }) : look;
   }
   function syncLive() {
     if (!M.jelly) return;
@@ -924,6 +926,8 @@
 
     $('b-jump').textContent = (game && p.a) || 'Прыжок';
     $('b-push').textContent = (game && p.b) || 'Толчок';
+    // буква на кнопке: правила говорят «А» и «Б»
+    for (const [id, k] of [['b-jump', 'А'], ['b-push', 'Б']]) $(id).dataset.key = game && $(id).textContent.trim().length > 1 ? k : '';
 
     const gi = $('ginfo');
     gi.hidden = !(game && S.pad && !res && (p.title || p.goal));

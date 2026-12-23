@@ -46,7 +46,7 @@
   ZH.registerGame({
     id: 'pies', dim: '3d',
     name: 'Пирожковый переполох',
-    goal: 'Печь стреляет пирожками! Собирай их стопкой на голове и неси на свою тарелку. Больше пирожков на тарелке — победа.',
+    goal: 'Печь стреляет пирожками! Собирай их стопкой на голове и неси на свою тарелку. Больше пирожков — победа, поровну — кто успел раньше.',
     controls: 'Джойстик — бег · «Прыжок» — через скалку · «Шлепок» — выбить пирожки у соседа или бросить верхний. Золотой = 3, горелый на тарелке = −1. Постой у чужой тарелки — стащишь пирожок.',
     pad: { layout: 'move', a: 'Прыжок', b: 'Шлепок' },
     time: 75, elimination: false, showScores: true,
@@ -365,7 +365,7 @@
         return pl;
       }
       function plateSum(pl) { var s = 0; for (var i = 0; i < pl.items.length; i++) s += VAL[pl.items[i].t]; return s; }
-      function recalc(p) { var d = p.data; p.score = (d.plate ? plateSum(d.plate) : 0) + (d.adj || 0); }
+      function recalc(p) { var d = p.data, was = p.score; p.score = (d.plate ? plateSum(d.plate) : 0) + (d.adj || 0); if (p.score !== was) d.scoreT = G.time; }
 
       /* ---------------- камера: неподвижный угол ---------------- */
       var PITCH = 1.0, camC = new V3(0, 0, 0.9), cam = { dist: 34, trauma: 0 };
@@ -1293,7 +1293,8 @@
           // пирожки в полёте к тарелкам засчитываем сразу
           for (var i = 0; i < pies.length; i++) { var o = pies[i]; if (o.state === 'anim' && o.toPlate) arriveOnPlate(o, o.toPlate); }
           sweepPies();
-          G.finish();
+          // поровну — выше тот, кто набрал раньше
+          G.finish(G.players.slice().sort(function (a, b) { return (b.score - a.score) || ((a.data.scoreT || 0) - (b.data.scoreT || 0)); }));
         },
 
         draw: function (ctx) {

@@ -13,7 +13,7 @@
   var HELLO_TIMEOUT = 8000;
   var CONNECT_TIMEOUT = 12000;
   var HOST_SILENCE = 10000; // клиент: хост молчит столько — считаем обрыв
-  var RECONNECT_TRIES = 3;
+  var RECONNECT_TRIES = 8;   // хватает, чтобы пережить обновление страницы на компьютере
   var RECONNECT_PAUSE = 2000;
   var PROFILE_KEY = 'zheleyki-profile';
 
@@ -149,6 +149,7 @@
     var closed = false;
     var opened = false;
     var retryTimer = null;
+    var sameTries = 0;
 
     function status(text, ok) { safe(onStatus, text, !!ok); }
 
@@ -187,7 +188,10 @@
         var type = err && err.type;
         if (type === 'unavailable-id') {
           if (opened) { status('Код комнаты занят', false); return; }
+          peer = null;   // чтобы 'close' этой попытки не запустил вторую
           try { p.destroy(); } catch (e) {}
+          // свой прежний код после обновления страницы сервер отпускает не сразу
+          if (opts.code && host.code === opts.code && sameTries++ < 5) { status('Возвращаю комнату ' + host.code + '…', false); retryTimer = setTimeout(function () { startPeer(host.code); }, 1500); return; }
           startPeer(makeCode());
           return;
         }
@@ -368,7 +372,7 @@
     };
 
     timer = setInterval(tick, PING_EVERY);
-    startPeer(null);
+    startPeer(opts.code || null);
     return host;
   }
 

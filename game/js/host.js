@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'normal', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -26,7 +26,7 @@
     { key: 'twists', label: 'Сюрпризы раундов', values: [true, false] },
     { key: 'replay', label: 'Повтор момента', values: [true, false] },
     { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
-    { key: 'botLevel', label: 'Боты играют', values: ['easy', 'normal', 'hard'] },
+    { key: 'botLevel', label: 'Боты играют', values: ['auto', 'easy', 'normal', 'hard'] },
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
     { key: 'music', label: 'Мелодия', values: [true, false] },
     { key: 'shake', label: 'Тряска экрана', values: [true, false] },
@@ -35,7 +35,7 @@
 
   function showValue(key, v) {
     if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
-    if (key === 'botLevel') return { easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
+    if (key === 'botLevel') return { auto: 'под вас', easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
     if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
     if (key === 'length') return { short: 'короткие', normal: 'обычные, от минуты', long: 'длинные, от двух минут' }[v];
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
@@ -339,8 +339,11 @@
       $('addr').innerHTML = '<span class="bad">Не загрузилась связь. Проверь интернет и обнови страницу.</span>';
       return;
     }
+    // обновили страницу — комната та же, телефоны возвращаются сами
+    let code = '';
+    try { code = sessionStorage.getItem('zh-code') || ''; } catch (e) {}
     host = NET.createHost({
-      maxPlayers: 8,
+      maxPlayers: 8, code: /^[A-Z]{4}$/.test(code) ? code : null,
       onOpen: showJoin,
       onJoin, onLeave, onMessage,
       onStatus(text, ok) {
@@ -352,6 +355,7 @@
 
   function showJoin(code) {
     $('code').textContent = code;
+    try { sessionStorage.setItem('zh-code', code); } catch (e) {}
     const url = NET.joinUrl(code);
     $('addr').textContent = 'или открой ' + url.replace(/^https?:\/\//, '').replace(/\?r=.*$/, '') + ' и введи код';
     try {
@@ -390,6 +394,7 @@
       const inParty = party.findPlayer(p.pid);
       const soon = !inParty && party.join(p);   // новенький сядет за стол со следующего раунда
       host.send(p, Object.assign({ t: 'pad' }, padOf && party.cup ? padOf(p.pid) : inParty ? lastPad : { layout: 'none', title: soon ? 'Ты в игре со следующего раунда' : 'Идёт партия', phase: lastPad.phase }));
+      if (inParty && inParty.skin) host.send(p, { t: 'skin', flavor: inParty.skin });
       if (soon && isNew) toast(p.name + ' играет со следующего раунда');
       if (inParty && inParty.place && (party.phase === 'results' || party.phase === 'scores')) {
         host.send(p, { t: 'result', place: inParty.place, points: inParty.lastPoints, total: inParty.total, of: party.players.length });
@@ -637,10 +642,22 @@
   }
   function bookList() {
     const all = window.ZH && ZH.games ? ZH.games : [];
-    return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')];
+    const f = (BOOK_TABS.find((t) => t.id === bookTab) || BOOK_TABS[0]).f;
+    return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')].filter(f);
   }
   // наклейка «новая» в книге: игры последнего раунда разработки
-  const NEW_GAMES = new Set(['noodle', 'golf', 'pepper', 'maze', 'teacup', 'soda', 'peas', 'tug', 'hide', 'count', 'kart', 'ants', 'curling', 'sugar']);
+  const NEW_GAMES = new Set(['dig', 'planes', 'ghost', 'magnet', 'bubble', 'siege', 'sink', 'dough']);
+  // закладки книги; «без этой игры» — список settings.skip, такие игры не попадают в вечеринку и турнир
+  let bookTab = 'all';
+  const skipped = (id) => Array.isArray(settings.skip) && settings.skip.includes(id);
+  const BOOK_TABS = [
+    { id: 'all', name: 'Все', f: () => true },
+    { id: 'new', name: 'Новые', f: (g) => NEW_GAMES.has(g.id) },
+    { id: 'team', name: 'Командные', f: (g) => !!g.team },
+    { id: '2d', name: '2D', f: (g) => g.dim !== '3d' },
+    { id: '3d', name: '3D', f: (g) => g.dim === '3d' },
+    { id: 'off', name: 'Убранные', f: (g) => skipped(g.id) },
+  ];
   const can3d = () => !!(window.STAGE3D && STAGE3D.ok);
 
   function gameList() {
@@ -680,14 +697,21 @@
   }
 
   // запуск партии: games — null (случайные) или [id] (одна игра из книги)
+  let waitLoad = null;
   function launchParty(games) {
     const list = realPlayers();
+    if (document.readyState !== 'complete') {
+      toast('Игры ещё греются, секунду…');
+      if (!waitLoad) addEventListener('load', () => { const g = waitLoad.games; waitLoad = null; launchParty(g); }, { once: true });
+      waitLoad = { games };
+      return;
+    }
     if (!party || !window.ZH || !ZH.games.length) { go('oven'); return; }
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
     const cup = !games && mode === 'cup';
     const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay, cup });
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay, cup, skip: settings.skip });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
@@ -739,7 +763,7 @@
     else if (id.startsWith('set:')) {
       const row = SETTING_ROWS.find((r) => r.key === id.slice(4));
       if (row) cycleSetting(row, 1);
-      if (row && row.key === 'botLevel' && party) party.level = { easy: 0.35, normal: 0.65, hard: 0.92 }[settings.botLevel] || party.level;
+      if (row && row.key === 'botLevel' && party) party.setLevel(settings.botLevel);
     } else if (id === 'skip') { setPaused(false); if (party) party.skipRound(); return; }
     else if (id === 'lobby') { setPaused(false); go('lobby'); toast('Партию остановили'); return; }
     else if (id === 'title') { setPaused(false); go('title'); return; }
@@ -754,7 +778,7 @@
     else if ((dir === 'left' || dir === 'right') && pauseView === 'settings' && items[pauseIndex].id.startsWith('set:')) {
       const row = SETTING_ROWS.find((r) => r.key === items[pauseIndex].id.slice(4));
       if (row) cycleSetting(row, dir === 'left' ? -1 : 1);
-      if (row && row.key === 'botLevel' && party) party.level = { easy: 0.35, normal: 0.65, hard: 0.92 }[settings.botLevel] || party.level;
+      if (row && row.key === 'botLevel' && party) party.setLevel(settings.botLevel);
       sendPause();
     } else if (dir === 'ok') { pauseAction(items[Math.min(pauseIndex, n - 1)].id); return; }
     else if (dir === 'back') { if (pauseView === 'settings') pauseAction('back'); else setPaused(false); return; }
@@ -827,6 +851,7 @@
     } else if (screen === 'games') {
       const list = bookList(), n = list.length;
       if (dir === 'back') { play('back'); go(back); return; }
+      if (!n) return;
       if (dir === 'ok') {
         const g = list[bookIndex];
         if (g.dim === '3d' && !can3d()) { play('back'); toast('3D не запускается на этом устройстве'); return; }
@@ -951,7 +976,9 @@
       const list = bookList();
       const has3d = list.some((g) => g.dim === '3d');
       card.innerHTML = '<h2>Книга мини-игр</h2><p class="muted">Выбери игру — сыграем один раунд. Боты добавятся сами.</p>' +
-        '<h3 class="book-sec">2D — на кухонном столе</h3><div class="book-grid" data-dim="2d"></div>' +
+        '<div class="book-tabs">' + BOOK_TABS.map((t) => '<button type="button" data-tab="' + t.id + '"' + (t.id === bookTab ? ' class="is-on"' : '') + '>' + t.name + '</button>').join('') + '</div>' +
+        (list.length ? '' : '<p class="muted">Тут пусто. Наведи на игру и нажми «Убрать», чтобы она не выпадала в партии.</p>') +
+        (list.some((g) => g.dim !== '3d') ? '<h3 class="book-sec">2D — на кухонном столе</h3><div class="book-grid" data-dim="2d"></div>' : '') +
         (has3d ? '<h3 class="book-sec">3D — большая кухня</h3><div class="book-grid" data-dim="3d"></div>' : '') +
         '<div class="actions"><button type="button" class="magnet" style="--c:#8EDB4F">Назад</button></div>';
       list.forEach((g, i) => {
@@ -972,13 +999,26 @@
         b.prepend(pic);
         if (NEW_GAMES.has(g.id)) { const n = document.createElement('em'); n.className = 'book-new'; n.textContent = 'новая'; b.appendChild(n); }
         b.addEventListener('click', () => { bookIndex = i; play('select'); launchParty([g.id]); });
-        card.querySelector('.book-grid[data-dim="' + (is3d ? '3d' : '2d') + '"]').appendChild(b);
+        const cell = document.createElement('div'), sk = document.createElement('button');
+        cell.className = 'book-cell';
+        sk.type = 'button'; sk.className = 'book-skip';
+        const show = () => { const o = skipped(g.id); cell.classList.toggle('is-off', o); sk.textContent = o ? 'Вернуть' : 'Убрать'; sk.title = o ? 'Снова выпадает в партиях' : 'Не предлагать в вечеринке и турнире'; };
+        sk.addEventListener('click', () => {
+          const now = Array.isArray(settings.skip) ? settings.skip : [];
+          settings.skip = skipped(g.id) ? now.filter((x) => x !== g.id) : [...now, g.id];
+          try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+          play('blip'); show();
+        });
+        show();
+        cell.append(b, sk);
+        card.querySelector('.book-grid[data-dim="' + (is3d ? '3d' : '2d') + '"]').appendChild(cell);
       });
+      card.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', () => { bookTab = t.dataset.tab; bookIndex = 0; play('blip'); renderCard(); card.scrollTop = 0; }));
       card.querySelector('.actions .magnet').addEventListener('click', () => { play('back'); go(back); });
     } else if (screen === 'oven') {
       card.hidden = false;
       const n = settings.bots;
-      const lvl = { easy: 'слабые', normal: 'обычные', hard: 'сильные' }[settings.botLevel];
+      const lvl = { auto: 'под вас', easy: 'слабые', normal: 'обычные', hard: 'сильные' }[settings.botLevel];
       const bots = n === 'auto' ? 'боты добавятся сами (' + lvl + ')'
         : n === 0 ? 'без ботов'
         : n + (n === 1 ? ' бот' : n < 5 ? ' бота' : ' ботов') + ' (' + lvl + ')';
@@ -1509,6 +1549,10 @@
   renderMenu();
   renderGuests();
   startNet();
+  addEventListener('pagehide', () => { if (host) host.close(); });   // сразу освободить код комнаты
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+  // случайное F5 посреди партии: браузер переспросит
+  addEventListener('beforeunload', (e) => { if (party && party.active) { e.preventDefault(); e.returnValue = ''; } });
   requestAnimationFrame(loop);
   if (document.fonts) document.fonts.load('76px "Dela Gothic One"');
 

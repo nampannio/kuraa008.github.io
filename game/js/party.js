@@ -17,6 +17,9 @@
   const TEAM_POINTS = [5, 2, 0];
   const BOT_NAMES = ['Мармеладка', 'Пудинг', 'Зефирка', 'Кисель', 'Суфле', 'Ирис', 'Пастила', 'Щербет', 'Мусс', 'Тянучка'];
   const LEVEL = { easy: 0.35, normal: 0.65, hard: 0.92 };
+  let autoLevel = 0.5;          // «подстроятся сами»: растёт, когда люди побеждают, и падает, когда они внизу; живёт между партиями
+  const AFK_AFTER = 30;         // столько секунд без единого касания — и за игрока играет бот
+  Object.defineProperty(ZH, 'autoLevel', { get: () => autoLevel });
   const ZERO = { x: 0, y: 0, jump: false, jumpPressed: false, push: false };
 
   // заставка: 15 с на чтение правил + 3 с отсчёт; все нажали «А» — начинаем раньше
@@ -50,6 +53,22 @@
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function ease(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
   function popEase(t) { t = clamp(t, 0, 1); const s = 1.7; return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); }
+
+  // у каждого за столом свой вкус, иначе двух клубничных не различить. used — Set занятых вкусов.
+  // Занятый вкус меняем на самый непохожий на чужие; ботам — случайный из непохожих
+  function ownFlavor(look, used, bot) {
+    const all = window.WARDROBE && WARDROBE.flavors;
+    if (!all || !look) return look;
+    if (!bot && !used.has(look.flavor)) { used.add(look.flavor); return look; }
+    const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const busy = all.filter((f) => used.has(f.id)).map((f) => rgb(f.color));
+    const far = (f) => { const c = rgb(f.color); return Math.min(999, ...busy.map((b) => Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]))); };
+    const free = all.filter((f) => !used.has(f.id)).sort((a, b) => far(b) - far(a));
+    if (!free.length) return look;
+    const f = bot ? pick(free.slice(0, busy.length ? 3 : free.length)) : free[0];
+    used.add(f.id);
+    return Object.assign({}, look, { flavor: f.id });
+  }
 
   function flavorColor(look) {
     try { return WARDROBE.flavorColor(look.flavor); } catch (e) { return '#FF4F79'; }
@@ -175,20 +194,24 @@
   Party.prototype.start = function (humans, opts) {
     opts = opts || {};
     const can3d = !!(window.STAGE3D && STAGE3D.ok);
-    const games = ZH.games.filter((g) => (!opts.games || opts.games.includes(g.id)) &&
+    const all = ZH.games.filter((g) => (!opts.games || opts.games.includes(g.id)) &&
       (g.dim !== '3d' || g.flat || can3d) && (!opts.dims || opts.dims.includes(g.dim || '2d')));
+    // убранные в книге игры не предлагаем — если после этого есть из чего выбирать
+    const kept = opts.games && !opts.cup || !Array.isArray(opts.skip) ? all : all.filter((g) => !opts.skip.includes(g.id));
+    const games = kept.length >= 3 ? kept : all;
     if (!games.length) return false;
     this.opts = opts;
-    this.players = humans.map((h) => this._makePlayer(h.pid, h.name, h.look, false));
+    const used = new Set();
+    this.players = humans.map((h) => this._makeHuman(h, used));
     let nb = opts.bots === 'auto' || opts.bots == null ? Math.max(0, 4 - this.players.length) : (+opts.bots || 0);
     nb = Math.max(0, Math.min(nb, 8 - this.players.length));
     if (this.players.length + nb < 2 && !opts.solo) nb = Math.max(nb, 1);   // одному скучно — хотя бы один бот
     const names = shuffle(BOT_NAMES);
     for (let i = 0; i < nb; i++) {
-      const look = window.WARDROBE ? WARDROBE.randomLook() : {};
+      const look = ownFlavor(window.WARDROBE ? WARDROBE.randomLook() : {}, used, true);
       this.players.push(this._makePlayer('bot' + i, names[i % names.length], look, true));
     }
-    this.level = LEVEL[opts.botLevel] || LEVEL.normal;
+    this.setLevel(opts.botLevel);
     this.rounds = opts.games && opts.games.length === 1 ? 1 : (opts.rounds || 5);
     this.pool = games;
     this.played = {}; this.offered = {};
@@ -217,6 +240,32 @@
       // в игре:
       score: 0, out: false, outAt: Infinity, body: null, ctrl: null, jelly: null, data: {},
     };
+  };
+
+  Party.prototype._makeHuman = function (h, used) {
+    const look = ownFlavor(h.look, used), p = this._makePlayer(h.pid, h.name, look, false);
+    if (look !== h.look) {
+      p.skin = look.flavor;
+      const name = (id) => (WARDROBE.flavors.find((f) => f.id === id) || {}).name;
+      if (this.h.sendTo) {
+        this.h.sendTo(p.id, { t: 'skin', flavor: p.skin });
+        this.h.sendTo(p.id, { t: 'toast', text: 'Вкус «' + name(h.look.flavor) + '» занят. В этой партии ты — «' + name(p.skin) + '»' });
+      }
+    }
+    return p;
+  };
+  Party.prototype.setLevel = function (key) {
+    this.autoBots = key === 'auto';
+    this.level = this.autoBots ? autoLevel : LEVEL[key] || LEVEL.normal;
+  };
+  // боты подстраиваются под людей: лучший из людей победил — чуть сильнее, все люди внизу — чуть слабее
+  Party.prototype._tuneBots = function () {
+    if (!this.autoBots || this._skipping) return;
+    const hs = this.players.filter((p) => !p.bot && !p.offline), bots = this.players.filter((p) => p.bot);
+    if (!hs.length || !bots.length) return;
+    const best = Math.min(...hs.map((p) => p.place)), ahead = bots.filter((p) => p.place < best).length;
+    autoLevel = clamp(autoLevel + (ahead === 0 ? 0.09 : ahead >= bots.length / 2 ? -0.11 : 0), 0.2, 0.95);
+    this.level = autoLevel;
   };
 
   Party.prototype._destroyGame = function () {
@@ -282,6 +331,10 @@
     const p = this.findPlayer(pid);
     if (!p) return;
     const inp = p.inp;
+    if (msg.t === 'btn' ? msg.d : Math.abs(+msg.x || 0) + Math.abs(+msg.y || 0) > 0.2) {
+      p.idleT = 0;
+      if (p.afk) { p.afk = false; p.offline = false; if (this.h.sendTo) this.h.sendTo(p.id, { t: 'toast', text: 'Снова играешь ты!' }); }
+    }
     if (msg.t === 'in') { inp.x = clamp(+msg.x || 0, -1, 1); inp.y = clamp(+msg.y || 0, -1, 1); }
     else if (msg.t === 'btn') {
       const d = !!msg.d;
@@ -305,7 +358,7 @@
     for (const w of this.joinQ.splice(0)) {
       if (w.online === false) continue;
       const bot = this.players.filter((p) => p.bot).sort((a, b) => a.total - b.total)[0];
-      const p = this._makePlayer(w.pid, w.name, w.look, false);
+      const p = this._makeHuman(w, new Set(this.players.filter((q) => q !== bot).map((q) => q.look.flavor)));
       if (bot) {
         p.total = p.shownTotal = bot.total;
         this.players[this.players.indexOf(bot)] = p;
@@ -322,6 +375,7 @@
     const p = this.findPlayer(pid);
     if (!p) return;
     p.offline = !online;   // ушедшего ведёт бот, чтобы игра не ломалась
+    p.afk = false; p.idleT = 0;
     if (!online) Object.assign(p.inp, { x: 0, y: 0, a: false, b: false });
   };
 
@@ -586,6 +640,7 @@
       }
       place += g.length;
     });
+    this._tuneBots();
     this._applyTwist();
     this.ranking = groups;
     const lastPlace = groups.length > 1 ? groups[groups.length - 1] : [];
@@ -674,6 +729,18 @@
     this.t += dt;
     this.time += dt;
     const G = this.G;
+    // отложил телефон — за него играет бот, пока не тронет пульт
+    if (this.phase === 'play' && this.opts.afk !== false) {
+      for (const p of this.players) {
+        if (p.bot || p.offline || p.out) continue;
+        const i = p.inp;
+        p.idleT = i.a || i.b || Math.abs(i.x) + Math.abs(i.y) > 0.2 ? 0 : (p.idleT || 0) + dt;
+        if (p.idleT > AFK_AFTER) {
+          p.afk = true; p.offline = true;
+          if (this.h.sendTo) this.h.sendTo(p.id, { t: 'toast', text: 'Ты тут? Пока за тебя играет бот. Тронь пульт — и вернёшься' });
+        }
+      }
+    }
     if (this.phase === 'vote') {
       if (this.voteWin < 0) {
         for (const p of this.players) {
@@ -1046,7 +1113,7 @@
       const a = clamp((t - 0.6) / 0.4, 0, 1);
       ctx.globalAlpha = a;
       draw.panel(ctx, RX - 420, VH - 168, 840, 128, { r: 22, fill: PAPER, lw: 4 });
-      draw.text(ctx, 'Прочитал? Жми «А» — начнём раньше. Старт через ' + secs + ' с', RX, VH - 136, { size: 28, font: 'hand' });
+      draw.text(ctx, 'Всё понятно? Жми «А» — начнём раньше. Старт через ' + secs + ' с', RX, VH - 136, { size: 28, font: 'hand' });
       const n = hs.length, gap = Math.min(96, 760 / Math.max(1, n));
       hs.forEach((p, i) => {
         const x = RX + (i - (n - 1) / 2) * gap, y = VH - 78;
@@ -1657,5 +1724,5 @@
     return G;
   }
   // для турнира (js/cup.js)
-  ZH.kit = { draw, T, INK, PAPER, CLOTH, clamp, rand, pick, shuffle, ease, popEase, drawCrown, thumb, freshFirst, freshMaps };
+  ZH.kit = { draw, T, INK, PAPER, CLOTH, clamp, rand, pick, shuffle, ease, popEase, drawCrown, thumb, freshFirst, freshMaps, ownFlavor };
 })();

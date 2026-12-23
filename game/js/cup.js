@@ -295,7 +295,7 @@
     const live = c.rounds.flat().filter((m) => !m.win), playing = c.cur ? [c.cur.a, c.cur.b] : [];
     const bot = c.all.find((p) => p.bot && !playing.includes(p) && live.some((m) => m.a === p || m.b === p));
     if (!bot) return false;
-    const p = this._makePlayer(who.pid, who.name, who.look, false);
+    const p = this._makeHuman(who, new Set(c.all.filter((q) => q !== bot).map((q) => q.look.flavor)));
     Object.assign(p, { fan: bot.fan, fanOf: bot.fanOf, cupWins: bot.cupWins });
     c.all[c.all.indexOf(bot)] = p;
     for (const m of c.rounds.flat()) for (const k of ['a', 'b', 'win']) if (m[k] === bot) m[k] = p;

@@ -307,3 +307,12 @@ ZH.registerGame({
 - `result` с телефона может нести свои слова: `big`, `pts`, `sub`.
 - Не дуэльные игры — список `NO_DUEL` в js/cup.js (хор и муравьи).
 - Проверка: стресс-прогон с уходами, опоздавшими и пропусками; места всегда 1-2-3-3(-5-5-5-5).
+
+## Раунд 13: общие правила движка
+- `p.look`/`p.color` в партии уникальны (`ownFlavor` в party.js). Телефону уходит `{t:'skin', flavor}`, если вкус заменён.
+- `opts.botLevel: 'auto'` — `party.level` меняется после каждого раунда (`_tuneBots`), хранится в `ZH.autoLevel` до перезагрузки. В паузе — `party.setLevel(key)`.
+- `p.afk` + `p.offline`: 30 с без касаний в фазе play. Для тестов с «сидящим» участником — `opts.afk: false`.
+- `opts.skip: [ids]` — игры, убранные в книге (`settings.skip`).
+- `NET.createHost({ code })` — попытка вернуть прежний код комнаты (хранится в sessionStorage `zh-code`).
+- `window.ZH_LAZY` (index.html): файлы игр добавляются в `<head>` с `async=false`; запуск партии ждёт события load.
+- Наклейка «новая» в книге — набор `NEW_GAMES` в host.js.

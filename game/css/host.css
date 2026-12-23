@@ -99,7 +99,7 @@ body[data-screen="game"] #sound-hint { display: none !important; }
 .book-pic { display: block; width: calc(100% + 12px); margin: -5px -6px 4px; aspect-ratio: 16 / 9; object-fit: cover; border: 2.5px solid var(--plum); border-radius: 9px; background: #F3E9DC; }
 .book-item b { font-family: var(--f-display); font-weight: 400; font-size: 19px; line-height: 1.1; }
 .book-item span { font-size: 15px; line-height: 1.2; color: #5D4E6D; }
-.book-item i { font-style: normal; font-size: 14px; color: var(--cloth); margin-top: auto; }
+.book-item i { font-style: normal; font-size: 14px; line-height: 1.25; color: var(--cloth); margin-top: auto; }
 .book-item.is-on, .book-item:hover { transform: translate(-3px, -3px) rotate(-1deg); box-shadow: 8px 8px 0 var(--plum); background: var(--butter); }
 .book-item:focus-visible { outline: 4px solid var(--mint); outline-offset: 3px; }
 
@@ -367,3 +367,17 @@ body.is-paused::before {
 .pause-list .magnet { width: 100%; justify-content: center; font-size: clamp(18px, 1.6vw, 24px); }
 .pause-list .magnet.is-on { transform: translate(-3px, -3px) rotate(-1deg); box-shadow: 8px 8px 0 var(--plum); outline: 4px solid var(--mint); outline-offset: 2px; }
 .pause-keys { margin-top: 16px; font-size: 15px; color: #5D4E6D; text-align: center; }
+
+/* закладки книги и «Убрать» на карточке */
+.book-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.book-tabs button { font: 400 20px/1 Pangolin, cursive; color: var(--plum); background: #FFF; border: 2.5px solid var(--plum); border-radius: 12px; padding: 7px 15px 9px; cursor: pointer; }
+.book-tabs button.is-on { background: #FFE14D; box-shadow: 3px 3px 0 var(--plum); }
+.book-tabs button:focus-visible, .book-skip:focus-visible { outline: 4px solid var(--mint); outline-offset: 2px; }
+.book-cell { position: relative; display: flex; }
+.book-cell .book-item { flex: 1; min-width: 0; }
+.book-skip { position: absolute; left: 8px; top: 8px; z-index: 2; font: 400 16px/1 Pangolin, cursive; color: var(--plum); background: #FFF; border: 2.5px solid var(--plum); border-radius: 10px; padding: 5px 10px 7px; cursor: pointer; opacity: 0; transition: opacity 0.12s ease; }
+.book-cell:hover .book-skip, .book-skip:focus-visible, .book-cell.is-off .book-skip { opacity: 1; }
+.book-skip:hover { background: #FFE14D; }
+.book-cell.is-off .book-item { background: #EDE7E4; }
+.book-cell.is-off .book-pic { filter: grayscale(1); opacity: 0.55; }
+@media (hover: none) { .book-skip { opacity: 1; } }

@@ -25,10 +25,19 @@
     'peas',       // Горох-отбивайка
     'count',      // Сколько горошин?
     'tug',        // Перетяни спагетти
+    'bubble',     // Мыльная мойка
+    'siege',      // Осада десертов
+    'ghost',      // Призрак кладовой
+    'magnet',     // Магниты на холодильнике
+    'dig',        // Раскопки в торте
+    'planes',     // Салфетные самолётики
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';
   for (var i = 0; i < FILES.length; i++) {
-    document.write('<script src="' + base + FILES[i] + '.js' + (v ? '?' + v : '') + '"><\/script>');
+    var src = base + FILES[i] + '.js' + (v ? '?' + v : '');
+    // на экране игры меню не ждёт файлы игр: они догружаются следом, по порядку
+    if (window.ZH_LAZY) { var s = document.createElement('script'); s.src = src; s.async = false; document.head.appendChild(s); }
+    else document.write('<script src="' + src + '"><\/script>');
   }
 })();

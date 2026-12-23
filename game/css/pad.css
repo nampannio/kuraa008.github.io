@@ -1220,3 +1220,12 @@ canvas:focus-visible {
   #pausebox > .tag { display: none; }
   #pause-sub { font-size: 15px; }
 }
+
+/* буква кнопки: правила игр говорят «А» и «Б» */
+#btns .magnet { position: relative; }
+#btns .magnet[data-key]:not([data-key=""])::after {
+  content: attr(data-key); position: absolute; left: 12px; top: 12px; width: 34px; height: 34px;
+  display: grid; place-items: center; font: 400 18px/1 "Dela Gothic One", sans-serif; text-shadow: none;
+  color: var(--plum, #2B1A3D); background: #FFF8E7; border: 3px solid #2B1A3D; border-radius: 50%;
+}
+@media (orientation: landscape) and (max-height: 540px) { #btns .magnet[data-key]:not([data-key=""])::after { width: 28px; height: 28px; font-size: 15px; left: 9px; top: 9px; } }
