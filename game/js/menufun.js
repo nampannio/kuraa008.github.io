@@ -1,5 +1,5 @@
 /* ЖЕЛЕЙКИ — живая кухня в меню.
-   Буквы-ксилофон, тостер, морозилка с жильцами, кот за окном, ягодный дождь и верёвка с фото чемпионов.
+   Буквы-ксилофон, тостер, морозилка с жильцами, кот за окном, ягодный дождь и верёвка с фото: кто за столом, а пока никого — чемпионы.
    Всё откликается на клик и само изредка разыгрывает сценки.
 
    const fun = MENUFUN.create({ world, PROPS, letters, actors, ball, burst, play, wobble, shake, popJar });
@@ -11,7 +11,7 @@
   'use strict';
 
   const INK = '#2B1A3D', SHADOW = 'rgba(43,26,61,0.22)', TAU = Math.PI * 2;
-  const KEY = 'zheleyki-champs', MAX_PHOTOS = 5;
+  const KEY = 'zheleyki-champs', MAX_PHOTOS = 8;
   // пентатоника: в каком порядке ни прыгай по буквам — звучит складно
   const NOTES = [523, 587, 659, 784, 880, 1047, 1175].map((f) => f / 1568);
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -128,15 +128,33 @@
     const berries = [];
     function rain(n) { for (let i = 0; i < n; i++) berries.push({ x: rnd(440, 1460), y: -40 - i * 55, vx: rnd(-40, 40), vy: 0, r: rnd(9, 15), c: pick(['#D7263D', '#4D6BFE', '#FF4F79', '#9B5DE5', '#FFB627']), n: 0, dead: 0 }); }
 
-    /* ---------- верёвка с фото чемпионов ---------- */
-    const R = { x0: 432, x1: 1226, y: 506, sag: 26 }, PW = 116, PH = 138;
-    let photos = [];
+    /* ---------- верёвка с фото: восемь мест, как за столом ----------
+       Кто-то зашёл — висят игроки и свободные места. Никого нет — последние чемпионы. */
+    const PK = 0.78, R = { x0: 432, x1: 1226, y: 506, sag: 26 }, PW = 116, PH = 138;   // PK — масштаб карточки
+    let photos = [], table = false, sig = '', sigT = 0, crowned = [];
+    const card = (name, look) => ({ name: String(name || '').slice(0, 14), look, pic: snapshot(look, 104), a: 0, va: 0 });
     function load() {
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
-      photos = (Array.isArray(list) ? list : []).filter((p) => p && p.look && typeof p.look === 'object').slice(0, MAX_PHOTOS)
-        .map((p) => ({ name: String(p.name || '').slice(0, 14), look: p.look, total: +p.total || 0, pic: snapshot(p.look, 104), a: 0, va: 0 }));
+      const old = photos, was = table, seats = [...actors.values()].filter((a) => a.player && a.player.look).sort((a, b) => !!a.offline - !!b.offline).slice(0, MAX_PHOTOS);
+      table = seats.length > 0;
+      if (table) {
+        photos = seats.map((a) => {
+          const key = JSON.stringify(a.player.look) + a.name, same = was && old.find((f) => f.key === key);
+          return same || Object.assign(card(a.name, a.player.look), { key, va: 6 });
+        });
+        photos.forEach((f, i) => { f.off = !!seats[i].offline; f.ready = !!seats[i].ready && !f.off; f.king = crowned.includes(f.name); });
+      } else {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+        photos = (Array.isArray(list) ? list : []).filter((p) => p && p.look && typeof p.look === 'object').slice(0, MAX_PHOTOS).map((p) => card(p.name, p.look));
+      }
       while (photos.length < MAX_PHOTOS) photos.push({ empty: true, a: 0, va: 0 });
+    }
+    function watchTable(dt) {
+      if ((sigT -= dt) > 0) return;
+      sigT = 0.25;
+      let q = '';
+      for (const a of actors.values()) if (a.player) q += a.name + JSON.stringify(a.player.look) + (a.offline ? 1 : 0) + (a.ready ? 1 : 0) + ';';
+      if (q !== sig) { sig = q; load(); }
     }
     function champion(order) {
       const win = (order || []).filter((p) => p.finalPlace === 1);
@@ -146,10 +164,11 @@
       if (!Array.isArray(list)) list = [];
       win.slice(0, 2).forEach((p) => list.unshift({ name: p.name, look: p.look, total: p.total }));
       try { localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX_PHOTOS))); } catch (e) {}
+      crowned = win.filter((p) => !p.bot).map((p) => String(p.name).slice(0, 14));
       load();
-      photos.forEach((p, i) => { p.va = i < win.length ? 7 : 3; });
+      photos.forEach((p, i) => { p.va = p.king || (!table && i < win.length) ? 7 : 3; });
     }
-    const slotX = (i) => R.x0 + 90 + i * ((R.x1 - R.x0 - 180) / (MAX_PHOTOS - 1));
+    const slotX = (i) => R.x0 + 52 + i * ((R.x1 - R.x0 - 104) / (MAX_PHOTOS - 1));
     const ropeY = (x) => { const k = (x - R.x0) / (R.x1 - R.x0); return R.y + 4 * R.sag * k * (1 - k); };
     load();
 
@@ -197,6 +216,7 @@
         }
       }
 
+      watchTable(dt);
       for (const p of photos) { p.va += (-p.a * 60 - p.va * 1.6) * dt; p.a += p.va * dt; }
     }
 
@@ -239,22 +259,36 @@
         c.save();
         c.translate(x, ropeY(x));
         c.rotate(p.a * 0.12 + (i % 2 ? 0.03 : -0.035));
+        c.scale(PK, PK);
+        if (p.off) c.globalAlpha = 0.5;
         c.fillStyle = SHADOW; rr(c, -PW / 2 + 6, 12, PW, PH, 5); c.fill();
         rr(c, -PW / 2, 6, PW, PH, 5); inked(c, '#FFFFFF', 2.5);
         rr(c, -PW / 2 + 9, 15, PW - 18, 90, 3);
         if (p.empty) {
           c.fillStyle = '#F3E9DC'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(43,26,61,0.3)'; c.setLineDash([7, 6]); c.stroke(); c.setLineDash([]);
           c.fillStyle = 'rgba(43,26,61,0.35)'; c.font = '44px "Dela Gothic One", sans-serif'; c.fillText('?', 0, 77);
-          c.fillStyle = '#8B7F96'; c.font = '18px Pangolin, cursive'; c.fillText(i === 0 ? 'тут чемпион' : 'место есть', 0, 130);
+          c.fillStyle = '#8B7F96'; c.font = '21px Pangolin, cursive'; c.fillText(table ? 'свободно' : 'ждём', 0, 131);
         } else {
           c.fillStyle = ['#FFD9E2', '#D6E8FF', '#FFF0B8', '#DDF3C8', '#E9DBFA'][i % 5]; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
           c.save(); rr(c, -PW / 2 + 9, 15, PW - 18, 90, 3); c.clip(); c.drawImage(p.pic, -99, 66 - 112, 198, 198); c.restore();
-          c.fillStyle = INK; c.font = '19px Pangolin, cursive'; c.fillText(p.name, 0, 131, PW - 14);
+          c.fillStyle = INK; c.font = '23px Pangolin, cursive'; c.fillText(p.name.length > 11 ? p.name.slice(0, 10) + '…' : p.name, 0, 132, PW - 12);
         }
         // прищепка
-        rr(c, -6, -9, 12, 30, 3); inked(c, i === 0 && !p.empty ? '#FFE14D' : '#E2B07A', 2.5);
+        rr(c, -6, -9, 12, 30, 3); inked(c, p.ready ? '#8EDB4F' : !table && i === 0 && !p.empty ? '#FFE14D' : '#E2B07A', 2.5);
+        if (p.king) {   // победитель прошлой партии
+          c.translate(PW / 2 - 10, 12); c.rotate(0.3);
+          c.beginPath(); c.moveTo(-20, 10); c.lineTo(-23, -14); c.lineTo(-10, -3); c.lineTo(0, -19); c.lineTo(10, -3); c.lineTo(23, -14); c.lineTo(20, 10); c.closePath(); inked(c, '#FFD23F', 2.5);
+        }
         c.restore();
       });
+      // бирка на верёвке: что здесь висит
+      const n = photos.filter((p) => !p.empty && !p.off).length, text = table ? 'За столом ' + n + ' из ' + MAX_PHOTOS : n ? 'Чемпионы' : 'Здесь будут чемпионы';
+      c.save(); c.translate((R.x0 + R.x1) / 2, 489); c.rotate(-0.012);
+      c.font = '22px Pangolin, cursive'; c.textBaseline = 'middle';
+      const w = c.measureText(text).width + 30;
+      c.fillStyle = SHADOW; rr(c, -w / 2 + 4, -11, w, 31, 6); c.fill();
+      rr(c, -w / 2, -16, w, 31, 6); inked(c, '#FFE9A8', 2.5);
+      c.fillStyle = INK; c.fillText(text, 0, 0); c.restore();
     }
 
     function drawToaster(c) {
@@ -325,8 +359,8 @@
       if (inBox(p, F.x, F.y, F.w, 126)) return { go: () => openFreezer(false) };
       if (cat.up > 0.5 && Math.abs(p.x - cat.x) < 42 && p.y > 170 && p.y < 268) return { go: meow };
       if (inBox(p, 644, 58, 312, 206)) return { go: () => { if (!cat.want) callCat(); } };
-      const i = photos.findIndex((f, n) => { const x = slotX(n), y = ropeY(x); return inBox(p, x - PW / 2, y, PW, PH + 6); });
-      if (i >= 0) return { go: () => { const f = photos[i]; f.va += (p.x > slotX(i) ? -1 : 1) * 9; play('cloth', { vol: 0.4 }); if (!f.empty) say(pick(['Это же ' + f.name + '!', 'Чемпион!', 'Я следующий!'])); } };
+      const i = photos.findIndex((f, n) => { const x = slotX(n), y = ropeY(x); return inBox(p, x - PW * PK / 2, y, PW * PK, (PH + 6) * PK); });
+      if (i >= 0) return { go: () => { const f = photos[i]; f.va += (p.x > slotX(i) ? -1 : 1) * 9; play('cloth', { vol: 0.4 }); if (!f.empty) say(pick(table ? ['Это же ' + f.name + '!', 'Привет, ' + f.name + '!'] : ['Это же ' + f.name + '!', 'Чемпион!', 'Я следующий!'])); } };
       return null;
     }
 

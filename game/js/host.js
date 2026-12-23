@@ -178,6 +178,16 @@
   let shake = 0;
   const JR = 48;   // радиус желейки — крупно, чтобы видно с дивана
 
+  // новичок сам выходит из-за QR-кода на открытое место стола; тронул пульт — дальше идёт сам
+  const SEATS = [1150, 520, 1010, 660, 1220, 590, 940, 460];
+  let seatN = 0;
+  function walkIn(a, dt) {
+    const w = a.walk, i = a.inp, b = a.body, d = w.x - b.x;
+    if ((w.t -= dt) <= 0 || i.x || i.y || i.jump || i.jumpPressed || i.push || a.grabbed || (b.grounded && Math.abs(d) < 26)) { a.walk = null; return i; }
+    const stuck = b.grounded && Math.abs(b.vx) < 60 && w.t < 6;
+    return { x: clamp(d / 90, -0.8, 0.8), y: 0, jump: !b.grounded && b.vy < 0, jumpPressed: stuck, push: false };
+  }
+
   function addActor(key, { look, name, demo, player }) {
     if (!world || !window.Jelly) return null;
     // гости вылетают из банки с джемом, демо падают сверху
@@ -207,6 +217,7 @@
       emote: null, emoteT: 0,
       ai: { t: 0, dir: 1 },
     };
+    if (fromJar) a.walk = { x: SEATS[seatN++ % SEATS.length], t: 7 };
     body.tag = a;
     ctrl.onJump = () => play('boing', { vol: 0.5, pitch: 0.9 + Math.random() * 0.2 });
     ctrl.onPush = () => {
@@ -1146,7 +1157,7 @@
     if (world) {
       for (const a of actors.values()) {
         if (a.demo) demoThink(a, dt);
-        const inp = a.offline ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.inp;
+        const inp = a.offline ? { x: 0, y: 0, jump: false, jumpPressed: false, push: false } : a.walk ? walkIn(a, dt) : a.inp;
         if (a.grabbed) { a.body.gravityScale = 0; a.inp.jumpPressed = false; a.inp.push = false; continue; }
         a.ctrl.update(dt, inp);
         a.inp.jumpPressed = false;
