@@ -8,6 +8,7 @@
   const $ = (id) => document.getElementById(id);
   const DONE_KEY = 'zheleyki-wardrobe-done';
   const HINT_KEY = 'zheleyki-stick-seen';
+  const HAND_KEY = 'zheleyki-lefty';
   const ROOM_KEY = 'zheleyki-room'; // sessionStorage: в какую комнату уже вошли в этой вкладке
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -984,8 +985,11 @@
     v.dataset.phase = game ? p.phase : '';
     v.classList.toggle('has-result', !!res);
 
-    $('b-jump').textContent = (game && p.a) || 'Прыжок';
+    const rdy = game && layout === 'stick' && p.phase === 'intro';   // в этой игре кнопок нет, но «готов» нажать надо
+    $('b-jump').textContent = rdy ? 'Готов' : (game && p.a) || 'Прыжок';
     $('b-push').textContent = (game && p.b) || 'Толчок';
+    // длинные слова мельче, чтобы не вылезали за кнопку (css: --n)
+    for (const id of ['b-jump', 'b-push']) $(id).style.setProperty('--n', Math.max(6, ...$(id).textContent.split(/[\s/]+/).map((w) => w.length)));
     // буква на кнопке: правила говорят «А» и «Б»
     for (const [id, k] of [['b-jump', 'А'], ['b-push', 'Б']]) $(id).dataset.key = game && $(id).textContent.trim().length > 1 ? k : '';
 
@@ -1039,7 +1043,9 @@
       const was = S.layoutKey;
       S.layoutKey = key;
       if (was !== '' && (layout !== prevLayoutOnly || game)) {
-        if (S.view === 'pad') { releaseInput(); switchAnim(); }
+        // заставка → игра на той же схеме: палец уже на джойстике, не отбираем
+        const keep = game && !res && layout === prevLayoutOnly && was.split('|')[2] === p.title;
+        if (S.view === 'pad') { if (!keep) releaseInput(); if (!keep || !touching()) switchAnim(); }
       }
     }
   }
@@ -1110,6 +1116,8 @@
     vib(18);
     sfx('blip', { vol: 0.5 });
   }
+
+  function touching() { return ST.pid !== null || !!(held.jump && held.jump.down()) || !!(held.push && held.push.down()); }
 
   function toggleReady() {
     S.ready = !S.ready;
@@ -1215,14 +1223,27 @@
     const first = !SV.ready;
     SV.dpr = dpr; SV.w = r.width; SV.h = r.height;
     SV.hx = r.width / 2; SV.hy = r.height / 2;
+    ST.rl = r.left; ST.rt = r.top;
     if (first || ST.pid === null) { SV.ox = SV.hx; SV.oy = SV.hy; }
+    else { SV.ox = ST.ox = ST.cx - r.left; SV.oy = ST.oy = ST.cy - r.top; }   // поле сдвинулось, а палец на месте
     SV.ready = true;
   }
 
   function moveStick(e) {
     let dx = e.clientX - ST.cx;
     let dy = e.clientY - ST.cy;
-    const len = Math.hypot(dx, dy);
+    let len = Math.hypot(dx, dy);
+    // палец ушёл далеко — тарелка едет за ним: развернуться можно сразу, не возвращаясь к середине
+    const over = len - ST.travel * 1.2;
+    if (over > 0) {
+      const half = ST.bd / 2;
+      const ox = clamp(ST.ox + dx / len * over, Math.min(half, SV.w / 2), Math.max(half, SV.w - half));
+      const oy = clamp(ST.oy + dy / len * over, Math.min(half, SV.h / 2), Math.max(half, SV.h - half));
+      SV.kx -= ox - ST.ox; SV.ky -= oy - ST.oy;
+      SV.ox = ST.ox = ox; SV.oy = ST.oy = oy;
+      ST.cx = ST.rl + ox; ST.cy = ST.rt + oy;
+      dx = e.clientX - ST.cx; dy = e.clientY - ST.cy; len = Math.hypot(dx, dy);
+    }
     if (len > ST.travel) { dx = dx / len * ST.travel; dy = dy / len * ST.travel; }
     ST.fx = dx; ST.fy = dy;
     const m = Math.min(1, len / ST.travel);
@@ -1257,6 +1278,7 @@
       SV.kx += SV.ox - ST.ox;
       SV.ky += SV.oy - ST.oy;
       SV.ox = ST.ox; SV.oy = ST.oy;
+      ST.rl = r.left; ST.rt = r.top;
       ST.cx = r.left + ST.ox; ST.cy = r.top + ST.oy;
       ST.moved = false;
       IN.fresh = true;
@@ -1407,13 +1429,30 @@
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (pid !== null) return;
-      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
-      press(e.pointerId);
+      take(e.pointerId);
+    });
+    // палец перекатился на соседнюю кнопку — нажимается она (кроме игр «жми по очереди»)
+    btn.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pid || $('v-pad').dataset.layout === 'mash') return;
+      const other = held[name === 'jump' ? 'push' : 'jump'];
+      if (!other || other.down() || !other.over(e.clientX, e.clientY)) return;
+      release(e.pointerId);
+      other.take(e.pointerId);
     });
     btn.addEventListener('pointerup', (e) => release(e.pointerId));
     btn.addEventListener('pointercancel', (e) => release(e.pointerId));
     btn.addEventListener('lostpointercapture', (e) => release(e.pointerId));
-    held[name] = { press: () => press('key'), release: () => release(), down: () => pid !== null };
+    function take(id) {
+      if (pid !== null) return;
+      try { btn.setPointerCapture(id); } catch (err) { /* не критично */ }
+      press(id);
+    }
+    const box = () => btn.getBoundingClientRect();
+    held[name] = {
+      press: () => press('key'), release: () => release(), down: () => pid !== null, take: take,
+      over: (x, y) => { const r = box(); return r.width > 0 && x > r.left && x < r.right && y > r.top && y < r.bottom; },
+      dist: (x, y) => { const r = box(); return r.width ? Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) : 1e9; }
+    };
   }
 
   function releaseInput() {
@@ -1569,6 +1608,21 @@
     bindBtn($('b-jump'), 'jump', liveJump, 14);
     bindBtn($('b-push'), 'push', livePush, 22);
     layoutStick();
+    // промахнулся мимо кнопки — нажимается ближайшая
+    $('play').addEventListener('pointerdown', (e) => {
+      if ((e.target !== $('play') && e.target !== $('btns')) || noControls() || S.pause) return;
+      const a = held.jump.dist(e.clientX, e.clientY), b = held.push.dist(e.clientX, e.clientY);
+      if (Math.min(a, b) > 46) return;
+      e.preventDefault();
+      (a <= b ? held.jump : held.push).take(e.pointerId);
+    });
+    // для левшей: джойстик справа, кнопки слева
+    const hand = (on) => { $('v-pad').classList.toggle('is-lefty', on); $('b-hand').setAttribute('aria-pressed', on ? 'true' : 'false'); layoutStick(); };
+    hand(lsGet(HAND_KEY) === '1');
+    $('b-hand').addEventListener('click', () => {
+      const on = !$('v-pad').classList.contains('is-lefty');
+      releaseInput(); lsSet(HAND_KEY, on ? '1' : '0'); hand(on); switchAnim();
+    });
 
     // отпускать всё, когда экран уходит из фокуса
     const wakeLink = () => {

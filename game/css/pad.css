@@ -876,7 +876,8 @@ canvas:focus-visible {
 
 /* схемы управления */
 #v-pad[data-layout="run"] #b-push { display: none; }
-#v-pad[data-layout="stick"] #btns,
+#v-pad[data-layout="stick"]:not([data-phase="intro"]) #btns,
+#v-pad[data-layout="stick"] #b-push,
 #v-pad[data-layout="tap"] #stick,
 #v-pad[data-layout="mash"] #stick,
 #v-pad[data-layout="none"] #stick,
@@ -1276,3 +1277,19 @@ canvas:focus-visible {
   to   { transform: translateX(-50%) rotate(-2deg); }
 }
 @media (prefers-reduced-motion: reduce) { #stk.is-in { animation: none; } }
+
+/* ---------- для левшей и смена сторон ---------- */
+#v-pad.is-lefty #play { flex-direction: row-reverse; }
+#b-hand {
+  position: absolute; left: 50%; bottom: max(4px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3;
+  padding: 3px 12px 5px; border: 2px solid var(--plum); border-radius: 12px; background: var(--butter); color: var(--plum);
+  font: 16px/1.2 Pangolin, cursive; white-space: nowrap; touch-action: manipulation;
+}
+#b-hand i { font-style: normal; }
+#v-pad[data-mode="game"] #b-hand, #v-pad.is-paused #b-hand { display: none; }
+#v-pad[data-mode="lobby"] #play { padding-bottom: max(50px, calc(env(safe-area-inset-bottom) + 48px)); }
+/* вертикально джойстик крупнее: под большой палец */
+@media (orientation: portrait) {
+  #v-pad:not([data-layout="stick"]) #stick { flex-grow: 1.45; }
+  #v-pad:not([data-layout="tap"]):not([data-layout="mash"]) #btns .magnet { font-size: clamp(15px, calc((40.8vw - 35px) / (var(--n, 6) * 0.77)), 30px); }
+}

@@ -379,7 +379,7 @@
     let code = '';
     try { code = sessionStorage.getItem('zh-code') || ''; } catch (e) {}
     host = NET.createHost({
-      maxPlayers: 8, code: /^[A-Z]{4}$/.test(code) ? code : null,
+      maxPlayers: () => 8 - locals().length, code: /^[A-Z]{4}$/.test(code) ? code : null,
       onOpen: showJoin,
       onJoin, onLeave, onMessage,
       onStatus(text, ok) {
@@ -404,6 +404,7 @@
   }
 
   function buzz(a, ms) {
+    if (a && a.player && a.player.pad != null) { padBuzz(a.player.pad, ms); return; }
     if (a && a.player && host) host.send(a.player, { t: 'buzz', ms });
   }
 
@@ -534,15 +535,19 @@
     return null;
   }
 
-  function addKeyboardPlayer(id) {
+  // свои — без телефона: клавиатура и геймпады
+  function locals() { return [...actors.values()].filter((a) => a.player && a.player.local); }
+
+  function addKeyboardPlayer(id, pad) {
     if (actors.has(id)) return actors.get(id);
+    if (realPlayers().length >= 8) { toast('За столом уже восемь'); play('back', { vol: 0.5 }); return null; }
     const look = window.WARDROBE ? WARDROBE.randomLook() : null;
-    const player = { pid: id, name: KB[id].name, look, local: true, online: true };
+    const player = { pid: id, name: pad == null ? KB[id].name : PAD_NAMES[pad], look, local: true, online: true, pad };
     const a = addActor(id, { look, name: player.name, player });
     if (!a) return null;
     a.ready = true;
     play('pop', { vol: 0.7 });
-    toast(player.name + ' за столом — играет с клавиатуры');
+    toast(player.name + ' за столом — ' + (pad == null ? 'играет с клавиатуры' : 'играет с геймпада'));
     syncDemos();
     renderGuests();
     renderKbHint();
@@ -559,7 +564,8 @@
     const el = $('kbhint');
     const ids = Object.keys(KB).filter((id) => actors.has(id));
     document.body.classList.toggle('has-kb', ids.length > 0);
-    if (!ids.length) { el.hidden = true; return; }
+    const pads = locals().filter((a) => a.player.pad != null);
+    if (!ids.length && !pads.length) { el.hidden = true; return; }
     el.hidden = false;
     const inGame = screen === 'game';
     const aName = (lastPad && lastPad.a) || 'Прыжок', bName = (lastPad && lastPad.b) || 'Толчок';
@@ -569,6 +575,8 @@
       return '<b>' + esc(actors.get(id).name) + ':</b> ' + move + ' — бег, <kbd>' + keyName(k.a[0]) + '</kbd> — ' + esc(inGame ? aName : 'прыжок') +
         ', <kbd>' + keyName(k.b[0]) + '</kbd> — ' + esc(inGame ? bName : 'толчок');
     });
+    if (pads.length) lines.push('<b>' + pads.map((a) => esc(a.name)).join(', ') + ':</b> стик — бег, <kbd>A</kbd> — ' + esc(inGame ? aName : 'прыжок') + ', <kbd>B</kbd> — ' + esc(inGame ? bName : 'толчок') + ', <kbd>Start</kbd> — ' + (inGame ? 'пауза' : 'начать'));
+    if (!ids.length) { el.innerHTML = lines.join('<br>'); return; }
     if (!inGame) {
       if (!actors.has('kb2')) lines.push('Второй игрок за этой же клавиатурой — нажми <kbd>правый Shift</kbd>');
       lines.push('<kbd>Enter</kbd> — начать вечеринку');
@@ -577,6 +585,72 @@
   }
 
   function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // сравниваем с тем, что помнит партия: зажатая клавиша или стик работают и после паузы, и в новом раунде
+  function sendLocal(id, x, y, A, B) {
+    const p = party.findPlayer(id);
+    if (!p) return;
+    const i = p.inp;
+    if (x !== i.x || y !== i.y) party.input(id, { t: 'in', x, y });
+    if (A !== i.a) party.input(id, { t: 'btn', b: 'jump', d: A });
+    if (B !== i.b) party.input(id, { t: 'btn', b: 'push', d: B });
+  }
+
+  // ---------------- геймпады: Xbox, PlayStation и любые обычные ----------------
+  const PAD_NAMES = ['Джой', 'Турбо', 'Курок', 'Крестик'];
+  const padWas = {};
+  function padBuzz(i, ms) {
+    try {
+      const g = navigator.getGamepads()[i], v = g && g.vibrationActuator;
+      if (v && v.playEffect) v.playEffect('dual-rumble', { duration: Math.min(400, ms * 2), strongMagnitude: 0.5, weakMagnitude: 0.7 }).catch(() => {});
+    } catch (e) {}
+  }
+  function pollPads() {
+    let list;
+    try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return; }
+    for (let i = 0; i < 4; i++) {
+      const g = list[i], id = 'gp' + i, a = actors.get(id);
+      if (!g || !g.connected) {
+        delete padWas[i];
+        if (a && !a.offline) {   // провод вынули или сел аккумулятор: в партии подменит бот
+          if (party && party.active) { a.offline = true; a.player.online = false; party.setOnline(id, false); toast(a.name + ': геймпад отключился'); }
+          else { removeActor(id); syncDemos(); }
+          renderGuests(); renderKbHint();
+        } else if (a && screen !== 'game') { removeActor(id); syncDemos(); renderGuests(); renderKbHint(); }
+        continue;
+      }
+      const b = (n) => !!(g.buttons[n] && (g.buttons[n].pressed || g.buttons[n].value > 0.5));
+      let x = g.axes[0] || 0, y = g.axes[1] || 0;
+      const m = Math.hypot(x, y), k = m < 0.22 ? 0 : Math.min(1, (m - 0.22) / 0.68) / m;   // люфт стика
+      x = Math.round(x * k * 50) / 50; y = Math.round(y * k * 50) / 50;
+      if (b(14) || b(15)) x = b(15) ? 1 : -1;
+      if (b(12) || b(13)) y = b(13) ? 1 : -1;
+      const now = { x, y, A: b(0) || b(3), B: b(1) || b(2) || b(5) || b(7), S: b(9) }, was = padWas[i] || { x: 0, y: 0, A: now.A, B: now.B, S: now.S };
+      padWas[i] = now;
+      const A = now.A && !was.A, B = now.B && !was.B, St = now.S && !was.S;
+      if (!a) {
+        if ((A || St) && (screen === 'title' || screen === 'lobby')) { if (addKeyboardPlayer(id, i) && screen !== 'lobby') go('lobby'); }
+        else if ((A || St) && screen === 'game') toast('Геймпад сядет за стол после партии');
+        continue;
+      }
+      if (a.offline) { a.offline = false; a.player.online = true; if (party && party.active) party.setOnline(id, true); renderGuests(); }
+      if (paused) {
+        const up = y < -0.5 && was.y >= -0.5, dn = y > 0.5 && was.y <= 0.5, lf = x < -0.5 && was.x >= -0.5, rt = x > 0.5 && was.x <= 0.5;
+        const d = St ? 'back' : up ? 'up' : dn ? 'down' : lf ? 'left' : rt ? 'right' : A ? 'ok' : B ? 'back' : '';
+        if (d) pauseNav(d);
+      } else if (screen === 'game' && party && party.active) {
+        if (St) { setPaused(true); continue; }
+        sendLocal(id, x, y, now.A, now.B);
+      } else if (screen === 'lobby') {
+        if (St) { startParty(); continue; }
+        a.inp.x = x; a.inp.y = y;
+        if (A) a.inp.jumpPressed = true;
+        a.inp.jump = now.A;
+        if (B) a.inp.push = true;
+      } else if (B || St) { play('back'); go(screen === 'title' ? 'lobby' : back); }
+    }
+  }
+  window.addEventListener('gamepadconnected', () => { if (screen !== 'game') toast('Геймпад на связи: нажми A, чтобы сесть за стол'); });
 
   function kbApply(id) {
     const a = actors.get(id);
@@ -587,11 +661,8 @@
     const y = (on(k.down) ? 1 : 0) - (on(k.up) ? 1 : 0);
     const A = on(k.a), B = on(k.b);
     const inParty = screen === 'game' && party && party.active;
-    if (inParty) {
-      if (x !== st.x || y !== st.y) party.input(id, { t: 'in', x, y });
-      if (A !== st.a) party.input(id, { t: 'btn', b: 'jump', d: A });
-      if (B !== st.b) party.input(id, { t: 'btn', b: 'push', d: B });
-    } else if (screen === 'lobby') {
+    if (inParty) sendLocal(id, x, y, A, B);
+    else if (screen === 'lobby') {
       a.inp.x = x; a.inp.y = y;
       if (A && !st.a) a.inp.jumpPressed = true;
       a.inp.jump = A;
@@ -714,6 +785,8 @@
     if (s === 'game') { clearTimeout(toastTimer); $('toast').hidden = true; }
     for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
     held.clear();
+    // пальцы и клавиши из прошлого экрана не в счёт: иначе желе бежит само
+    for (const a of actors.values()) Object.assign(a.inp, { x: 0, y: 0, jump: false, jumpPressed: false, push: false });
     renderKbHint();
     renderMenu();
     renderCard();
@@ -949,8 +1022,7 @@
       if (d) { e.preventDefault(); if (!e.repeat || d !== 'ok') pauseNav(d); }
       return;
     }
-    if (!e.repeat && kbKey(e, true)) { e.preventDefault(); return; }
-    if (e.repeat && kbOwner(e.code) && (screen === 'lobby' || screen === 'game')) { e.preventDefault(); return; }
+    if (kbKey(e, true)) { e.preventDefault(); return; }   // и повтор тоже: клавишу могли зажать до старта игры
     const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
     const dir = map[e.key];
     if (!dir) return;
@@ -1002,7 +1074,7 @@
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
           '<li>«Турнир» — пары на вылет, остальные болеют.</li>' +
           '<li>Любое желе можно схватить мышкой и бросить.</li>' +
-          '<li>Нет телефона? Нажми «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
+          '<li>Есть геймпад? Подключи к компьютеру и нажми A. Нет телефона? «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
         '</ol>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
       card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
@@ -1092,8 +1164,11 @@
       if (a.player.local) {
         const kb = document.createElement('span');
         kb.className = 'vip';
-        kb.textContent = 'клавиатура';
-        li.append(kb);
+        kb.textContent = a.player.pad == null ? 'клавиатура' : 'геймпад';
+        const out = document.createElement('button');
+        out.type = 'button'; out.className = 'gout'; out.textContent = '×'; out.title = 'Убрать из-за стола';
+        out.addEventListener('click', () => { play('back', { vol: 0.5 }); removeActor(a.key); syncDemos(); renderGuests(); renderKbHint(); checkAllReady(); });
+        li.append(kb, out);
       }
       const st = document.createElement('span');
       if (a.ready && !a.offline) st.className = 'check';
@@ -1546,6 +1621,7 @@
   function loop(t) {
     const dt = Math.max(0, Math.min(0.05, (t - last) / 1000));
     last = t;
+    pollPads();
     update(dt);
     if (window.STAGE3D && STAGE3D.visible !== hudOver3d) resize();
     draw();

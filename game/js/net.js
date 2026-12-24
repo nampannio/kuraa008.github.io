@@ -135,7 +135,8 @@
      ===================================================================== */
   function createHost(opts) {
     opts = opts || {};
-    var maxPlayers = opts.maxPlayers > 0 ? opts.maxPlayers | 0 : 8;
+    // число или функция: за столом могут сидеть ещё и игроки с клавиатурой и геймпадом
+    function seats() { var m = typeof opts.maxPlayers === 'function' ? opts.maxPlayers() : opts.maxPlayers; return m >= 0 ? m | 0 : 8; }
     var onOpen = fn(opts.onOpen), onJoin = fn(opts.onJoin), onLeave = fn(opts.onLeave);
     var onMessage = fn(opts.onMessage), onStatus = fn(opts.onStatus);
 
@@ -240,14 +241,16 @@
       if (banned[pid]) { rawSend(conn, { t: 'kicked' }); setTimeout(function () { rawClose(conn); }, 200); return null; }
       var p = host.players.get(pid);
       var isNew = !p;
-      if (isNew) {
+      if (isNew || !p.online) {   // вернувшийся тоже ждёт, если его место уже заняли
         var online = 0;
         host.players.forEach(function (q) { if (q.online) online++; });
-        if (online >= maxPlayers) {
+        if (online >= seats()) {
           rawSend(conn, { t: 'full' });
           setTimeout(function () { rawClose(conn); }, 300);
           return null;
         }
+      }
+      if (isNew) {
         p = { pid: pid, name: cleanName(msg.name), look: cleanLook(msg.look), online: false, joinedAt: now(), ping: 0 };
         host.players.set(pid, p);
         meta.set(pid, { conn: null, lastSeen: now(), offlineAt: 0 });

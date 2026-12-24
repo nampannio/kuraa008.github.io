@@ -925,7 +925,7 @@
             };
             J.update(0, { body: b, facing: 1 });
           });
-          G.status('Беги к торту! A — прыжок, B — рывок');
+          G.status('Беги к торту! А — прыжок, Б — рывок');
         },
 
         idle(dt) {
@@ -938,7 +938,7 @@
         },
 
         update(dt) {
-          if (!started) { started = true; G.status('Беги к торту! A — прыжок, B — рывок'); }
+          if (!started) { started = true; G.status('Беги к торту! А — прыжок, Б — рывок'); }
           playT += dt;
           if (playT > 6 && !order.length && G.statusText && G.statusText.startsWith('Беги')) G.status('');
           simulate(dt, true);

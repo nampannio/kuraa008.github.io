@@ -233,6 +233,8 @@ body[data-screen="game"] #sound-hint { display: none !important; }
 }
 
 /* ---------- игра с клавиатуры ---------- */
+.gout { width: 26px; height: 26px; padding: 0 0 3px; border: 2px solid var(--plum); border-radius: 50%; background: #FFF; color: var(--plum); font: 20px/1 Pangolin, cursive; cursor: pointer; }
+.gout:hover { background: #FF9DB0; }
 #kb-join {
   position: fixed;
   left: 0;
