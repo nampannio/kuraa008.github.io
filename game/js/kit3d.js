@@ -446,6 +446,8 @@
     }
   };
 
+  if (window.JELLY && JELLY.faceShop) for (var fsk in JELLY.faceShop) FACE_ACC[fsk] = JELLY.faceShop[fsk];   // новые вещи на лице рисуются одинаково в 2D и 3D
+
   function validate(look) {
     var W = window.WARDROBE;
     if (W && W.validateLook) return W.validateLook(look);
@@ -979,7 +981,9 @@
     berries:   { n: 8, s0: 0.1, s1: 0.13, minD: 0.26 },
     sprinkles: { n: 22, s0: 0.07, s1: 0.09, minD: 0.15 },
     bears:     { n: 3, s0: 0.22, s1: 0.26, minD: 0.48 },
-    cherries:  { n: 3, s0: 0.13, s1: 0.15, minD: 0.4 }
+    cherries:  { n: 3, s0: 0.13, s1: 0.15, minD: 0.4 },
+    fstars:    { n: 10, s0: 0.1, s1: 0.15, minD: 0.28 },
+    goldfish:  { n: 1, s0: 0.27, s1: 0.29, minD: 1 }
   };
   function fillPiece(kind, s, R, out, at, rot) {
     var ry = rot;
@@ -1005,6 +1009,16 @@
       var bc = ['#FF4F79', '#8EDB4F', '#FFB627', '#FF7F32', '#FFFFFF'][Math.floor(R() * 5)];
       var B = [[0, 0.45, 0, 0.36], [-0.28, 0.75, 0, 0.14], [0.28, 0.75, 0, 0.14], [0, -0.15, 0, 0.46], [-0.42, 0.05, 0.1, 0.15], [0.42, 0.05, 0.1, 0.15], [-0.26, -0.62, 0.05, 0.18], [0.26, -0.62, 0.05, 0.18]];
       for (k = 0; k < B.length; k++) out.push(P(sphere(B[k][3] * s, 10, 8), bc, [at[0] + B[k][0] * s * Math.cos(ry), at[1] + B[k][1] * s, at[2] + B[k][2] * s + B[k][0] * s * Math.sin(ry)]));
+    } else if (kind === 'star') {
+      out.push(P(starGeom(s, s * 0.46, s * 0.3), ['#FFE14D', '#FFFFFF', '#FF9F1C'][Math.floor(R() * 3)], at, [R() - 0.5, R() - 0.5, R() * PI]));
+    } else if (kind === 'fish') {
+      out.push(P(sphere(1, 16, 12), '#FF8A1F', at, null, [s * 0.85, s * 0.55, s * 0.4]));
+      out.push(P(cone(s * 0.5, s * 0.75, 14), '#FFB627', [at[0] + s * 1.0, at[1], at[2]], [0, 0, PI / 2], [1, 1, 0.35]));
+      out.push(P(cone(s * 0.35, s * 0.5, 12), '#FFB627', [at[0] + s * 0.1, at[1] + s * 0.6, at[2]], [0, 0, -0.4], [1, 1, 0.3]));
+      for (k = 0; k < 2; k++) {
+        out.push(P(sphere(s * 0.15, 8, 6), '#FFFFFF', [at[0] - s * 0.5, at[1] + s * 0.12, at[2] + (k ? 1 : -1) * s * 0.3]));
+        out.push(P(sphere(s * 0.09, 8, 6), '#2B1A3D', [at[0] - s * 0.54, at[1] + s * 0.12, at[2] + (k ? 1 : -1) * s * 0.4]));
+      }
     } else if (kind === 'cherry') {
       out.push(P(sphere(s, 12, 10), '#C8102E', at));
       out.push(P(tube([[0, 0, 0], [s * 0.3, s * 0.9, 0], [s * 0.8, s * 1.5, 0]], s * 0.08, 8, 5), '#5C3A1E', [at[0], at[1] + s * 0.7, at[2]], [0, ry, 0]));
@@ -1016,7 +1030,8 @@
     var key = 'fill|' + info.id + '|' + id + '|' + r;
     if (GEO[key]) return GEO[key];
     var R = rng(hashStr(info.id + id)), pts = [], tries = 0, parts = [];
-    var kinds = id === 'fruit' ? ['orange', 'kiwi', 'peach'] : id === 'berries' ? ['blue', 'rasp'] : id === 'sprinkles' ? ['spr'] : id === 'bears' ? ['bear'] : ['cherry'];
+    var kinds = id === 'fruit' ? ['orange', 'kiwi', 'peach'] : id === 'berries' ? ['blue', 'rasp'] : id === 'sprinkles' ? ['spr'] : id === 'bears' ? ['bear'] : id === 'fstars' ? ['star'] : id === 'goldfish' ? ['fish'] : ['cherry'];
+    if (id === 'goldfish') { var fr = rhoAt(info, 0.36); fillPiece('fish', 0.25 * r, R, parts, [fr * 0.34 * r, 0.36 * r, fr * 0.5 * info.zs * r], 0); cfg = { n: 0 }; }
     while (pts.length < cfg.n && tries++ < 800) {
       var Yn = 0.2 + R() * (info.H - 0.5), rho = rhoAt(info, Yn) * 0.62, s = cfg.s0 + R() * (cfg.s1 - cfg.s0);
       if (rho < s + 0.05) continue;
@@ -1189,6 +1204,49 @@
         M.push(P(rbox(1.0, 0.13, 0.68, 0.05, 2), '#FFF8EE', [0, 0.45, 0]));
         M.push(P(sphere(0.13, 14, 10), CLOTH, [0, 0.6, 0]));
         sink = 0.12; h = 0.8; break;
+      case 'donut':
+        M.push(P(torus(0.36, 0.2, 14, 32), '#E5A04A', [0, 0.18, 0], [PI / 2, 0, 0]));
+        M.push(P(torus(0.36, 0.19, 14, 32), '#FF8FB1', [0, 0.23, 0], [PI / 2, 0, 0]));
+        for (i = 0; i < 12; i++) { a = i * TAU / 12; var dr = 0.36 + (i % 3 - 1) * 0.07; M.push(P(cyl(0.022, 0.022, 0.1, 6), SPRINKLE[i % 7], [Math.cos(a) * dr, 0.415, Math.sin(a) * dr], [PI / 2, 0, i * 1.7])); }
+        sink = 0.08; h = 0.5; break;
+      case 'pancakes':
+        for (i = 0; i < 3; i++) M.push(P(rbox(1.04 - i * 0.04, 0.15, 0.96 - i * 0.04, 0.074, 6), i % 2 ? '#F3BE68' : '#E9A94E', [(i - 1) * 0.03, 0.08 + i * 0.145, 0], [0, i * 0.7, 0]));
+        M.push(P(sphere(1, 20, 8), '#B5541C', [0, 0.45, 0], null, [0.42, 0.045, 0.4]));
+        M.push(P(rbox(0.1, 0.3, 0.05, 0.024, 2), '#B5541C', [-0.12, 0.32, 0.47])); M.push(P(rbox(0.1, 0.2, 0.05, 0.024, 2), '#B5541C', [0.2, 0.36, 0.45]));
+        M.push(P(rbox(0.26, 0.12, 0.24, 0.03, 2), '#FFE98A', [0, 0.54, 0], [0, 0.5, 0]));
+        sink = 0.12; h = 0.72; break;
+      case 'icecream':
+        M.push(P(sphere(1, 22, 14), '#BFEBD8', [0, 0.16, 0], null, [0.48, 0.32, 0.46]));
+        var IC = [[0.6, -0.04], [2.0, -0.1], [3.6, -0.02], [5.1, -0.08]];
+        for (i = 0; i < IC.length; i++) M.push(P(sphere(1, 10, 8), '#BFEBD8', [Math.cos(IC[i][0]) * 0.42, IC[i][1] + 0.06, Math.sin(IC[i][0]) * 0.4], null, [0.1, 0.17, 0.1]));
+        M.push(P(new THREE.ConeGeometry(0.32, 0.78, 20, 8), function (j, x, y, z) { var a = Math.atan2(z, x); return (Math.sin(a * 5 + y * 14) > 0.55 || Math.sin(a * 5 - y * 14) > 0.55) ? '#B8763A' : '#E9A94E'; }, [-0.1, 0.72, 0], [0, 0, -0.14]));
+        for (i = 0; i < 7; i++) { a = i * TAU / 7 + 0.3; M.push(P(sphere(0.035, 6, 5), '#5C3A1E', [Math.cos(a) * 0.4, 0.28 + (i % 2) * 0.06 - 0.03, Math.sin(a) * 0.38])); }
+        sink = 0.06; h = 1.12; break;
+      case 'chick':
+        M.push(P(sphere(0.38, 20, 16), '#FFDB45', [0, 0.36, 0]));
+        for (i = 0; i < 2; i++) {
+          sd = i ? 1 : -1;
+          M.push(P(sphere(1, 12, 10), '#F7C21E', [sd * 0.36, 0.3, 0], [0, 0, sd * 0.4], [0.08, 0.18, 0.15]));
+          M.push(P(sphere(0.05, 8, 6), PLUM, [sd * 0.14, 0.46, 0.33]));
+          M.push(P(sphere(1, 8, 6), '#FF9FB6', [sd * 0.24, 0.36, 0.29], null, [0.055, 0.035, 0.02]));
+          M.push(P(sphere(1, 8, 6), '#FF7F32', [sd * 0.12, 0.02, 0.16], null, [0.08, 0.04, 0.12]));
+        }
+        M.push(P(cone(0.085, 0.17, 10), '#FF7F32', [0, 0.37, 0.43], [PI / 2, 0, 0]));
+        M.push(P(tube([[0, 0.72, 0], [-0.04, 0.82, 0], [-0.12, 0.84, 0]], 0.025, 6, 5), '#F7C21E')); M.push(P(tube([[0, 0.72, 0], [0.03, 0.85, 0], [0.1, 0.88, 0]], 0.025, 6, 5), '#F7C21E'));
+        sink = 0.05; h = 0.82; break;
+      case 'teapot':
+        M.push(P(sphere(1, 24, 16), function (j, x, y, z) { var a = Math.atan2(z, x); return Math.sin(a * 7) > 0.72 && y > 0.22 && y < 0.38 ? WHITE : '#7EC8F5'; }, [0, 0.32, 0], null, [0.46, 0.34, 0.44]));
+        M.push(P(cyl(0.2, 0.25, 0.07, 20), '#5BA8DE', [0, 0.64, 0])); M.push(P(sphere(0.07, 10, 8), BUTTER, [0, 0.73, 0]));
+        M.push(P(tube([[0.34, 0.2, 0], [0.56, 0.3, 0], [0.64, 0.52, 0], [0.74, 0.62, 0]], 0.075, 14, 10), '#5BA8DE'));
+        M.push(P(tube([[-0.36, 0.5, 0], [-0.62, 0.5, 0], [-0.64, 0.26, 0], [-0.4, 0.16, 0]], 0.05, 16, 8), '#5BA8DE'));
+        sink = 0.08; h = 0.86; break;
+      case 'wizard':
+        M.push(P(sphere(1, 28, 10), '#3B3FA8', [0, 0.04, 0], null, [0.7, 0.05, 0.66]));
+        M.push(P(cyl(0.2, 0.4, 0.56, 24), '#4D55D6', [0, 0.3, 0])); M.push(P(cyl(0.07, 0.2, 0.36, 18), '#4D55D6', [0.05, 0.73, 0], [0, 0, -0.26]));
+        M.push(P(cone(0.075, 0.26, 12), '#4D55D6', [0.2, 0.94, 0], [0, 0, -1.0]));
+        M.push(P(cyl(0.385, 0.415, 0.12, 24), GOLD, [0, 0.12, 0]));
+        M.push(P(starGeom(0.12, 0.055, 0.03), '#FFE14D', [0, 0.4, 0.33], [-0.35, 0, 0])); M.push(P(starGeom(0.06, 0.03, 0.02), '#FFF1A8', [0.2, 0.32, 0.29], [-0.35, 0.5, 0])); M.push(P(starGeom(0.06, 0.03, 0.02), '#FFF1A8', [-0.19, 0.54, 0.2], [-0.35, -0.6, 0]));
+        sink = 0.1; h = 1.12; break;
       default:
         return (GEO[key] = null);
     }

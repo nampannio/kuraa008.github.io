@@ -86,7 +86,13 @@
       // need — сколько наклеек собрать, чтобы открыть на своём телефоне (js/stickers.js)
       { id: 'goldcherry', name: 'Золотая вишня', need: 4 },
       { id: 'bagel',     name: 'Нимб-баранка', need: 8 },
-      { id: 'cake',      name: 'Кусок торта', need: 13 }
+      { id: 'cake',      name: 'Кусок торта', need: 13 },
+      { id: 'donut',     name: 'Пончик' },
+      { id: 'pancakes',  name: 'Стопка блинов' },
+      { id: 'icecream',  name: 'Упавший рожок' },
+      { id: 'chick',     name: 'Цыплёнок' },
+      { id: 'teapot',    name: 'Чайник' },
+      { id: 'wizard',    name: 'Колпак звездочёта' }
     ],
     acc: [
       { id: 'none',       name: 'Без аксессуара' },
@@ -101,7 +107,11 @@
       { id: 'headphones', name: 'Наушники' },
       { id: 'bib',        name: 'Слюнявчик' },
       { id: 'beads',      name: 'Ягодные бусы' },
-      { id: 'freckles',   name: 'Веснушки' }
+      { id: 'freckles',   name: 'Веснушки' },
+      { id: 'tomato',     name: 'Нос-помидор' },
+      { id: 'patch',      name: 'Пиратская повязка' },
+      { id: 'slices',     name: 'Очки-апельсинки' },
+      { id: 'medal',      name: 'Медаль-печенье' }
     ],
     filling: [
       { id: 'none',      name: 'Без начинки' },
@@ -110,7 +120,9 @@
       { id: 'layers',    name: 'Два слоя' },
       { id: 'sprinkles', name: 'Посыпка' },
       { id: 'bears',     name: 'Мишки внутри' },
-      { id: 'cherries',  name: 'Вишни' }
+      { id: 'cherries',  name: 'Вишни' },
+      { id: 'fstars',    name: 'Звёздочки' },
+      { id: 'goldfish',  name: 'Золотая рыбка' }
     ]
   };
 

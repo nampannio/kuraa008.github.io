@@ -212,11 +212,14 @@
     berries:   { n: 6, minD: 0.3, s0: 0.1, s1: 0.13, kinds: ['blue', 'rasp'], avoid: true },
     sprinkles: { n: 16, minD: 0.17, s0: 0.08, s1: 0.1, kinds: ['spr'], colors: SPRINKLE, avoid: true },
     bears:     { n: 3, minD: 0.55, s0: 0.22, s1: 0.26, kinds: ['bear'], colors: ['#FF4F79', '#8EDB4F', '#FFB627', '#FF7F32', '#FFFFFF'], avoid: true },
-    cherries:  { n: 3, minD: 0.5, s0: 0.14, s1: 0.16, kinds: ['cherry'], avoid: true }
+    cherries:  { n: 3, minD: 0.5, s0: 0.14, s1: 0.16, kinds: ['cherry'], avoid: true },
+    fstars:    { n: 8, minD: 0.3, s0: 0.1, s1: 0.15, kinds: ['star'], colors: ['#FFE14D', '#FFFFFF', '#FF9F1C'], avoid: true },
+    goldfish:  { n: 1, minD: 1, s0: 0.27, s1: 0.29, kinds: ['fish'], avoid: true }
   };
   function makeFilling(S, id, seed) {
     var cfg = FILL_CFG[id];
     if (!cfg) return [];
+    if (id === 'goldfish') return [{ x: S.w * 0.34, y: 0.69, s: 0.25, rot: -0.08, k: 'fish', c: null }];   // одна, под улыбкой, чтобы её было видно
     var R = rng(seed), out = [], tries = 0;
     while (out.length < cfg.n && tries++ < cfg.n * 60) {
       var x = (R() * 2 - 1) * S.w, y = S.top + R() * (1 - S.top);
@@ -250,6 +253,14 @@
   }
 
   var FILL_DRAW = {
+    star: function (c, s, lw, it) { starPath(c, 0, 0, s); sf(c, it.c, lw * 0.8); },
+    fish: function (c, s, lw) {
+      c.beginPath(); c.moveTo(s * 0.45, 0); c.quadraticCurveTo(s * 0.8, -s * 0.55, s * 1.15, -s * 0.5); c.quadraticCurveTo(s * 0.95, 0, s * 1.15, s * 0.5); c.quadraticCurveTo(s * 0.8, s * 0.55, s * 0.45, 0); sf(c, '#FFB627', lw);
+      c.beginPath(); c.moveTo(-s * 0.3, -s * 0.42); c.quadraticCurveTo(0, -s * 0.95, s * 0.35, -s * 0.35); sf(c, '#FFB627', lw);
+      ell(c, -s * 0.12, 0, s * 0.8, s * 0.52); sf(c, '#FF8A1F', lw);
+      c.beginPath(); c.arc(-s * 0.02, 0, s * 0.3, -1.1, 1.1); c.moveTo(s * 0.26, -s * 0.3); c.arc(s * 0.12, 0, s * 0.33, -1, 1); c.strokeStyle = '#FFD58A'; c.lineWidth = lw * 0.9; c.stroke();
+      circ(c, -s * 0.5, -s * 0.1, s * 0.15); c.fillStyle = WHITE; c.fill(); circ(c, -s * 0.53, -s * 0.1, s * 0.08); c.fillStyle = PLUM; c.fill();
+    },
     orange: function (c, s, lw) {
       c.beginPath(); c.moveTo(-s, 0); c.arc(0, 0, s, PI, TAU); c.closePath(); sf(c, '#FF9F1C', lw);
       c.beginPath(); c.moveTo(-s * 0.76, 0); c.arc(0, 0, s * 0.76, PI, TAU); c.closePath();
@@ -507,7 +518,8 @@
      Система координат: (0,0) — макушка, вверх — минус y, u — радиус желе. */
   var HAT_H = { none: 0, cherry: 0.95, cream: 0.95, mint: 0.66, chef: 0.98, crown: 0.62, cap: 0.48, cowboy: 0.64,
                 bow: 0.45, beanie: 0.86, propeller: 0.72, horns: 0.48, umbrella: 1.12, candle: 1.1, pot: 0.6, eggshell: 0.82,
-                santa: 0.86, antlers: 0.78, tree: 1.12, goldcherry: 0.95, bagel: 0.72, cake: 0.8 };
+                santa: 0.86, antlers: 0.78, tree: 1.12, goldcherry: 0.95, bagel: 0.72, cake: 0.8,
+                donut: 0.5, pancakes: 0.72, icecream: 1.12, chick: 0.82, teapot: 0.86, wizard: 1.12 };
 
   var HATS = {
     cherry: function (c, u, lw, st) {
@@ -809,6 +821,83 @@
       circ(c, 0.02 * u, -0.6 * u, 0.13 * u); sf(c, CLOTH, lw);
       circ(c, -0.02 * u, -0.64 * u, 0.035 * u); c.fillStyle = WHITE; c.fill();
       c.restore();
+    },
+    /* — пончик, блины, рожок, цыплёнок, чайник, колпак — */
+    donut: function (c, u, lw) {
+      ell(c, 0, -0.17 * u, 0.56 * u, 0.25 * u); sf(c, '#E5A04A', lw);
+      c.beginPath(); c.moveTo(-0.52 * u, -0.2 * u);
+      c.bezierCurveTo(-0.5 * u, -0.54 * u, 0.5 * u, -0.54 * u, 0.52 * u, -0.2 * u);
+      var X = [0.52, 0.3, 0.1, -0.12, -0.32, -0.52], Y = [0, 0, -0.08, 0.01, -0.07, -0.2];
+      for (var i = 1; i < 6; i++) c.quadraticCurveTo((X[i - 1] + X[i]) / 2 * u, (i % 2 ? 0.06 : -0.02) * u, X[i] * u, (i === 5 ? -0.2 : Y[i] - 0.06) * u);
+      c.closePath(); sf(c, '#FF8FB1', lw);
+      ell(c, 0, -0.31 * u, 0.16 * u, 0.055 * u); sf(c, '#A85F2A', lw * 0.8);
+      var D = [[-0.36, -0.24, 0.5], [-0.24, -0.36, -0.4], [0.27, -0.36, 0.7], [0.38, -0.23, -0.6], [0.08, -0.18, 0.2], [-0.14, -0.17, 1.2]];
+      c.lineCap = 'round'; c.lineWidth = 0.045 * u;
+      for (i = 0; i < D.length; i++) {
+        c.beginPath(); c.moveTo((D[i][0] - Math.cos(D[i][2]) * 0.04) * u, (D[i][1] - Math.sin(D[i][2]) * 0.04) * u); c.lineTo((D[i][0] + Math.cos(D[i][2]) * 0.04) * u, (D[i][1] + Math.sin(D[i][2]) * 0.04) * u);
+        c.strokeStyle = SPRINKLE[(i * 2 + 1) % 7]; c.stroke();
+      }
+    },
+    pancakes: function (c, u, lw) {
+      var B = [[0.03, -0.06, 0.55], [-0.03, -0.2, 0.52], [0.02, -0.34, 0.5]];
+      for (var i = 0; i < 3; i++) {
+        rrect(c, (B[i][0] - B[i][2]) * u, (B[i][1] - 0.08) * u, B[i][2] * 2 * u, 0.17 * u, 0.085 * u); sf(c, i % 2 ? '#F3BE68' : '#E9A94E', lw);
+      }
+      c.beginPath(); c.moveTo(-0.44 * u, -0.42 * u);
+      c.quadraticCurveTo(0, -0.56 * u, 0.46 * u, -0.42 * u);
+      c.quadraticCurveTo(0.48 * u, -0.12 * u, 0.36 * u, -0.14 * u); c.quadraticCurveTo(0.27 * u, -0.16 * u, 0.24 * u, -0.34 * u);
+      c.lineTo(-0.12 * u, -0.34 * u); c.quadraticCurveTo(-0.16 * u, -0.02 * u, -0.26 * u, -0.05 * u); c.quadraticCurveTo(-0.34 * u, -0.08 * u, -0.33 * u, -0.34 * u);
+      c.closePath(); sf(c, '#B5541C', lw * 0.8);
+      c.save(); c.translate(0.02 * u, -0.54 * u); c.rotate(-0.12); rrect(c, -0.15 * u, -0.09 * u, 0.3 * u, 0.18 * u, 0.04 * u); sf(c, '#FFE98A', lw * 0.8); c.restore();
+      c.beginPath(); c.moveTo(-0.3 * u, -0.41 * u); c.lineTo(-0.2 * u, -0.43 * u); c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = lw; c.stroke();
+    },
+    icecream: function (c, u, lw) {
+      c.save(); c.rotate(0.14);
+      c.beginPath(); c.moveTo(-0.32 * u, -0.34 * u); c.lineTo(0.06 * u, -1.06 * u); c.lineTo(0.34 * u, -0.34 * u); c.closePath(); sf(c, '#E9A94E', lw);
+      c.save(); c.clip(); c.beginPath();
+      for (var k = -3; k < 5; k++) { c.moveTo(k * 0.18 * u, -0.3 * u); c.lineTo((k * 0.18 + 0.5) * u, -1.1 * u); c.moveTo(k * 0.18 * u, -0.3 * u); c.lineTo((k * 0.18 - 0.5) * u, -1.1 * u); }
+      c.strokeStyle = '#B8763A'; c.lineWidth = lw * 0.6; c.stroke(); c.restore();
+      c.restore();
+      c.beginPath(); c.moveTo(-0.5 * u, -0.04 * u);
+      c.bezierCurveTo(-0.56 * u, -0.5 * u, 0.5 * u, -0.56 * u, 0.5 * u, -0.06 * u);
+      c.quadraticCurveTo(0.5 * u, 0.2 * u, 0.38 * u, 0.18 * u); c.quadraticCurveTo(0.28 * u, 0.14 * u, 0.24 * u, 0.02 * u);
+      c.quadraticCurveTo(0.1 * u, 0.1 * u, -0.06 * u, 0.02 * u); c.quadraticCurveTo(-0.1 * u, 0.28 * u, -0.2 * u, 0.26 * u); c.quadraticCurveTo(-0.3 * u, 0.24 * u, -0.28 * u, 0.02 * u);
+      c.quadraticCurveTo(-0.46 * u, 0.1 * u, -0.5 * u, -0.04 * u); c.closePath(); sf(c, '#BFEBD8', lw);
+      c.fillStyle = '#5C3A1E';
+      var C = [[-0.3, -0.18], [-0.1, -0.1], [0.1, -0.24], [0.3, -0.12], [-0.12, -0.3]];
+      for (k = 0; k < C.length; k++) { ell(c, C[k][0] * u, C[k][1] * u, 0.045 * u, 0.028 * u, k); c.fill(); }
+    },
+    chick: function (c, u, lw, st) {
+      c.save(); c.rotate(st.sw * 0.12);
+      c.beginPath(); c.moveTo(0.02 * u, -0.7 * u); c.quadraticCurveTo(-0.06 * u, -0.84 * u, -0.12 * u, -0.82 * u); c.moveTo(0.02 * u, -0.7 * u); c.quadraticCurveTo(0.03 * u, -0.86 * u, 0.1 * u, -0.87 * u); line(c, lw);
+      ell(c, 0, -0.34 * u, 0.42 * u, 0.39 * u); sf(c, '#FFDB45', lw);
+      ell(c, -0.36 * u, -0.26 * u, 0.1 * u, 0.17 * u, 0.5); sf(c, '#F7C21E', lw * 0.8);
+      ell(c, 0.36 * u, -0.26 * u, 0.1 * u, 0.17 * u, -0.5); sf(c, '#F7C21E', lw * 0.8);
+      c.fillStyle = PLUM; circ(c, -0.14 * u, -0.45 * u, 0.05 * u); c.fill(); circ(c, 0.14 * u, -0.45 * u, 0.05 * u); c.fill();
+      c.fillStyle = WHITE; circ(c, -0.155 * u, -0.465 * u, 0.018 * u); c.fill(); circ(c, 0.125 * u, -0.465 * u, 0.018 * u); c.fill();
+      c.fillStyle = 'rgba(255,111,145,0.6)'; ell(c, -0.25 * u, -0.35 * u, 0.06 * u, 0.035 * u); c.fill(); ell(c, 0.25 * u, -0.35 * u, 0.06 * u, 0.035 * u); c.fill();
+      c.beginPath(); c.moveTo(-0.09 * u, -0.37 * u); c.quadraticCurveTo(0, -0.44 * u, 0.09 * u, -0.37 * u); c.lineTo(0, -0.26 * u); c.closePath(); sf(c, '#FF7F32', lw * 0.7);
+      c.restore();
+    },
+    teapot: function (c, u, lw, st) {
+      c.save(); c.scale(st.facing || 1, 1);
+      c.beginPath(); c.arc(-0.42 * u, -0.34 * u, 0.2 * u, 0, TAU); c.lineWidth = 0.09 * u + lw * 2; c.strokeStyle = PLUM; c.stroke(); c.lineWidth = 0.09 * u; c.strokeStyle = '#5BA8DE'; c.stroke();
+      c.beginPath(); c.moveTo(0.3 * u, -0.14 * u); c.quadraticCurveTo(0.58 * u, -0.18 * u, 0.6 * u, -0.6 * u); c.lineTo(0.76 * u, -0.6 * u); c.quadraticCurveTo(0.76 * u, -0.06 * u, 0.36 * u, -0.02 * u); c.closePath(); sf(c, '#5BA8DE', lw);
+      ell(c, 0, -0.31 * u, 0.46 * u, 0.34 * u); sf(c, '#7EC8F5', lw);
+      ell(c, 0, -0.6 * u, 0.24 * u, 0.075 * u); sf(c, '#5BA8DE', lw); circ(c, 0, -0.73 * u, 0.075 * u); sf(c, BUTTER, lw * 0.8);
+      c.fillStyle = WHITE; for (var i = 0; i < 5; i++) { circ(c, (-0.28 + i * 0.14) * u, (-0.26 + (i % 2) * 0.1) * u, 0.045 * u); c.fill(); }
+      c.beginPath(); c.moveTo(-0.33 * u, -0.42 * u); c.quadraticCurveTo(-0.26 * u, -0.54 * u, -0.14 * u, -0.57 * u); c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = lw * 1.2; c.stroke();
+      c.restore();
+    },
+    wizard: function (c, u, lw, st) {
+      ell(c, 0, -0.02 * u, 0.68 * u, 0.15 * u); sf(c, '#3B3FA8', lw);
+      c.beginPath(); c.moveTo(-0.4 * u, -0.04 * u); c.quadraticCurveTo(-0.2 * u, -0.6 * u, -0.06 * u, -0.86 * u);
+      c.quadraticCurveTo(0.06 * u, -1.12 * u, (0.36 + st.sw * 0.1) * u, -1.02 * u); c.quadraticCurveTo(0.18 * u, -0.92 * u, 0.2 * u, -0.76 * u);
+      c.quadraticCurveTo(0.26 * u, -0.4 * u, 0.4 * u, -0.04 * u); c.quadraticCurveTo(0, 0.08 * u, -0.4 * u, -0.04 * u); c.closePath(); sf(c, '#4D55D6', lw);
+      c.beginPath(); c.moveTo(-0.4 * u, -0.05 * u); c.quadraticCurveTo(0, 0.08 * u, 0.4 * u, -0.05 * u); c.lineTo(0.35 * u, -0.18 * u); c.quadraticCurveTo(0, -0.06 * u, -0.34 * u, -0.18 * u); c.closePath(); sf(c, GOLD, lw * 0.8);
+      starPath(c, -0.04 * u, -0.42 * u, 0.13 * u); sf(c, '#FFE14D', lw * 0.6);
+      starPath(c, 0.17 * u, -0.3 * u, 0.07 * u); c.fillStyle = '#FFF1A8'; c.fill(); starPath(c, 0.06 * u, -0.72 * u, 0.07 * u); c.fill();
+      circ(c, -0.2 * u, -0.29 * u, 0.028 * u); c.fill();
     }
   };
 
@@ -916,6 +1005,56 @@
       c.restore();
     }
   };
+  /* нос-помидор, повязка, апельсинки, медаль: те же рисовалки берёт 3D (js/kit3d.js) */
+  var FACE_SHOP = {
+    tomato: function (c, e, g) {
+      var s = e * 1.12, y = g.cyc ? g.EY + e * 2.1 : (g.EY + g.MY) / 2 - e * 0.35;
+      circ(c, 0, y, s); sf(c, '#F0412E', g.lw * 0.8);
+      ell(c, -s * 0.42, y - s * 0.1, s * 0.18, s * 0.28, 0.5); c.fillStyle = 'rgba(255,255,255,0.85)'; c.fill();
+      c.beginPath();
+      for (var k = 0; k < 10; k++) { var a = PI / 2 + k * PI / 5, q = (k % 2 ? 0.2 : 0.62) * s; c.lineTo(Math.cos(a) * q, y - s * 0.86 + Math.sin(a) * q * 0.55); }
+      c.closePath(); sf(c, '#3BB273', g.lw * 0.5);
+    },
+    patch: function (c, e, g) {
+      var x = g.cyc ? 0 : -g.EX, s = g.cyc ? 1.5 : 1.15;
+      c.beginPath(); c.moveTo(-e * 4.2, g.EY + e * 0.5); c.quadraticCurveTo(x, g.EY - e * 0.9, e * 4.2, g.EY - e * 2.1);
+      c.lineCap = 'round'; c.strokeStyle = PLUM; c.lineWidth = e * 0.34; c.stroke();
+      c.beginPath(); c.moveTo(x - e * 1.25 * s, g.EY - e * 0.75 * s); c.quadraticCurveTo(x, g.EY - e * 1.35 * s, x + e * 1.25 * s, g.EY - e * 0.85 * s);
+      c.quadraticCurveTo(x + e * 1.25 * s, g.EY + e * 1.15 * s, x, g.EY + e * 1.25 * s); c.quadraticCurveTo(x - e * 1.25 * s, g.EY + e * 1.15 * s, x - e * 1.25 * s, g.EY - e * 0.75 * s); c.closePath();
+      c.fillStyle = PLUM; c.fill();
+      // вместо черепа — вишенка с косточками-ложками
+      c.beginPath(); c.moveTo(x - e * 0.55, g.EY + e * 0.55); c.lineTo(x + e * 0.55, g.EY - e * 0.45); c.moveTo(x + e * 0.55, g.EY + e * 0.55); c.lineTo(x - e * 0.55, g.EY - e * 0.45);
+      c.strokeStyle = WHITE; c.lineWidth = e * 0.18; c.stroke();
+      circ(c, x, g.EY + e * 0.05, e * 0.34); c.fillStyle = '#FF4F79'; c.fill();
+    },
+    slices: function (c, e, g) {
+      var one = function (x, R) {
+        circ(c, x, g.EY, R); c.globalAlpha = g.A * 0.32; c.fillStyle = '#FFC46B'; c.fill(); c.globalAlpha = g.A;
+        c.lineWidth = R * 0.34 + g.lw * 1.2; c.strokeStyle = PLUM; c.stroke(); c.lineWidth = R * 0.34; c.strokeStyle = '#FF9F1C'; c.stroke();
+        c.beginPath();
+        for (var k = 0; k < 8; k++) { var a = k * TAU / 8 + 0.2; c.moveTo(x + Math.cos(a) * R * 0.88, g.EY + Math.sin(a) * R * 0.88); c.lineTo(x + Math.cos(a) * R * 1.12, g.EY + Math.sin(a) * R * 1.12); }
+        c.strokeStyle = '#FFF3DA'; c.lineWidth = e * 0.13; c.stroke();
+      };
+      if (g.cyc) { one(0, e * 1.85); return; }
+      c.beginPath(); c.moveTo(-g.EX + e, g.EY - e * 0.3); c.quadraticCurveTo(0, g.EY - e * 0.75, g.EX - e, g.EY - e * 0.3); line(c, g.lw * 1.4);
+      one(-g.EX, e * 1.36); one(g.EX, e * 1.36);
+    },
+    medal: function (c, e, g) {
+      var y = g.MY + e * 1.95, s = e * 0.95;
+      for (var i = 0; i < 2; i++) {
+        var sd = i ? 1 : -1;
+        c.beginPath(); c.moveTo(sd * e * 1.75, y - s * 1.45); c.lineTo(sd * e * 1.0, y - s * 1.6); c.lineTo(0, y - s * 0.75); c.lineTo(sd * e * 0.4, y - s * 0.4); c.closePath(); sf(c, i ? '#4D6BFE' : '#7088FF', g.lw * 0.8);
+      }
+      c.beginPath();
+      for (var k = 0; k <= 40; k++) { var a = k / 40 * TAU, q = s * (1 + Math.cos(a * 10) * 0.06); c.lineTo(Math.cos(a) * q, y + Math.sin(a) * q); }
+      c.closePath(); sf(c, '#E5A04A', g.lw);
+      circ(c, 0, y, s * 0.68); c.fillStyle = '#F8CE86'; c.fill();
+      c.fillStyle = '#5C3A1E'; var P = [[-0.3, -0.25], [0.28, -0.3], [0.02, 0.08], [-0.28, 0.32], [0.34, 0.26]];
+      for (k = 0; k < 5; k++) { circ(c, P[k][0] * s, y + P[k][1] * s, s * 0.12); c.fill(); }
+    }
+  };
+  for (var fsk in FACE_SHOP) FACE_ACC[fsk] = FACE_SHOP[fsk];
+
   /* BODY_ACC рисуются в координатах тела (низ-центр = 0,0). */
   var BODY_ACC = {
     scarf: function (c, J, FX, FY, e, lw) {
@@ -996,7 +1135,7 @@
   var RIB = new Float32Array(48);
   var HAT_LIVE = { propeller: 1, candle: 1 };  // крутятся и горят — рисуются каждый кадр
   var HAT_SWAY = { cherry: 1, mint: 1, bow: 1, horns: 1, umbrella: 1 };
-  var HAT_FACING = { cap: 1, pot: 1 };
+  var HAT_FACING = { cap: 1, pot: 1, teapot: 1 };
   // рисовалки для картинок кэша
   function hatPaint(hat, u, lw, sw, facing, pal) { return function (c) { hat(c, u, lw, { t: 0, facing: facing, sw: sw, spin: 0, pal: pal }); }; }
   function fillPaint(f, size, lw) { return function (c) { FILL_DRAW[f.k](c, size, lw, f); }; }
@@ -1873,8 +2012,8 @@
       case 'hat':
         ctx.beginPath(); ctx.rect(cx - size / 2, cy - size / 2, size, size); ctx.clip();
         var u = size * 0.6;
-        if (itemId === 'umbrella' || itemId === 'candle' || itemId === 'cherry' || itemId === 'cream' || itemId === 'chef') u = size * 0.5;
-        if (itemId === 'cowboy' || itemId === 'pot') u = size * 0.48;
+        if (itemId === 'umbrella' || itemId === 'candle' || itemId === 'cherry' || itemId === 'cream' || itemId === 'chef' || itemId === 'icecream' || itemId === 'wizard') u = size * 0.5;
+        if (itemId === 'cowboy' || itemId === 'pot' || itemId === 'teapot') u = size * 0.48;
         var base = Math.min(cy + size * 0.36, cy + (HAT_H[itemId] || 0.3) * u * 0.5 + size * 0.07);
         var dome = new Path2D(), dy = base + size * 0.44;
         dome.ellipse(cx, dy, size * 0.48, size * 0.44, 0, 0, TAU);
@@ -1893,7 +2032,7 @@
         ctx.beginPath(); ctx.rect(cx - size / 2, cy - size / 2, size, size); ctx.clip();
         J = getScratch(L); r = size * 0.56;
         var by = cy - size * 0.06 - (J.S.face[1] - 1) * r;
-        if (itemId === 'scarf' || itemId === 'beads' || itemId === 'bib' || itemId === 'bowtie') by -= size * 0.2;
+        if (itemId === 'scarf' || itemId === 'beads' || itemId === 'bib' || itemId === 'bowtie' || itemId === 'medal') by -= size * 0.2;
         if (itemId === 'headphones') { r = size * 0.4; by = cy - size * 0.02 - (J.S.face[1] - 1) * r; }
         J._pose(cx, by - r, r, 0.3);
         J.draw(ctx, { noShadow: true });
@@ -1915,6 +2054,7 @@
   window.JELLY = {
     drawPortrait: function (ctx, look, cx, cy, size, t) { ctx.save(); drawPortrait(ctx, look, cx, cy, size, t); ctx.restore(); },
     drawItemIcon: drawItemIcon,
+    faceShop: FACE_SHOP,
     palette: palette,
     // кэш неподвижных рисунков для игр: sprite(key, x, y, w, h, pixelScale(ctx), paint) → { c, x, y, w, h } | null
     sprite: sprite,

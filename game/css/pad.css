@@ -760,6 +760,7 @@ canvas:focus-visible {
   z-index: 80;
   left: 50%;
   top: max(12px, env(safe-area-inset-top));
+  width: max-content;
   max-width: min(92vw, 420px);
   font-size: 21px;
   line-height: 1.2;
