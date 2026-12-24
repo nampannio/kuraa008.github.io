@@ -83,10 +83,9 @@
       { id: 'santa',     name: 'Колпак Мороза' },
       { id: 'antlers',   name: 'Оленьи рога' },
       { id: 'tree',      name: 'Ёлочка' },
-      // need — сколько наклеек собрать, чтобы открыть на своём телефоне (js/stickers.js)
-      { id: 'goldcherry', name: 'Золотая вишня', need: 4 },
-      { id: 'bagel',     name: 'Нимб-баранка', need: 8 },
-      { id: 'cake',      name: 'Кусок торта', need: 13 },
+      { id: 'goldcherry', name: 'Золотая вишня' },
+      { id: 'bagel',     name: 'Нимб-баранка' },
+      { id: 'cake',      name: 'Кусок торта' },
       { id: 'donut',     name: 'Пончик' },
       { id: 'pancakes',  name: 'Стопка блинов' },
       { id: 'icecream',  name: 'Упавший рожок' },

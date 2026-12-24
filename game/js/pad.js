@@ -96,11 +96,9 @@
     return {};
   }
   function randomLook() {
-    try { if (window.WARDROBE) return window.WARDROBE.randomLook(opened); } catch (e) { /* пусто */ }
+    try { if (window.WARDROBE) return window.WARDROBE.randomLook(); } catch (e) { /* пусто */ }
     return defaultLook();
   }
-  /* шапки за наклейки: на этом телефоне открыты, когда альбом достаточно полон */
-  function opened(it) { return !window.STICKERS || STICKERS.allows(it); }
   function flavorColor(look) {
     const list = (window.WARDROBE && window.WARDROBE.flavors) || [];
     const f = list.find((x) => look && x.id === look.flavor);
@@ -397,11 +395,11 @@
       cv.width = Math.round(64 * dpr);
       cv.height = Math.round(64 * dpr);
       b.appendChild(cv);
-      const lock = album ? !STICKERS.got(it.id) : !opened(it);
+      const lock = album && !STICKERS.got(it.id);
       b.classList.toggle('is-lock', lock);
       b.appendChild(el('span', null, it.name || it.id));
       if (lock) {
-        const pr = album ? STICKERS.progress(it.id) : { have: STICKERS.count(), need: it.need };
+        const pr = STICKERS.progress(it.id);
         if (pr.need > 1) b.appendChild(el('small', null, pr.have + ' из ' + pr.need));
       }
       grid.appendChild(b);
@@ -485,12 +483,6 @@
     if (cat === 'stickers') {
       const x = STICKERS.list.find((s) => s.id === id);
       if (x) { toast(STICKERS.got(id) ? x.name + ' — наклейка твоя!' : x.how); sfx('blip'); vib(8); }
-      return;
-    }
-    const it = itemsFor(cat).find((x) => x.id === id);
-    if (!opened(it)) {
-      toast('Шапка за наклейки: собери ' + it.need + ', у тебя ' + STICKERS.count());
-      sfx('wobble'); vib(8);
       return;
     }
     if (S.look[cat] === id) {
@@ -882,13 +874,11 @@
   const popQ = [];
   let popOn = false;
   function newStickers(msg) {
-    const before = STICKERS.count(), list = STICKERS.add(msg);
+    const list = STICKERS.add(msg);
     if (!list.length) return;
-    const now = before + list.length;
     list.forEach((x) => popQ.push({ title: x.name, sub: 'Новая наклейка', paint: (c) => STICKERS.draw(c, x.id, 44, 44, 86, true) }));
-    itemsFor('hat').filter((h) => h.need > before && h.need <= now).forEach((h) => popQ.push({ title: h.name, sub: 'Открыта шапка', paint: (c) => JELLY.drawItemIcon(c, 'hat', h.id, S.look, 44, 44, 84) }));
     $('b-ward').classList.add('has-new');
-    if (S.cat === 'stickers' || S.cat === 'hat') S.wardBuilt = false;   // альбом перерисуется при открытии
+    if (S.cat === 'stickers') S.wardBuilt = false;   // альбом перерисуется при открытии
     if (!popOn) { popOn = true; setTimeout(popNext, 1300); }
   }
   function popNext() {

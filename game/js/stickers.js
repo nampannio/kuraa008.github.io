@@ -1,7 +1,6 @@
 /* ЖЕЛЕЙКИ — альбом наклеек на телефоне.
    Большой экран после раунда присылает, что было (msg.f), телефон сам считает и хранит наклейки у себя.
-   STICKERS.list — все наклейки; .got(id); .count(); .add(msg) → массив новых; .draw(ctx, id, cx, cy, size, open)
-   STICKERS.allows(item) — открыта ли вещь гардероба с полем need. */
+   STICKERS.list — все наклейки; .got(id); .count(); .add(msg) → массив новых; .draw(ctx, id, cx, cy, size, open) */
 (function () {
   'use strict';
   var KEY = 'zheleyki-stickers', INK = '#2B1A3D';
@@ -101,6 +100,5 @@
     list: LIST, count: count, add: add, draw: draw,
     got: function (id) { return !!S.got[id]; },
     progress: function (id) { var x = find(id); return x ? { have: Math.min(need(x), x.v(S)), need: need(x) } : { have: 0, need: 1 }; },
-    allows: function (item) { return !item || !item.need || count() >= item.need; },
   };
 })();
