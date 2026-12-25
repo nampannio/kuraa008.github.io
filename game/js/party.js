@@ -219,10 +219,8 @@
     this.played = {}; this.offered = {};
     // игроки сами выбирают игру и карту перед каждым раундом
     this.voting = !!opts.vote && this.rounds > 1 && (games.length > 1 || games.some((g) => g.maps && g.maps.length > 1));
-    // очередь игр без повторов, пока есть из чего выбирать
-    this.queue = [];
-    while (this.queue.length < this.rounds) this.queue.push(...freshFirst(games));
-    this.queue.length = this.rounds;
+    this.queue = []; this.qMaps = [];
+    this._fillQueue(0);
     this.round = 0;
     this._rankOrder = null;
     this.joinQ = [];
@@ -230,6 +228,39 @@
     this.curtain = null;
     this._advance();
     return true;
+  };
+
+  // очередь игр с раунда from: сначала свой список (opts.own: [{g, m}]), пустые места — случайные без повторов
+  Party.prototype._fillQueue = function (from) {
+    const can3d = !!(window.STAGE3D && STAGE3D.ok), own = Array.isArray(this.opts.own) ? this.opts.own : [];
+    this.queue.length = Math.min(this.queue.length, from);
+    for (let i = from; i < this.rounds; i++) {
+      const w = own[i], g = w && ZH.games.find((d) => d.id === w.g && (d.dim !== '3d' || d.flat || can3d));
+      this.queue[i] = g || null; this.qMaps[i] = g ? w.m || null : null;
+    }
+    const used = new Set(this.queue.filter(Boolean));
+    let bag = freshFirst(this.pool).filter((g) => !used.has(g));
+    for (let i = from; i < this.rounds; i++) {
+      if (this.queue[i]) continue;
+      if (!bag.length) bag = freshFirst(this.pool);
+      const k = bag.findIndex((g) => g !== this.queue[i - 1] && g !== this.queue[i + 1]);
+      this.queue[i] = bag.splice(Math.max(0, k), 1)[0];
+    }
+  };
+  // сменить способ выбора прямо во время партии: 'own' | 'random' | 'vote' — действует со следующего раунда
+  Party.prototype.setPick = function (kind, own) {
+    if (!this.active || this.cup || this.rounds < 2) return;
+    this.opts.vote = kind === 'vote'; this.opts.own = kind === 'own' ? own : null;
+    this.voting = this.opts.vote && (this.pool.length > 1 || this.pool.some((g) => g.maps && g.maps.length > 1));
+    if (this.phase !== 'vote') this._fillQueue(this.round);
+  };
+  // что будет в следующем раунде (null — решит голосование или раундов больше нет) и замена на другую игру
+  Party.prototype.nextGame = function () { return this.active && !this.cup && !this.voting && this.round < this.rounds ? this.queue[this.round] : null; };
+  Party.prototype.swapNext = function () {
+    if (!this.nextGame()) return;
+    const busy = new Set(this.queue.slice(this.round)); busy.add(this.def);
+    const l = freshFirst(this.pool), g = l.find((d) => !busy.has(d)) || l.find((d) => d !== this.def && d !== this.queue[this.round]);
+    if (g) { this.queue[this.round] = g; this.qMaps[this.round] = null; }
   };
 
   Party.prototype._makePlayer = function (id, name, look, bot) {
@@ -491,10 +522,11 @@
     }
     this._destroyGame();
     this.def = this.queue[this.round];
+    const listed = this.qMaps[this.round];
     this.round++;
     this.played[this.def.id] = (this.played[this.def.id] || 0) + 1;
     const maps = this.def.maps || [];
-    const want = this._mapPick || (this.opts && this.opts.map);
+    const want = this._mapPick || (this.opts && this.opts.map) || listed;
     this._map = maps.find((m) => m.id === want) ? want : (maps.length ? freshMaps(this.def)[0].id : null);
     this._mapPick = null;
     remember(this.def.id, this._map);

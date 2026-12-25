@@ -324,3 +324,9 @@ ZH.registerGame({
 - `REPLAY.prepare(ctx, gl)` и картинки отсчёта (`countPic`) тоже готовятся под шторкой.
 - kit3d: у мягких касаний нет отскока; после сильного удара тело летит по инерции (`flung`), джойстик в это время слабее.
 - Новые игры: 3D — `hill`, `volley` (командная), `dive` (три прыжка, без таймера); 2D — `flip` (пульт `tap`), `pool` (залпами).
+
+## Раунд 16: «Начать» — сборка партии (js/setup.js → `window.SETUP`)
+- Экран `setup`: `title → setup → lobby → game`. Всё про партию — `PARTY_ROWS` в host.js, в «Настройках» — только `SETTING_ROWS` (звук и картинка). «Турнир» идёт через тот же экран, без режимов и раундов.
+- `settings.pick`: `'own'` (свой список `settings.own = [{g: id, m: карта|null}]`, пустые места — случайные), `'random'`, `'vote'`.
+- `party.start(..., {own})`; `_fillQueue(from)` собирает `queue` и `qMaps`; на ходу: `setPick(kind, own)`, `nextGame()`, `swapNext()` (пауза).
+- За столом внизу `#lobbybar`: «Играть» и кнопка, которая возвращает к сборке.

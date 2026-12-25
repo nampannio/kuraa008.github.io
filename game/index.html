@@ -34,8 +34,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=35">
-  <link rel="stylesheet" href="css/host.css?v=35">
+  <link rel="stylesheet" href="css/kitchen.css?v=36">
+  <link rel="stylesheet" href="css/host.css?v=36">
 </head>
 <body data-screen="title" style="background:#FBE7CF">
 
@@ -72,6 +72,10 @@
 
   <!-- подсказка для игроков с клавиатуры -->
   <div id="kbhint" hidden></div>
+  <div id="lobbybar" hidden>
+    <button id="b-play" class="magnet" type="button">Играть</button>
+    <button id="b-setup" class="magnet" type="button" title="Поменять игры и раунды"></button>
+  </div>
 
   <!-- если экран игры открыли с телефона -->
   <section id="phone-gate" class="recipe" hidden>
@@ -94,22 +98,23 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="js/sfx.js?v=35"></script>
-  <script src="js/physics.js?v=35"></script>
-  <script src="js/wardrobe.js?v=35"></script>
-  <script src="js/jelly.js?v=35"></script>
-  <script src="js/fx.js?v=35"></script>
-  <script src="js/replay.js?v=35"></script>
-  <script src="js/party.js?v=35"></script>
-  <script src="js/cup.js?v=35"></script>
-  <script src="js/games/list.js?v=35"></script>
+  <script src="js/sfx.js?v=36"></script>
+  <script src="js/physics.js?v=36"></script>
+  <script src="js/wardrobe.js?v=36"></script>
+  <script src="js/jelly.js?v=36"></script>
+  <script src="js/fx.js?v=36"></script>
+  <script src="js/replay.js?v=36"></script>
+  <script src="js/party.js?v=36"></script>
+  <script src="js/cup.js?v=36"></script>
+  <script src="js/games/list.js?v=36"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="js/backdrop.js?v=35"></script>
-  <script src="js/stage3d.js?v=35"></script>
-  <script src="js/kit3d.js?v=35"></script>
-  <script src="js/games3d/list.js?v=35"></script>
-  <script src="js/menufun.js?v=35"></script>
-  <script src="js/net.js?v=35"></script>
-  <script src="js/host.js?v=35"></script>
+  <script src="js/backdrop.js?v=36"></script>
+  <script src="js/stage3d.js?v=36"></script>
+  <script src="js/kit3d.js?v=36"></script>
+  <script src="js/games3d/list.js?v=36"></script>
+  <script src="js/menufun.js?v=36"></script>
+  <script src="js/net.js?v=36"></script>
+  <script src="js/setup.js?v=36"></script>
+  <script src="js/host.js?v=36"></script>
 </body>
 </html>

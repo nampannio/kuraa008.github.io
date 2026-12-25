@@ -69,8 +69,10 @@ html, body { overflow: hidden; }
 #guest-foot { color: #5D4E6D; }
 
 body[data-screen="lobby"] #menu,
+body[data-screen="setup"] #menu,
 body[data-screen="oven"] #menu { display: none; }
 body[data-screen="lobby"] #guests,
+body[data-screen="setup"] #guests,
 body[data-screen="oven"] #guests { display: block; animation: note-stick 0.45s cubic-bezier(0.3, 1.5, 0.6, 1); }
 body[data-screen="title"] #menu .magnet { animation: magnet-snap 0.4s cubic-bezier(0.3, 1.6, 0.6, 1) backwards; }
 body[data-screen="title"] #menu .magnet:nth-child(2) { animation-delay: 0.06s; }
@@ -82,6 +84,7 @@ body[data-screen="title"] #menu .magnet:nth-child(5) { animation-delay: 0.24s; }
 body[data-screen="game"] #door,
 body[data-screen="game"] #join,
 body[data-screen="game"] #card,
+body[data-screen="setup"] #sound-hint,
 body[data-screen="game"] #sound-hint { display: none !important; }
 
 /* книга мини-игр */
@@ -376,3 +379,68 @@ body.is-paused::before {
 .book-cell.is-off .book-item { background: #EDE7E4; }
 .book-cell.is-off .book-pic { filter: grayscale(1); opacity: 0.55; }
 @media (hover: none) { .book-skip { opacity: 1; } }
+
+/* ---------- «Начать»: собрать партию (js/setup.js) ---------- */
+#lobbybar { position: fixed; left: 0; top: 0; display: flex; gap: 16px; transform-origin: 0 0; }
+#lobbybar[hidden] { display: none; }
+#lobbybar .magnet { padding: 7px 24px 9px; font-size: 25px; white-space: nowrap; }
+#b-play { --c: #FF4F79; }
+#b-setup { --c: #FFF8E7; font: 400 22px/1.2 Pangolin, cursive !important; }
+
+/* QR-код и список гостей слева остаются на виду: люди заходят, пока партия собирается */
+#card.setup { left: 26.5vw; width: 71.5vw; max-width: none; max-height: 94vh; top: 49%; transform: translateY(-50%); animation: setup-in 0.3s cubic-bezier(0.3, 1.4, 0.6, 1); padding: 20px 26px 0 62px; line-height: 1.25; }
+@keyframes setup-in { from { transform: translateY(-60%); opacity: 0; } to { transform: translateY(-50%); opacity: 1; } }
+#card.setup h2 { margin: 0; }
+#card.setup h3 { font: 400 20px/1.2 "Dela Gothic One", sans-serif; }
+.st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin-bottom: 14px; }
+.st-rounds { display: flex; align-items: center; gap: 7px; }
+.st-rounds span { margin-right: 5px; }
+.st-rounds button, .st-chip { font: 400 20px/1 Pangolin, cursive; color: var(--plum); background: #FFF; border: 2.5px solid var(--plum); border-radius: 12px; padding: 7px 12px 9px; min-width: 44px; cursor: pointer; }
+.st-rounds button.is-on { background: #FFE14D; box-shadow: 3px 3px 0 var(--plum); }
+.st-rounds button:hover, .st-chip:hover { background: #FFF1A8; }
+.st-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.st-mode { display: flex; align-items: center; gap: 14px; text-align: left; font: inherit; color: var(--plum); background: #FFF; border: var(--ink); border-radius: 18px 14px 20px 13px; padding: 12px 14px; cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease; }
+.st-mode svg { width: 58px; height: 58px; flex: none; stroke: var(--plum); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.st-mode svg .d { fill: var(--plum); stroke: none; }
+.st-mode b { display: block; font: 400 22px/1.15 "Dela Gothic One", sans-serif; }
+.st-mode i { display: block; font-style: normal; font-size: 17px; line-height: 1.2; margin-top: 3px; color: #5D4E6D; }
+.st-mode:hover { background: #FFF9DF; }
+.st-mode.is-on { background: #FFE14D; box-shadow: 6px 6px 0 var(--plum); transform: translate(-2px, -2px); }
+.st-mode.is-on i { color: var(--plum); }
+.st-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 26px; margin: 16px 0 14px; font-size: 19px; }
+.st-rows .set-row:hover { background: #FFF9DF; }
+.st-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.st-tools h3 { margin-right: auto; }
+.st-chip { font-size: 18px; padding: 5px 12px 7px; }
+.st-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.st-slot { position: relative; display: flex; flex-direction: column; background: #FFF; border: 2.5px solid var(--plum); border-radius: 12px; padding: 4px 4px 5px; text-align: center; }
+.st-slot img, .st-slot > span { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.st-slot > span { font: 400 30px/2 "Dela Gothic One", sans-serif; color: #A99DB3; display: grid; place-items: center; }
+.st-slot b { font: 400 15px/1.15 Pangolin, cursive; margin: 4px 2px 3px; min-height: 2.3em; display: grid; place-items: center; }
+.st-slot.is-empty { background: #F6EFE6; border-style: dashed; border-color: #A99DB3; }
+.st-slot.is-empty b { color: #5D4E6D; }
+.st-slot em { position: absolute; left: -7px; top: -7px; z-index: 1; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: var(--plum); color: #FFF; font: 400 14px/25px "Dela Gothic One", sans-serif; }
+.st-slot.is-empty em { background: #8B7F96; }
+.st-map { font: 400 14px/1.1 Pangolin, cursive; color: var(--plum); background: #E6F7F4; border: 2px solid var(--plum); border-radius: 8px; padding: 3px 4px 4px; margin-top: auto; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-map:hover { background: #BFEDE5; }
+.st-x { position: absolute; right: -8px; top: -8px; width: 28px; height: 28px; padding: 0 0 3px; border: 2.5px solid var(--plum); border-radius: 50%; background: #FFF; color: var(--plum); font: 21px/1 Pangolin, cursive; cursor: pointer; }
+.st-x:hover { background: #FF9DB0; }
+.st-own .book-tabs { margin: 8px 0 12px; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; padding-bottom: 16px; }
+.st-game { position: relative; display: flex; flex-direction: column; gap: 5px; font: inherit; color: var(--plum); text-align: left; background: #FFF; border: 2.5px solid var(--plum); border-radius: 13px; padding: 5px 5px 8px; cursor: pointer; box-shadow: 3px 3px 0 var(--plum); }
+.st-game img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.st-game b { font: 400 17px/1.15 Pangolin, cursive; padding: 0 4px; }
+.st-game:hover { background: #FFF1A8; }
+.st-game.is-in { background: #FFE14D; }
+.st-game:disabled { opacity: 0.45; cursor: not-allowed; }
+.st-game em { position: absolute; left: -7px; top: -8px; padding: 2px 9px 3px; border-radius: 13px; background: var(--plum); color: #FFF; font: 400 15px/1.3 "Dela Gothic One", sans-serif; }
+.st-game em:empty { display: none; }
+.st-game u { position: absolute; right: 9px; top: 9px; padding: 1px 7px 2px; border: 2px solid var(--plum); border-radius: 8px; background: var(--mint); color: #FFF; font: 400 13px/1.3 "Dela Gothic One", sans-serif; text-decoration: none; }
+.st-foot { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin: 0 -26px 0 -62px; padding: 12px 26px 18px 62px; background: #FFF; border-top: 3px solid var(--plum); }
+.st-sum { margin-right: auto; }
+.st-foot .magnet { padding: 9px 26px 12px; font-size: 24px; }
+.st-foot .st-back { --c: #FFF8E7; }
+.st-foot .st-go { --c: #FF4F79; }
+#card.setup .is-nav, #card.setup button:focus-visible { outline: 4px solid var(--mint); outline-offset: 3px; }
+@media (max-width: 1100px) { .st-modes, .st-rows { grid-template-columns: 1fr; } #card.setup { padding-left: 50px; } }
+@media (prefers-reduced-motion: reduce) { #card.setup { animation: none; } }

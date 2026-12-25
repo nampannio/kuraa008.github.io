@@ -12,32 +12,38 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true, season: 'auto' };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true, season: 'auto', own: [] };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
-  if (settings.pick !== "random") settings.pick = "vote";
+  if (!['own', 'random', 'vote'].includes(settings.pick)) settings.pick = 'vote';
+  settings.own = (Array.isArray(settings.own) ? settings.own : []).filter((o) => o && typeof o.g === 'string').slice(0, 30);
 
-  const SETTING_ROWS = [
+  // всё про партию — на экране «Начать» (js/setup.js); в «Настройках» только звук и картинка
+  const PARTY_ROWS = [
     { key: 'rounds', label: 'Раундов в партии', values: [5, 7, 10, 15, 20, 30] },
-    { key: 'pick', label: 'Выбор игры', values: ['vote', 'random'] },
+    { key: 'pick', label: 'Выбор игр', values: ['own', 'random', 'vote'] },
     { key: 'length', label: 'Длина игр', values: ['short', 'normal', 'long'] },
     { key: 'dims', label: 'Какие игры', values: ['all', '2d', '3d'] },
     { key: 'twists', label: 'Сюрпризы раундов', values: [true, false] },
     { key: 'replay', label: 'Повтор момента', values: [true, false] },
     { key: 'bots', label: 'Боты', values: ['auto', 0, 1, 2, 3, 4, 5, 6, 7] },
     { key: 'botLevel', label: 'Боты играют', values: ['auto', 'easy', 'normal', 'hard'] },
+  ];
+  const SETTING_ROWS = [
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
     { key: 'music', label: 'Мелодия', values: [true, false] },
     { key: 'shake', label: 'Тряска экрана', values: [true, false] },
     { key: 'gfx', label: 'Графика 3D', values: ['auto', 'low', 'high'] },
     { key: 'season', label: 'Новый год на кухне', values: ['auto', true, false] },
   ];
+  const rowOf = (key) => PARTY_ROWS.find((r) => r.key === key) || SETTING_ROWS.find((r) => r.key === key);
+  function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 
   function showValue(key, v) {
     if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
     if (key === 'botLevel') return { auto: 'под вас', easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
-    if (key === 'pick') return v === 'vote' ? 'голосуют игроки' : 'случайно';
+    if (key === 'pick') return { own: 'свой список', random: 'случайно', vote: 'голосование' }[v];
     if (key === 'length') return { short: 'короткие', normal: 'обычные, от минуты', long: 'длинные, от двух минут' }[v];
     if (key === 'dims') return { all: '2D и 3D вперемешку', '2d': 'только 2D', '3d': 'только 3D' }[v];
     if (key === 'season') return v === 'auto' ? 'по календарю' : v ? 'вкл' : 'выкл';
@@ -48,7 +54,7 @@
   }
 
   function setSetting(key, value) {
-    const row = SETTING_ROWS.find((r) => r.key === key);
+    const row = rowOf(key);
     if (!row) return;
     if (key === 'sfx') {                       // громкость — любое число 0..1 (ползунок на телефоне)
       value = Math.round(clamp(+value || 0, 0, 1) * 20) / 20;
@@ -59,6 +65,8 @@
     applySound();
     applyGfx();
     if (screen === 'settings') renderCard();
+    if (screen === 'setup') setup.changed(key);
+    renderLobbyBar();
     sendScreenAll();
   }
 
@@ -647,6 +655,9 @@
         if (A) a.inp.jumpPressed = true;
         a.inp.jump = now.A;
         if (B) a.inp.push = true;
+      } else if (screen === 'setup') {
+        const d = St ? 'start' : y < -0.5 && was.y >= -0.5 ? 'up' : y > 0.5 && was.y <= 0.5 ? 'down' : x < -0.5 && was.x >= -0.5 ? 'left' : x > 0.5 && was.x <= 0.5 ? 'right' : A ? 'ok' : B ? 'back' : '';
+        if (d) setup.nav(d);
       } else if (B || St) { play('back'); go(screen === 'title' ? 'lobby' : back); }
     }
   }
@@ -693,7 +704,7 @@
   $('kb-join').addEventListener('click', () => {
     unlockSound();
     addKeyboardPlayer('kb1');
-    if (screen !== 'lobby') go('lobby');
+    if (screen !== 'lobby' && screen !== 'setup') go('lobby');
     $('kb-join').blur();
   });
 
@@ -709,7 +720,7 @@
       play('fanfare', { vol: 0.7 });
       for (let i = 0; i < 6; i++) burst('confetti', 300 + i * 220, -20, { n: 30, power: 1 });
       list.forEach((p, i) => setTimeout(() => celebrate(p), i * 90));
-      toast('Все готовы! Жми «Начать» на компьютере или Enter');
+      toast('Все готовы! Жми «Играть» на компьютере или Enter');
     }
     if (!all) allReadyShown = false;
   }
@@ -775,13 +786,14 @@
   let mode = 'party';   // что начнётся из лобби: 'party' — вечеринка, 'cup' — турнир
 
   function go(s) {
-    if (s === 'cup') { mode = 'cup'; s = 'lobby'; } else if (s === 'lobby' && screen === 'title') mode = 'party';
+    if (s === 'cup') { mode = 'cup'; s = 'setup'; } else if ((s === 'lobby' || s === 'setup') && screen === 'title') mode = 'party';
     if (s === 'settings' || s === 'howto' || s === 'games') back = screen === 'lobby' ? 'lobby' : 'title';
     if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
     if (s !== 'game' && paused) { paused = false; renderPause(); sendPause(); }
     screen = s;
     document.body.dataset.screen = s;
-    if (s === 'lobby') { allReadyShown = false; checkAllReady(); renderGuests(); }
+    if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
+    if (s === 'lobby' || s === 'setup') renderGuests();
     if (s === 'game') { clearTimeout(toastTimer); $('toast').hidden = true; }
     for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
     held.clear();
@@ -795,7 +807,8 @@
 
   function startParty() {
     const list = realPlayers();
-    if (screen !== 'lobby' || !list.length) return;
+    if (screen !== 'lobby' && screen !== 'setup') return;
+    if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back', { vol: 0.5 }); return; }
     const waiting = list.filter((a) => !a.ready).map((a) => a.name);
     if (waiting.length) {
       toast('Ждём: ' + waiting.join(', '));
@@ -820,21 +833,29 @@
     if (!list.length) { toast('Сначала зайдите с телефона: наведите камеру на QR-код'); play('back'); return; }
     const humans = list.map((a) => ({ pid: a.player.pid, name: a.name, look: a.player.look || a.jelly.look }));
     const cup = !games && mode === 'cup';
-    const dims = !games && settings.dims !== 'all' ? [settings.dims] : null;
-    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', twists: settings.twists, replay: settings.replay, cup, skip: settings.skip });
+    const dims = !games && settings.dims !== 'all' && (cup || settings.pick !== 'own') ? [settings.dims] : null;
+    const ok = party.start(humans, { rounds: settings.rounds, bots: settings.bots, botLevel: settings.botLevel, games, dims, length: settings.length, vote: settings.pick === 'vote', own: !games && !cup && settings.pick === 'own' ? settings.own : null, twists: settings.twists, replay: settings.replay, cup, skip: settings.skip });
     if (!ok) { toast('Эта игра ещё в духовке'); return; }
     go('game');
   }
 
   // ---------------- пауза во время партии ----------------
   let paused = false, pauseIndex = 0, pauseView = 'main';
-  const PAUSE_SET = ['sfx', 'music', 'gfx', 'shake', 'botLevel'];
+  const PAUSE_SET = ['pick', 'sfx', 'music', 'gfx', 'shake', 'botLevel'];
+  const canPick = () => !!(party && party.active && !party.cup && party.rounds > 1 && party.round < party.rounds);
+  function pauseRow(key, step) {
+    const row = rowOf(key);
+    if (!row) return;
+    cycleSetting(row, step);
+    if (key === 'botLevel' && party) party.setLevel(settings.botLevel);
+    if (key === 'pick' && party) party.setPick(settings.pick, settings.own);
+  }
 
   function pauseItems() {
     if (pauseView === 'settings') {
       return [
-        ...PAUSE_SET.map((k) => {
-          const row = SETTING_ROWS.find((r) => r.key === k);
+        ...PAUSE_SET.filter((k) => k !== 'pick' || canPick()).map((k) => {
+          const row = rowOf(k);
           return { id: 'set:' + k, label: row ? row.label : k, val: showValue(k, settings[k]) };
         }),
         { id: 'back', label: 'Назад' },
@@ -842,7 +863,9 @@
     }
     const items = [{ id: 'resume', label: 'Продолжить' }, { id: 'settings', label: 'Настройки' }];
     if (party && ['play', 'intro', 'set', 'setgo'].includes(party.phase)) items.push({ id: 'skip', label: party.phase === 'intro' ? 'Пропустить заставку' : 'Закончить эту игру' });
-    items.push({ id: 'lobby', label: 'Выйти в лобби' }, { id: 'title', label: 'Главное меню' });
+    const nx = party && party.nextGame();
+    if (nx) items.push({ id: 'next', label: 'Сменить следующую', val: nx.name });
+    items.push({ id: 'lobby', label: 'Выйти к столу' }, { id: 'title', label: 'Главное меню' });
     return items;
   }
 
@@ -871,10 +894,8 @@
     if (id === 'settings') { pauseView = 'settings'; pauseIndex = 0; play('blip'); }
     else if (id === 'back') { pauseView = 'main'; pauseIndex = 1; play('back'); }
     else if (id.startsWith('set:')) {
-      const row = SETTING_ROWS.find((r) => r.key === id.slice(4));
-      if (row) cycleSetting(row, 1);
-      if (row && row.key === 'botLevel' && party) party.setLevel(settings.botLevel);
-    } else if (id === 'skip') { setPaused(false); if (party) party.skipRound(); return; }
+      pauseRow(id.slice(4), 1);
+    } else if (id === 'next') { party.swapNext(); play('blip', { pitch: 1.15 }); } else if (id === 'skip') { setPaused(false); if (party) party.skipRound(); return; }
     else if (id === 'lobby') { setPaused(false); go('lobby'); toast('Партию остановили'); return; }
     else if (id === 'title') { setPaused(false); go('title'); return; }
     renderPause();
@@ -886,9 +907,7 @@
     if (dir === 'up') { pauseIndex = (pauseIndex + n - 1) % n; play('blip'); }
     else if (dir === 'down') { pauseIndex = (pauseIndex + 1) % n; play('blip'); }
     else if ((dir === 'left' || dir === 'right') && pauseView === 'settings' && items[pauseIndex].id.startsWith('set:')) {
-      const row = SETTING_ROWS.find((r) => r.key === items[pauseIndex].id.slice(4));
-      if (row) cycleSetting(row, dir === 'left' ? -1 : 1);
-      if (row && row.key === 'botLevel' && party) party.setLevel(settings.botLevel);
+      pauseRow(items[pauseIndex].id.slice(4), dir === 'left' ? -1 : 1);
       sendPause();
     } else if (dir === 'ok') { pauseAction(items[Math.min(pauseIndex, n - 1)].id); return; }
     else if (dir === 'back') { if (pauseView === 'settings') pauseAction('back'); else setPaused(false); return; }
@@ -976,7 +995,9 @@
       const on = document.querySelector('.book-item.is-on');
       if (on) on.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } else if (screen === 'lobby') {
-      if (dir === 'back') { play('back'); go('title'); }
+      if (dir === 'back') { play('back'); go('setup'); }
+    } else if (screen === 'setup') {
+      setup.nav(dir);
     } else if (screen === 'game') {
       if (dir === 'back') setPaused(true);
     }
@@ -998,7 +1019,7 @@
     if (!b) return;
     menuIndex = [...$('menu').children].indexOf(b);
     if (e.isTrusted) play('select');
-    go(b.dataset.go);
+    go(b.dataset.go === 'lobby' ? 'setup' : b.dataset.go);
   });
   // мышка над пунктом выбирает его (и желейки на столе это замечают)
   $('menu').addEventListener('pointerover', (e) => {
@@ -1038,10 +1059,32 @@
     [...$('menu').children].forEach((b, i) => b.classList.toggle('is-on', i === menuIndex && screen === 'title'));
   }
 
+  // экран «Начать»: режим, раунды, свой список — js/setup.js
+  const setup = window.SETUP.create({
+    settings, games: () => ZH.games || [], can3d, skipped, isNew: (g) => NEW_GAMES.has(g.id), tabs: BOOK_TABS.filter((t) => t.id !== 'off'), ver: BOOK_V,
+    rows: PARTY_ROWS, showValue, cycle: (key, step) => cycleSetting(rowOf(key), step), set: setSetting,
+    save: () => { saveSettings(); renderLobbyBar(); }, play, toast,
+    cup: () => mode === 'cup',
+    ready: () => { const l = realPlayers(); return l.length > 0 && l.every((a) => a.ready); },
+    start: () => startParty(), lobby: () => go('lobby'), back: () => go('title'),
+  });
+  // кнопки на передней доске стола: «Играть» и что именно начнётся
+  function renderLobbyBar() {
+    const bar = $('lobbybar');
+    bar.hidden = screen !== 'lobby';
+    if (!bar.hidden) $('b-setup').textContent = setup.summary();
+  }
+  $('b-play').addEventListener('click', () => { unlockSound(); $('b-play').blur(); startParty(); });
+  $('b-setup').addEventListener('click', () => { unlockSound(); play('select'); go('setup'); });
+
   function renderCard() {
     const card = $('card');
-    card.classList.remove('book');
-    if (screen === 'settings') {
+    card.classList.remove('book', 'setup');
+    renderLobbyBar();
+    if (screen === 'setup') {
+      card.hidden = false;
+      setup.render(card);
+    } else if (screen === 'settings') {
       card.hidden = false;
       card.innerHTML = '<h2>Настройки</h2><div id="set-rows"></div><div class="actions"></div>';
       const rows = card.querySelector('#set-rows');
@@ -1070,7 +1113,8 @@
           '<li>Наведи камеру телефона на QR-код слева вверху. Или открой адрес под ним и введи код.</li>' +
           '<li>Слепи своё желе в гардеробе: вкус, форма, глаза, шапка. Всё бесплатно.</li>' +
           '<li>Бегай по столу джойстиком, прыгай и толкай других.</li>' +
-          '<li>Нажми «Готов». Начать игру и открыть меню можно только на компьютере.</li>' +
+          '<li>На компьютере нажми «Начать»: выбери игры сам, доверься случаю или голосуйте перед каждым раундом.</li>' +
+          '<li>На телефоне нажми «Готов». Запустить игру и открыть меню можно только на компьютере.</li>' +
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
           '<li>«Турнир» — пары на вылет, остальные болеют.</li>' +
           '<li>Любое желе можно схватить мышкой и бросить.</li>' +
@@ -1176,6 +1220,7 @@
       li.append(st);
       ul.appendChild(li);
     }
+    if (screen === 'setup') setup.changed('guests');
     const on = list.filter((a) => !a.offline);
     const ready = on.filter((a) => a.ready).length;
     $('guest-foot').textContent = !list.length
@@ -1655,6 +1700,7 @@
     $('join').style.width = '386px'; $('join').style.height = '234px';
     at('join', 24, 8, -0.6);
     at('kb-join', 34, 850, -0.4);
+    at('lobbybar', 640, 838, 0);
   }
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
