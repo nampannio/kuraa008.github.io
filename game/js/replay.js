@@ -34,6 +34,18 @@
     reset() { best = null; R.fresh(); },
     fresh() { if (rec) rec.n = 0; heat = 0; acc = 0; pending = null; whoW = 0; who = null; kind = 'hit'; },
 
+    // плёнки заводим заранее, под шторкой: два больших холста посреди игры — заметная заминка
+    prepare(ctx, gl) {
+      if (!R.on || dead) return;
+      if (ctx && (!rec || !rec.n)) {   // первый снимок сцены тоже дорогой — делаем пробный и забываем
+        try { shoot(ctx, gl); } catch (e) { dead = true; return; }
+        rec.n = 0;
+      }
+      if (rec) return;
+      rec = pool(); other = pool();
+      for (const f of [rec, other]) { f.x.fillStyle = '#FBE7CF'; f.x.fillRect(0, 0, f.c.width, f.c.height); }
+    },
+
     heat(n, p, k, late) {
       if (!R.on || dead || !(n > 0)) return;
       heat += n * (1 + 0.35 * (late || 0));
@@ -86,7 +98,7 @@
   }
 
   function shoot(ctx, gl) {
-    if (!rec) { rec = pool(); other = pool(); }
+    if (!rec) R.prepare();
     const i = rec.n % MAX, dx = (i % COLS) * FW, dy = ((i / COLS) | 0) * FH, x = rec.x, c = ctx.canvas;
     // где на холсте лежит поле 1600×900 (без дрожания за край)
     const m = ctx.getTransform(), sw = Math.min(c.width, VW * m.a), sh = Math.min(c.height, VH * m.d);

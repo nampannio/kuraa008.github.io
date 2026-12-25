@@ -866,6 +866,12 @@
     this._grabT = ph === 'play' ? this.t : 0;
     if (ph === 'play') this._drawHud(ctx);
     if (ph === 'vote') this._drawVote(ctx);
+    // счёт, цифры отсчёта и плёнку повтора готовим под шторкой, а не на первом кадре игры
+    if ((ph === 'intro' || ph === 'setgo') && this.t < 0.08 && this.curtain) {
+      this._drawHud(ctx);
+      for (const c of COUNT) countPic(ctx, c, VW / 2, VH / 2, 1);
+      if (window.REPLAY && REPLAY.prepare) REPLAY.prepare(ctx, is3d ? STAGE3D.canvas : null);
+    }
     if (ph === 'intro') this._drawIntro(ctx);
     if (ph === 'set') this._drawSet(ctx);
     if (ph === 'setgo') this._drawSetGo(ctx);
@@ -1074,6 +1080,21 @@
     }
   };
 
+  // Цифры отсчёта — готовые картинки: крупные буквы, которые меняют размер, холст собирает заново каждый кадр
+  const COUNT = ['3', '2', '1', 'Вперёд!'], countPics = new Map();
+  function countPic(ctx, label, x, y, s) {
+    const K = 1.25, W = label.length > 1 ? 640 : 180, H = 200;
+    let c = countPics.get(label);
+    if (!c) {
+      c = document.createElement('canvas'); c.width = W * K; c.height = H * K;
+      const q = c.getContext('2d'); q.scale(K, K);
+      draw.text(q, label, W / 2, H / 2, { size: 110, color: label.length > 1 ? MINT : '#FFE14D', outline: 14 });
+      // шрифт ещё едет — картинку не запоминаем
+      if (!document.fonts || document.fonts.check('110px "Dela Gothic One"')) countPics.set(label, c);
+    }
+    ctx.drawImage(c, x - W * s / 2, y - H * s / 2, W * s, H * s);
+  }
+
   Party.prototype._drawIntro = function (ctx) {
     const d = this.def, t = Math.max(0, this.t - 0.55);   // карточка выпрыгивает, когда варенье стекло
     ctx.fillStyle = 'rgba(43,26,61,0.35)';
@@ -1145,11 +1166,7 @@
       const label = n >= 1 ? String(n) : 'Вперёд!';
       const local = 1 - ((left - 0.2) % 1);
       const s = n >= 1 ? 0.6 + popEase(local * 2.5) * 0.4 : 1;
-      ctx.save();
-      ctx.translate(VW / 2, VH - 120);
-      ctx.scale(s, s);
-      draw.text(ctx, label, 0, 0, { size: 110, color: n >= 1 ? '#FFE14D' : MINT, outline: 14 });
-      ctx.restore();
+      countPic(ctx, label, VW / 2, VH - 120, s);
     }
   };
 

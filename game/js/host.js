@@ -754,7 +754,7 @@
     return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')].filter(f);
   }
   // наклейка «новая» в книге: игры последнего раунда разработки
-  const NEW_GAMES = new Set(['dig', 'planes', 'ghost', 'magnet', 'bubble', 'siege', 'sink', 'dough']);
+  const NEW_GAMES = new Set(['hill', 'volley', 'dive', 'flip', 'pool', 'sink', 'dough', 'dig']);
   // закладки книги; «без этой игры» — список settings.skip, такие игры не попадают в вечеринку и турнир
   let bookTab = 'all';
   const skipped = (id) => Array.isArray(settings.skip) && settings.skip.includes(id);

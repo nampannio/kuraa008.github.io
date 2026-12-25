@@ -1890,7 +1890,8 @@
           b.x += ux * pn * ib / sum; b.y += uy * pn * ib / sum; b.z += uz * pn * ib / sum;
           var rv = (b.vx - a.vx) * ux + (b.vy - a.vy) * uy + (b.vz - a.vz) * uz;
           if (rv < 0) {
-            var e2 = Math.max(a.bounce, b.bounce, 0.3), jm = -(1 + e2) * rv / sum;
+            // мягкое касание не пружинит: иначе желейка, стоящая на другой, мелко дрожит
+            var e2 = rv > -2.5 ? 0 : Math.max(a.bounce, b.bounce, 0.3), jm = -(1 + e2) * rv / sum;
             a.vx -= jm * ux * ia; a.vy -= jm * uy * ia; a.vz -= jm * uz * ia;
             b.vx += jm * ux * ib; b.vy += jm * uy * ib; b.vz += jm * uz * ib;
             if (o.onHit && jm > 0.5) o.onHit(a, b, jm);
@@ -1911,7 +1912,9 @@
     var cy = Math.cos(camYaw || 0), sy = Math.sin(camYaw || 0);
     // экран вправо → (cos, 0, -sin); экран вверх (от камеры) → (-sin, 0, -cos)
     var wx = x * cy - y * sy, wz = -x * sy - y * cy;
-    var tvx = wx * speed, tvz = wz * speed, a = (b.grounded ? acc : air) * dt;
+    // отлетает после удара — несёт по инерции, а не встаёт как вкопанная
+    var flung = speed >= 1 && b.vx * b.vx + b.vz * b.vz > speed * speed * 1.7;
+    var tvx = wx * speed, tvz = wz * speed, a = (b.grounded ? acc : air) * dt * (flung ? 0.65 : 1);
     var dvx = tvx - b.vx, dvz = tvz - b.vz, dl = Math.sqrt(dvx * dvx + dvz * dvz);
     if (dl > a) { dvx *= a / dl; dvz *= a / dl; }
     if (l > 0.05 || b.grounded) { b.vx += dvx; b.vz += dvz; }
@@ -1923,6 +1926,7 @@
       b.vy = o.jump || 12; b._buf = 0; b._coy = 0; b.grounded = false;
       return true;
     }
+    if (!b.grounded && b.vy < 0 && b.vy > -30) b.vy -= 7 * dt;   // вниз чуть тяжелее, чем вверх: у прыжка появляется вес
     if (!inp.a && b.vy > 0 && o.variable !== false) b.vy -= 40 * dt; // отпустил — прыжок ниже
     return false;
   }

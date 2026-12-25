@@ -1,5 +1,6 @@
 /* Мини-игра «Салфетные самолётики» (id 'planes'): вид сбоку, желейки на самолётиках из салфеток над кухонным столом.
-   Самолёт всегда летит вперёд, джойстик показывает, куда плавно довернуть. «А» — плевок горошиной, «Б» — бочка.
+   Самолёт всегда летит вперёд, джойстик показывает, куда плавно довернуть; отпустил — выравнивается.
+   «А» — плевок горошиной (можно держать), «Б» — бочка. Стол, потолок и гирлянда мягко отворачивают.
    Сбитый кувыркается и через 2 с снова в небе. Очки — за сбитых, за пуговицы и ягоды в воздухе. */
 (function () {
   'use strict';
@@ -7,6 +8,7 @@
 
   const TAU = Math.PI * 2, INK = '#2B1A3D';
   const W = 1600, FLOOR = 800, CEIL = 122, CRUISE = 285, HOT = 18;
+  const RELOAD = 0.4, ROLL_CD = 3, PEA_V = 640;
   const OUCH = ['Мятая посадка!', 'Ой, горошина!', 'Кувырк!', 'Я лист!', 'Мама, штопор!'];
   const BRAG = ['Шлёп!', 'В яблочко!', 'Есть!', 'Ас!'];
 
@@ -22,6 +24,7 @@
   function poly(c, pts, fill, lw) { c.beginPath(); pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](q[0], q[1])); c.closePath(); paint(c, fill, lw); }
   const norm = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
   const wdx = (d) => { if (d > W / 2) d -= W; else if (d < -W / 2) d += W; return d; };
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
   /* ---------- самолётик из салфетки, нос вправо ---------- */
   function artBack(col) {
@@ -64,7 +67,7 @@
     id: 'planes',
     name: 'Салфетные самолётики',
     goal: 'Летай на самолётике из салфетки: сбивай соперников горошиной и лови пуговицы и ягоды. Больше очков — победа!',
-    controls: 'Джойстик — куда лететь (вверх тормозит, вниз разгоняет), «А» — плевок, «Б» — бочка',
+    controls: 'Джойстик — куда лететь, «А» — плевок горошиной (держи!), «Б» — бочка от горошин',
     pad: { layout: 'move', a: 'Плюнуть', b: 'Бочка' },
     time: 80,
     showScores: true,
@@ -73,8 +76,9 @@
     create(G) {
       const n = G.players.length, map = G.map || 'kettle';
       const S = n <= 2 ? 1.34 : n <= 4 ? 1.22 : 1.08, R = Math.round(25 * S);
-      let peas = [], picks = [], scraps = [];
-      let clockT = 0, hot = false, leftTick = 99, statusT = 0, spawnT = 0, bigT = 14, demoT = 0;
+      let peas = [], picks = [], scraps = [], flashes = [];
+      let clockT = 0, hot = false, leftTick = 99, statusT = 0, spawnT = 0, bigT = 14, demoT = 0, over = false;
+      const HUMAN = (p) => !p.bot && !p.offline;
 
       const steam = map === 'kettle' ? (n > 4 ? [430, 1180] : [800]) : [];
       const fans = map === 'fan' ? (n > 4 ? [{ x: 1560, y: 310, d: -1 }, { x: 40, y: 580, d: 1 }] : [{ x: 1560, y: 430, d: -1 }]) : [];
@@ -164,17 +168,21 @@
           x = left ? 130 + (row % 2) * 110 : W - 130 - (row % 2) * 110;
           y = 180 + (rows > 1 ? row * 480 / (rows - 1) : 240);
           a = left ? 0 : Math.PI;
-        } else {
+        } else { // самое свободное место: вдали от соперников, горошин и лампочек
           let bs = -1e9;
-          for (let k = 0; k < 10; k++) {
-            const tx = Math.random() * W, ty = G.rand(150, 420);
-            let near = 1e4;
+          for (let k = 0; k < 24; k++) {
+            const tx = Math.random() * W, ty = G.rand(190, 560);
+            let near = 700;
             for (const q of G.players) if (q !== p && !q.data.down) near = Math.min(near, Math.hypot(wdx(q.data.x - tx), q.data.y - ty));
+            for (const q of peas) near = Math.min(near, Math.hypot(wdx(q.x - tx), q.y - ty) * 1.4);
+            for (const b of bulbs) if (Math.hypot(wdx(b.x - tx), b.y - ty) < 130) near -= 2000;
             if (near > bs) { bs = near; x = tx; y = ty; }
           }
-          a = Math.random() < 0.5 ? 0 : Math.PI;
+          a = x < W / 2 ? 0 : Math.PI;
         }
-        Object.assign(d, { x, y, a, v: CRUISE, down: 0, safe: first ? 1.2 : 1.6, stall: false, roll: 0, stun: 0, trail: [], fx: 0, fy: 0, rot: 0 });
+        const face = Math.cos(a) >= 0 ? 1 : -1;
+        Object.assign(d, { x, y, a, v: CRUISE, w: 0, face, flip: face, vx: face * CRUISE, vy: 0, kx: 0, ky: 0, lift: 0, wind: 0,
+          down: 0, safe: first ? 1.2 : 1.8, roll: 0, stun: 0, hold: 0, kick: 0, bump: 0, buf: 0, rbuf: 0, lock: null, trail: [], fx: 0, fy: 0, rot: 0 });
       }
 
       /* ---------- предметы ---------- */
@@ -192,97 +200,169 @@
       const inX = (x) => Math.max(150, Math.min(W - 150, x)); // надписи не уезжают за край
 
       /* ---------- бой ---------- */
-      function fire(p) {
-        const d = p.data;
-        d.cd = 0.42;
-        let a = d.a, best = 0.24;
+      // куда плевать, чтобы попасть в летящего: упреждение с учётом полёта и падения горошины
+      function lead(x, y, e, spd) {
+        let t = 0, dx = 0, dy = 0;
+        for (let k = 0; k < 3; k++) {
+          dx = wdx(e.x - x) + e.vx * t; dy = e.y - 8 * S + e.vy * t - y - 110 * t * t;
+          t = Math.min(0.8, Math.hypot(dx, dy) / spd);
+        }
+        return Math.atan2(dy, dx);
+      }
+      // цель для прицела: у людей конус шире, чтобы новичок попадал
+      function aimAt(p) {
+        const d = p.data, human = HUMAN(p), range = human ? 620 : 520;
+        let best = human ? 0.62 : 0.22, res = null;
         for (const q of G.players) {
           const e = q.data;
-          if (q === p || e.down || e.safe > 0) continue;
-          let dx = wdx(e.x - d.x), dy = e.y - d.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 540) continue;
-          const t = dist / 760;
-          dx += Math.cos(e.a) * e.v * t; dy += Math.sin(e.a) * e.v * t - 110 * t * t;
-          const diff = Math.abs(norm(Math.atan2(dy, dx) - d.a));
-          if (diff < best) { best = diff; a = Math.atan2(dy, dx); }
+          if (q === p || q.out || e.down > 0 || e.safe > 0) continue;
+          const dist = Math.hypot(wdx(e.x - d.x), e.y - d.y);
+          if (dist > range) continue;
+          const diff = Math.abs(norm(lead(d.x, d.y, e, PEA_V + d.v * 0.4) - d.a)) + dist / 4000;
+          if (diff < best) { best = diff; res = q; }
         }
-        const sp0 = 620 + d.v * 0.5;
-        peas.push({ x: d.x + Math.cos(d.a) * 56 * S, y: d.y + Math.sin(d.a) * 56 * S, vx: Math.cos(a) * sp0, vy: Math.sin(a) * sp0, t: 0.8, by: p });
+        return res;
+      }
+      function fire(p) {
+        const d = p.data, spd = PEA_V + d.v * 0.4, q = aimAt(p);
+        d.cd = RELOAD; d.buf = 0; d.kick = 1;
+        if (d.safe > 0.25) d.safe = 0.25; // выстрелил — защита кончилась
+        // горошина вылетает из-под носа; вплотную — прямо из кабины, чтобы не перелететь соперника
+        const nose = q && Math.hypot(wdx(q.data.x - d.x), q.data.y - d.y) < 100 * S ? 16 * S : 54 * S;
+        const x = d.x + Math.cos(d.a) * nose, y = d.y + Math.sin(d.a) * nose;
+        const a = q ? lead(x, y, q.data, spd) : d.a;
+        peas.push({ x: (x + W) % W, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, t: 0.85, by: p, tg: HUMAN(p) ? q : null, miss: null });
+        d.v = Math.max(200, d.v - 14); // отдача
         G.sfx('throw', { vol: 0.25, pitch: 1.5 });
         if (p.jelly) p.jelly.squash(0.35);
       }
       function scrap(x, y, col, k) {
         for (let i = 0; i < k && scraps.length < 120; i++) scraps.push({ x, y, vx: G.rand(-190, 190), vy: G.rand(-230, 60), t: 0, a: G.rand(0, 6), s: G.rand(8, 17), col: i % 2 ? col : '#FFFDF6' });
       }
-      function shootDown(p, by) {
+      function shootDown(p, by, q) {
         const d = p.data;
-        d.down = 2; d.fx = Math.cos(d.a) * d.v * 0.6; d.fy = -160; d.rot = 0; d.trail.length = 0;
-        G.popup(any(OUCH), inX(d.x), d.y - 60, '#D7263D');
-        G.sfx('splat', { vol: 0.55, pitch: 1.1 }); G.sfx('boing', { vol: 0.4, pitch: 0.6 }); G.buzz(p, 220); G.shake(6);
-        scrap(d.x, d.y, p.color, 9);
+        d.down = 2; d.hold = 0.09; d.fx = d.vx * 0.45 + (q ? q.vx * 0.3 : 0); d.fy = -190; d.rot = Math.atan2(Math.sin(d.a), Math.cos(d.a) * d.face); d.trail.length = 0; d.lock = null;
+        flashes.push({ x: d.x, y: d.y, t: 0, col: by ? by.color : p.color });
+        G.popup(any(OUCH), inX(d.x), d.y - 70, '#D7263D');
+        G.sfx('splat', { vol: 0.55, pitch: 1.1 }); G.sfx('boing', { vol: 0.4, pitch: 0.6 }); G.buzz(p, 220); G.shake(7);
+        scrap(d.x, d.y, p.color, 10);
         G.burst('stars', d.x, d.y, { n: 8, power: 0.8 });
-        if (p.jelly) p.jelly.poke(1, 0, 1);
+        if (p.jelly) p.jelly.poke(q && q.vx < 0 ? -1 : 1, 0, 1);
         if (by && by !== p) {
-          G.addScore(by, hot ? 6 : 3, inX(d.x), d.y - 20);
+          G.addScore(by, hot ? 6 : 3, inX(d.x), d.y - 30);
           by.data.kills++; by.data.emote = any(BRAG); by.data.emoteT = 1;
-          G.sfx('coin', { vol: 0.5, pitch: 0.9 }); G.buzz(by, 60);
+          G.sfx('coin', { vol: 0.5, pitch: 0.9 }); G.buzz(by, 70);
         }
+      }
+      // горошина задела самолёт: фюзеляж — отрезок вдоль курса, плюс сама желейка сверху
+      function struck(q, d) {
+        const dx = wdx(q.x - d.x), dy = q.y - d.y;
+        if (Math.abs(dx) > 90 * S || Math.abs(dy) > 90 * S) return false;
+        const ca = Math.cos(d.a), sa = Math.sin(d.a);
+        const u = clamp(dx * ca + dy * sa, -42 * S, 48 * S);
+        if (Math.hypot(dx - ca * u, dy - sa * u) < 19 * S + 8) return true;
+        const th = Math.atan2(sa, ca * d.face), c = Math.cos(th), s = Math.sin(th);
+        return Math.hypot(dx - d.face * (-6 * S * c + 13 * S * s), dy - (-6 * S * s - 13 * S * c)) < R * 0.92 + 8;
       }
 
       /* ---------- полёт ---------- */
-      function fly(p, dt) {
-        const d = p.data;
-        if (d.down > 0) {
-          d.down -= dt; d.fy += 850 * dt; d.rot += dt * 11 * (d.fx >= 0 ? 1 : -1);
-          if (d.y < FLOOR - 26) { d.x = (d.x + d.fx * dt + W) % W; d.y = Math.min(FLOOR - 26, d.y + d.fy * dt); if (d.y >= FLOOR - 26) { G.burst('dust', d.x, FLOOR, { n: 9, power: 0.8 }); G.sfx('bump', { vol: 0.4 }); if (p.jelly) p.jelly.squash(1); } }
-          if (d.down <= 0) { spawnPlane(p, false); G.burst('ring', d.x, d.y, { color: p.color, radius: 90 }); G.sfx('pop', { vol: 0.4 }); if (p.jelly && p.jelly.spawn) p.jelly.spawn(); }
-          return;
-        }
-        d.safe = Math.max(0, d.safe - dt); d.cd = Math.max(0, d.cd - dt); d.rcd = Math.max(0, d.rcd - dt);
-        d.roll = Math.max(0, d.roll - dt); d.stun = Math.max(0, d.stun - dt);
-        const ix = G.frozen ? 0 : p.inp.x, iy = G.frozen ? 0 : p.inp.y;
-        let want = null, rate = 3.7;
-        if (Math.hypot(ix, iy) > 0.3 && d.stun <= 0) want = Math.atan2(iy, ix);
-        else { want = Math.cos(d.a) >= 0 ? 0 : Math.PI; rate = 0.9; }
-        // сваливание: без скорости нос падает сам
-        if (!d.stall && d.v < 135) { d.stall = true; if (!p.bot) G.popup('Сваливание!', inX(d.x), d.y - 60, '#C56A00'); G.sfx('wobble', { vol: 0.3 }); }
-        if (d.stall && d.v > 215) d.stall = false;
-        if (d.stall) { want = Math.PI / 2; rate = 2.6; }
-        // стол и потолок мягко отворачивают
-        const low = d.y + Math.max(0, Math.sin(d.a)) * d.v * 0.34;
-        if (low > FLOOR - 30) { want = Math.cos(d.a) >= 0 ? -0.55 : Math.PI + 0.55; rate = 5; d.stall = false; }
-        else if (d.y < CEIL + 40 && Math.sin(want) < 0.1) { want = Math.cos(d.a) >= 0 ? 0.18 : Math.PI - 0.18; rate = 4; }
+      // стол и потолок: джойстиком нельзя уйти за край, но повернуть назад можно всегда
+      function fence(d, want) {
+        const down = clamp((FLOOR - 52 - d.y) / 140, -0.35, 1), up = clamp((d.y - CEIL - 12) / 120, -0.3, 1);
+        const s = Math.sin(want);
+        if (s <= down && s >= -up) return want;
+        const sy = s > down ? down : -up, c = Math.cos(want), side = Math.abs(c) > 0.25 ? (c > 0 ? 1 : -1) : d.face;
+        return Math.atan2(sy, side * Math.sqrt(1 - sy * sy));
+      }
+      function steer(d, ix, iy, h) {
+        const mag = Math.hypot(ix, iy), live = mag > 0.06 && d.stun <= 0;
+        const raw = live ? Math.atan2(iy, ix) : d.face > 0 ? 0 : Math.PI;
+        const want = fence(d, raw);
+        const rate = want !== raw ? 4.6 : live ? 2.4 + 2 * Math.min(1, mag) : 2.4;
         let diff = norm(want - d.a);
-        if (Math.abs(diff) > 2.7) { // разворот назад — петлёй: вверх, а если высоко, то вниз
-          const up = d.y > 330 ? -1 : 1;
-          diff = Math.abs(diff) * (Math.cos(d.a) >= 0 ? up : -up);
+        if (Math.abs(diff) > 2.6) { // разворот назад — петлёй: вверх, а если высоко, то вниз
+          const sg = Math.abs(d.w) > 1 ? Math.sign(d.w) : (d.y > 360 ? -1 : 1) * d.face;
+          diff = Math.abs(diff) * sg;
         }
-        d.a = norm(d.a + Math.max(-rate * dt, Math.min(rate * dt, diff)));
-        d.v += Math.sin(d.a) * 330 * dt + (CRUISE - d.v) * 0.75 * dt;
-        d.v = Math.max(100, Math.min(540, d.v));
-        let vx = Math.cos(d.a) * d.v, vy = Math.sin(d.a) * d.v + (d.stall ? 90 : 0);
-        for (const sx of steam) if (Math.abs(wdx(d.x - sx)) < 85 && d.y > 210) {
-          vy -= 175; d.v += (320 - d.v) * 1.4 * dt; d.stall = false;
+        d.w += (clamp(diff * 5, -rate, rate) - d.w) * Math.min(1, 16 * h); // инерция поворота
+        d.a = norm(d.a + d.w * h);
+      }
+      function move(p, ix, iy, h) {
+        const d = p.data;
+        steer(d, ix, iy, h);
+        d.v = clamp(d.v + (Math.sin(d.a) * 250 + (CRUISE - d.v) * 1.1) * h, 200, 520); // вниз разгоняет, вверх тормозит
+        let lift = 0, wind = 0;
+        for (const sx of steam) { const k = 1 - Math.abs(wdx(d.x - sx)) / 105; if (k > 0) lift -= 230 * Math.min(1, k * 2) * clamp((d.y - 210) / 130, 0, 1); }
+        for (const f of fans) if (gust(f)) { const k = clamp((150 - Math.abs(d.y - f.y)) / 40, 0, 1); wind += f.d * 170 * k * (1 - Math.abs(wdx(d.x - f.x)) / 2600); }
+        d.lift += (lift - d.lift) * Math.min(1, 5 * h); d.wind += (wind - d.wind) * Math.min(1, 5 * h);
+        const fade = Math.exp(-4 * h); d.kx *= fade; d.ky *= fade;
+        d.vx = Math.cos(d.a) * d.v + d.wind + d.kx; d.vy = Math.sin(d.a) * d.v + d.lift + d.ky;
+        d.x = (d.x + d.vx * h + W) % W; d.y += d.vy * h;
+        if (d.y < CEIL - 6) { d.y = CEIL - 6; d.ky = Math.max(0, d.ky); }
+        if (d.y > FLOOR - 34) { d.y = FLOOR - 34; d.ky = Math.min(0, d.ky); }
+        for (let k = 0; k < 2; k++) for (const b of bulbs) bulbHit(p, b);
+      }
+      function bulbHit(p, b) {
+        const d = p.data, dx = wdx(d.x - b.x), dy = d.y - b.y, min = 16 + 25 * S;
+        if (Math.abs(dx) >= min || Math.abs(dy) >= min) return;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= min || dist < 0.01) return;
+        const nx = dx / dist, ny = dy / dist;
+        d.x = (b.x + nx * min + W) % W; d.y = b.y + ny * min;
+        const vn = Math.cos(d.a) * nx + Math.sin(d.a) * ny;
+        if (vn >= -0.02) return;
+        d.a = Math.atan2(Math.sin(d.a) - 2 * vn * ny, Math.cos(d.a) - 2 * vn * nx); d.w = 0; // отскок, как мячик
+        d.kx = nx * 150; d.ky = ny * 150; d.v = Math.max(215, d.v * 0.85); d.stun = Math.max(d.stun, 0.16);
+        if (Math.abs(Math.cos(d.a)) > 0.2) d.face = Math.cos(d.a) > 0 ? 1 : -1;
+        if (d.bump <= 0) {
+          d.bump = 0.3; b.sw = 1;
+          G.sfx('ding', { vol: 0.35, pitch: G.rand(0.8, 1.4) }); G.sfx('bump', { vol: 0.3 }); if (p.jelly) p.jelly.poke(nx, ny, 0.9); G.buzz(p, 50);
         }
-        for (const f of fans) if (gust(f) && Math.abs(d.y - f.y) < 130) vx += f.d * 180 * (1 - Math.abs(wdx(d.x - f.x)) / 2600);
-        d.x = (d.x + vx * dt + W) % W;
-        d.y += vy * dt;
-        if (d.y < CEIL - 20) d.y = CEIL - 20;
-        if (d.y > FLOOR - 26) {
-          d.y = FLOOR - 26; d.a = Math.cos(d.a) >= 0 ? -0.7 : Math.PI + 0.7; d.v = Math.max(d.v * 0.85, 240); d.stall = false;
-          G.burst('dust', d.x, FLOOR, { n: 7, power: 0.7 }); G.sfx('bump', { vol: 0.35, pitch: 1.3 }); if (p.jelly) p.jelly.squash(0.8);
-        }
-        for (const b of bulbs) {
-          const dx = d.x - b.x, dy = d.y - b.y, dist = Math.hypot(dx, dy), min = 17 + 24 * S;
-          if (dist < min && dist > 0.01) {
-            d.x = b.x + dx / dist * min; d.y = b.y + dy / dist * min;
-            if (d.stun <= 0) {
-              d.a = Math.atan2(dy, dx); d.v = 240; d.stun = 0.35; b.sw = 1;
-              G.sfx('ding', { vol: 0.35, pitch: G.rand(0.8, 1.4) }); G.sfx('bump', { vol: 0.3 }); if (p.jelly) p.jelly.poke(dx / dist, dy / dist, 0.9); G.buzz(p, 50);
-            }
+      }
+      // самолёты не проходят друг сквозь друга: мягко отскакивают
+      function bumpPlanes() {
+        const min = 56 * S;
+        for (let i = 0; i < G.players.length; i++) for (let j = i + 1; j < G.players.length; j++) {
+          const p = G.players[i], q = G.players[j], a = p.data, b = q.data;
+          if (p.out || q.out || a.down > 0 || b.down > 0 || a.safe > 0 || b.safe > 0 || a.roll > 0 || b.roll > 0) continue;
+          const dx = wdx(b.x - a.x), dy = b.y - a.y, dist = Math.hypot(dx, dy);
+          if (dist >= min) continue;
+          const nx = dist > 0.5 ? dx / dist : 1, ny = dist > 0.5 ? dy / dist : 0, push = (min - dist) / 2;
+          a.x = (a.x - nx * push + W) % W; a.y -= ny * push; b.x = (b.x + nx * push + W) % W; b.y += ny * push;
+          a.kx = -nx * 190; a.ky = -ny * 190; b.kx = nx * 190; b.ky = ny * 190;
+          if (a.bump <= 0 && b.bump <= 0) {
+            a.bump = b.bump = 0.5;
+            G.sfx('bump', { vol: 0.45, pitch: 1.2 }); G.shake(3); G.buzz(p, 60); G.buzz(q, 60);
+            G.burst('stars', (a.x + wdx(b.x - a.x) / 2 + W) % W, (a.y + b.y) / 2, { n: 5, power: 0.6 });
+            if (p.jelly) p.jelly.poke(-nx, -ny, 0.8); if (q.jelly) q.jelly.poke(nx, ny, 0.8);
           }
         }
+      }
+      function fall(p, dt) {
+        const d = p.data;
+        d.down -= dt;
+        if (d.hold > 0) d.hold -= dt; // миг «замерло» после попадания
+        else if (d.y < FLOOR - 26) {
+          d.fy += 850 * dt; d.rot += dt * 11 * (d.fx >= 0 ? 1 : -1);
+          d.x = (d.x + d.fx * dt + W) % W; d.y = Math.min(FLOOR - 26, d.y + d.fy * dt);
+          if (d.y >= FLOOR - 26) { G.burst('dust', d.x, FLOOR, { n: 9, power: 0.8 }); G.sfx('bump', { vol: 0.4 }); if (p.jelly) p.jelly.squash(1); }
+        }
+        if (d.down <= 0) { spawnPlane(p, false); G.burst('ring', d.x, d.y, { color: p.color, radius: 90 }); G.sfx('pop', { vol: 0.4 }); if (p.jelly && p.jelly.spawn) p.jelly.spawn(); }
+      }
+      function fly(p, dt) {
+        const d = p.data;
+        if (d.down > 0) { fall(p, dt); return; }
+        d.safe = Math.max(0, d.safe - dt); d.cd = Math.max(0, d.cd - dt); d.rcd = Math.max(0, d.rcd - dt);
+        d.roll = Math.max(0, d.roll - dt); d.stun = Math.max(0, d.stun - dt); d.bump = Math.max(0, d.bump - dt);
+        d.kick = Math.max(0, d.kick - dt * 7); d.deny = Math.max(0, d.deny - dt);
+        const mute = G.frozen || p.stun > 0;
+        const ix = mute ? 0 : p.inp.x, iy = mute ? 0 : p.inp.y;
+        const k = Math.max(1, Math.ceil(dt * 120 - 0.001)), h = dt / k;
+        for (let i = 0; i < k; i++) move(p, ix, iy, h);
+        // переворот спрайта с запасом, чтобы не мигал на вертикали
+        const c = Math.cos(d.a);
+        if (Math.abs(c) > 0.25) d.face = c > 0 ? 1 : -1;
+        d.flip = d.flip < d.face ? Math.min(d.face, d.flip + dt * 14) : Math.max(d.face, d.flip - dt * 14);
         d.trailT -= dt;
         if (d.trailT <= 0) { d.trailT = 0.045; d.trail.push({ x: d.x - Math.cos(d.a) * 55 * S, y: d.y - Math.sin(d.a) * 55 * S }); if (d.trail.length > 7) d.trail.shift(); }
       }
@@ -310,6 +390,7 @@
           if (p.jelly) p.jelly.update(Math.max(dt, 0.001), { x: 0, y: 0, vx: 0, vy: 0, grounded: true, facing: 1 });
         }
         for (const b of bulbs) if (b.sw > 0) b.sw = Math.max(0, b.sw - dt);
+        for (let i = flashes.length - 1; i >= 0; i--) if ((flashes[i].t += dt) > 0.3) flashes.splice(i, 1);
         for (let i = scraps.length - 1; i >= 0; i--) {
           const q = scraps[i];
           q.t += dt; q.vy += 320 * dt; q.vx *= 1 - dt * 1.5; q.vy *= 1 - dt * 1.5; q.x += q.vx * dt; q.y += q.vy * dt; q.a += dt * 6;
@@ -324,7 +405,7 @@
           if (G.fx) G.fx.floorY = FLOOR;
           G.players.forEach((p) => {
             p.score = 0;
-            Object.assign(p.data, { cd: 0, rcd: 0, kills: 0, got: 0, emoteT: 0, trailT: 0, thinkT: Math.random() * 0.4, aim: 0, tgt: null, _pl: null });
+            Object.assign(p.data, { cd: 0, rcd: 0, deny: 0, kills: 0, got: 0, emoteT: 0, trailT: 0, thinkT: Math.random() * 0.4, tgt: null, err: 0, avoid: 0, avoidA: 0, _pl: null });
             spawnPlane(p, true);
             G.place(p, 0, 0, { r: R });
           });
@@ -334,6 +415,8 @@
 
         idle(dt) {
           clockT += dt; demoT -= dt;
+          // после свистка самолёты не замирают в воздухе: сбитые долетают, остальные кружат над столом
+          if (over) { for (const p of G.players) { if (!p.out) fly(p, dt); } }
           if (demoT <= 0 && G.time === 0) { demoT = 1.2; const p = any(G.players); if (p && p.jelly) p.jelly.squash(0.6); }
           animate(dt);
         },
@@ -351,31 +434,48 @@
 
           for (const p of G.players) {
             const d = p.data;
-            if (!d.down) {
-              if (p.inp.aPressed && d.cd <= 0) fire(p);
-              if (p.inp.bPressed && d.rcd <= 0) {
-                d.roll = 0.6; d.rcd = 3; d.v = Math.min(540, d.v + 110); d.stall = false;
+            if (p.stun > 0) p.stun -= dt;
+            if (p.out) continue;
+            if (d.down <= 0 && !(p.stun > 0)) {
+              // нажатие во время перезарядки не теряется; кнопку можно просто держать
+              if (p.inp.aPressed) d.buf = 0.3;
+              if ((d.buf > 0 || p.inp.a) && d.cd <= 0) fire(p);
+              if (p.inp.bPressed) { d.rbuf = 0.25; if (d.rcd > 0.25) { d.deny = 0.3; if (HUMAN(p)) G.sfx('tick', { vol: 0.25, pitch: 0.6 }); } }
+              if (d.rbuf > 0 && d.rcd <= 0) {
+                d.rbuf = 0; d.roll = 0.6; d.rcd = ROLL_CD; d.v = Math.min(520, d.v + 110);
                 G.sfx('whoosh', { vol: 0.55 }); if (p.jelly) p.jelly.squash(0.6);
               }
-            }
+              d.buf = Math.max(0, d.buf - dt); d.rbuf = Math.max(0, d.rbuf - dt);
+            } else d.buf = d.rbuf = 0;
             fly(p, dt);
-            collect(p);
           }
+          bumpPlanes();
+          for (const p of G.players) {
+            if (p.out) continue;
+            collect(p);
+            p.data.lock = HUMAN(p) && p.data.down <= 0 ? aimAt(p) : null;
+          }
+          const sub = Math.max(1, Math.ceil(dt * 120 - 0.001)), h = dt / sub;
           for (let i = peas.length - 1; i >= 0; i--) {
             const q = peas[i];
-            q.t -= dt; q.vy += 220 * dt;
-            let gone = q.t <= 0 || q.y > FLOOR || q.y < 70;
-            for (let s = 0; s < 2 && !gone; s++) {
-              q.x = (q.x + q.vx * dt * 0.5 + W) % W; q.y += q.vy * dt * 0.5;
+            q.t -= dt;
+            let gone = q.t <= 0;
+            for (let s = 0; s < sub && !gone; s++) {
+              // у людей горошина чуть доворачивает к цели прицела
+              const e = q.tg && q.tg.data;
+              if (e && e.down <= 0 && e.safe <= 0) {
+                const cur = Math.atan2(q.vy, q.vx), to = Math.atan2(e.y - 8 * S - q.y, wdx(e.x - q.x)), diff = norm(to - cur);
+                if (Math.abs(diff) < 1) { const turn = clamp(diff, -2.2 * h, 2.2 * h), c = Math.cos(turn), sn = Math.sin(turn), vx = q.vx; q.vx = vx * c - q.vy * sn; q.vy = vx * sn + q.vy * c; }
+              }
+              q.vy += 220 * h; q.x = (q.x + q.vx * h + W) % W; q.y += q.vy * h;
+              if (q.y > FLOOR || q.y < 70) { gone = true; break; }
               for (const p of G.players) {
                 const d = p.data;
-                if (p === q.by || d.down > 0 || d.safe > 0) continue;
-                if (Math.hypot(wdx(q.x - d.x), q.y - (d.y - 8 * S)) < 35 * S) {
-                  if (d.roll > 0) { if (!q.miss) { q.miss = true; G.popup('Мимо!', d.x, d.y - 50, '#1E9E8F'); } continue; }
-                  shootDown(p, q.by); gone = true; break;
-                }
+                if (p === q.by || p.out || d.down > 0 || d.safe > 0 || !struck(q, d)) continue;
+                if (d.roll > 0) { if (q.miss !== p) { q.miss = p; q.tg = null; G.popup('Мимо!', inX(d.x), d.y - 50, '#1E9E8F'); } continue; }
+                shootDown(p, q.by, q); gone = true; break;
               }
-              for (const b of bulbs) if (!gone && Math.hypot(q.x - b.x, q.y - b.y) < 20) { gone = true; b.sw = 1; G.sfx('ding', { vol: 0.2, pitch: 1.6 }); }
+              for (const b of bulbs) if (!gone && Math.hypot(wdx(q.x - b.x), q.y - b.y) < 22) { gone = true; b.sw = 1; G.sfx('ding', { vol: 0.2, pitch: 1.6 }); }
             }
             if (gone) peas.splice(i, 1);
           }
@@ -400,16 +500,17 @@
             tied.sort((a, b) => b.data.kills - a.data.kills || b.data.got - a.data.got || Math.random() - 0.5);
             G.addScore(tied[0], 1, tied[0].data.x, tied[0].data.y - 70);
           }
-          let lead = null;
-          for (const p of G.players) if (!lead || p.score > lead.score) lead = p;
-          if (lead) {
-            const d = lead.data;
-            if (d.down > 0) spawnPlane(lead, false);
+          let ace = null;
+          for (const p of G.players) if (!ace || p.score > ace.score) ace = p;
+          if (ace) {
+            const d = ace.data;
+            if (d.down > 0) spawnPlane(ace, false);
             d.emote = 'Ас кухни!'; d.emoteT = 9;
-            if (lead.jelly && lead.jelly.celebrate) lead.jelly.celebrate();
+            if (ace.jelly && ace.jelly.celebrate) ace.jelly.celebrate();
             G.burst('confetti', d.x, d.y - 40, { n: 60, power: 1 });
           }
-          peas = [];
+          over = true; peas = [];
+          for (const p of G.players) { p.data.lock = null; p.data.safe = 0; p.data.roll = 0; }
           G.status(''); G.sfx('whistle', { vol: 0.6 }); G.shake(8);
         },
 
@@ -450,12 +551,13 @@
             // вплотную за соперником — не таранить
             if (enemy && dist < 80) a = d.a - 0.8;
           }
-          if (d.y > 670 && Math.sin(a) > -0.2) a = Math.cos(a) >= 0 ? -0.5 : Math.PI + 0.5;
-          if (d.v < 180 && Math.sin(a) < -0.5) a = Math.cos(a) >= 0 ? 0.1 : Math.PI - 0.1;
-          for (const b of bulbs) {
-            const px = d.x + Math.cos(d.a) * d.v * 0.4, py = d.y + Math.sin(d.a) * d.v * 0.4;
-            if (Math.hypot(px - b.x, py - b.y) < 70 && Math.random() < 0.3 + L) { a = d.a + (norm(Math.atan2(b.y - d.y, b.x - d.x) - d.a) > 0 ? -1.2 : 1.2); break; }
+          if (d.y > 690 && Math.sin(a) > -0.2) a = Math.cos(a) >= 0 ? -0.5 : Math.PI + 0.5;
+          d.avoid -= dt;
+          if (d.avoid <= 0) for (const b of bulbs) { // впереди лампочка — отвернуть и держать манёвр, не дёргаться
+            const px = d.x + Math.cos(d.a) * d.v * 0.45, py = d.y + Math.sin(d.a) * d.v * 0.45;
+            if (Math.hypot(wdx(px - b.x), py - b.y) < 80) { d.avoid = Math.random() < 0.35 + L * 0.65 ? 0.35 : -0.35; d.avoidA = d.a + (norm(Math.atan2(b.y - d.y, wdx(b.x - d.x)) - d.a) > 0 ? -1.3 : 1.3); break; }
           }
+          if (d.avoid > 0) a = d.avoidA;
           inp.x = Math.cos(a); inp.y = Math.sin(a);
           // стрелять, когда соперник по курсу
           if (d.cd <= 0) for (const o of G.players) {
@@ -528,23 +630,23 @@
           // самолётики
           G.players.forEach((p, i) => {
             const d = p.data;
-            if (d.x === undefined || !p.jelly) return;
+            if (d.x === undefined || !p.jelly || p.out) return;
             if (d.down <= 0) for (let j = 0; j < d.trail.length; j++) {
               const q = d.trail[j];
               ctx.globalAlpha = (j + 1) / d.trail.length * 0.8; dot(ctx, q.x, q.y, (2 + j * 0.8) * S, p.color);
             }
             ctx.globalAlpha = 1;
             if (d.down > 0 && d.down < 0.35) return;
-            const dir = Math.cos(d.a) >= 0 ? 1 : -1;
-            const xs = [d.x]; if (d.x < 90) xs.push(d.x + W); if (d.x > W - 90) xs.push(d.x - W);
-            const alpha = d.safe > 0 && d.down <= 0 && Math.floor(clockT * 10) % 2 ? 0.5 : 1;
+            const xs = [d.x]; if (d.x < 100) xs.push(d.x + W); if (d.x > W - 100) xs.push(d.x - W);
+            const alive = d.down <= 0, safe = alive && d.safe > 0 && !over;
+            const alpha = safe && Math.floor(clockT * 10) % 2 ? 0.55 : 1;
+            const flip = Math.abs(d.flip) < 0.2 ? (d.flip < 0 ? -0.2 : 0.2) : d.flip;
             for (const x of xs) {
               ctx.save();
-              ctx.translate(x, d.y);
-              if (d.down > 0) ctx.rotate(d.rot);
-              else { ctx.scale(dir, 1); ctx.rotate(Math.atan2(Math.sin(d.a), Math.abs(Math.cos(d.a)))); }
+              ctx.translate(x - (alive ? Math.cos(d.a) * d.kick * 7 : 0), d.y - (alive ? Math.sin(d.a) * d.kick * 7 : 0));
+              if (!alive) { ctx.scale(d.face, 1); ctx.rotate(d.rot); }
+              else { ctx.scale(flip, 1); ctx.rotate(Math.atan2(Math.sin(d.a), Math.cos(d.a) * d.face)); }
               const roll = d.roll > 0 ? Math.cos((0.6 - d.roll) / 0.6 * TAU) : 1;
-              if (d.stall) ctx.rotate(Math.sin(clockT * 26) * 0.09);
               ctx.globalAlpha = alpha;
               ctx.save(); ctx.scale(1, roll);
               ctx.drawImage(sp.back[i], -72 * S, -40 * S, 144 * S, 80 * S);
@@ -558,26 +660,66 @@
               ctx.restore();
               ctx.globalAlpha = 1;
               if (d.roll > 0) { ctx.strokeStyle = '#FFF'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, d.y, 56 * S, clockT * 14, clockT * 14 + 3.6); ctx.stroke(); }
+              if (safe) { // пузырь неуязвимости
+                ctx.setLineDash([14, 12]); ctx.lineDashOffset = -clockT * 40;
+                ctx.beginPath(); ctx.arc(x, d.y - 6 * S, 62 * S, 0, TAU);
+                ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = '#FFF'; ctx.lineWidth = 4; ctx.stroke();
+                ctx.setLineDash([]);
+              }
             }
           });
+          // подсказки людям: куда летит, кого поймал прицел, готова ли бочка
+          if (!over) for (const p of G.players) {
+            const d = p.data;
+            if (!HUMAN(p) || p.out || d.x === undefined || d.down > 0) continue;
+            const ca = Math.cos(d.a), sa = Math.sin(d.a);
+            for (let j = 0; j < 3; j++) {
+              const r = (86 + j * 30) * S, x = (d.x + ca * r + W) % W, y = d.y + sa * r;
+              dot(ctx, x, y, 7.5 - j, INK); dot(ctx, x, y, 4.5 - j, p.color);
+            }
+            if (d.lock && d.lock.data.down <= 0) {
+              const e = d.lock.data, r = 46 * S + Math.sin(clockT * 9) * 3;
+              ctx.save(); ctx.translate(e.x, e.y - 8 * S); ctx.rotate(clockT * 1.5);
+              for (let j = 0; j < 4; j++) {
+                ctx.rotate(TAU / 4);
+                ctx.beginPath(); ctx.arc(0, 0, r, -0.35, 0.35);
+                ctx.strokeStyle = INK; ctx.lineWidth = 10; ctx.stroke(); ctx.strokeStyle = p.color; ctx.lineWidth = 5; ctx.stroke();
+              }
+              ctx.restore();
+            }
+            const bx = d.x + (d.deny > 0 ? Math.sin(d.deny * 60) * 4 : 0), by = d.y + 38 * S, k = 1 - d.rcd / ROLL_CD;
+            dot(ctx, bx, by, 10, INK); dot(ctx, bx, by, 7, k >= 1 ? '#FFD23F' : '#FFF8E7');
+            if (k > 0 && k < 1) { ctx.beginPath(); ctx.moveTo(bx, by); ctx.arc(bx, by, 7, -TAU / 4, -TAU / 4 + TAU * k); ctx.fillStyle = '#9C8FB5'; ctx.fill(); }
+          }
+          for (const f of flashes) { // вспышка попадания
+            const k = f.t / 0.3;
+            ctx.globalAlpha = 1 - k; dot(ctx, f.x, f.y, (26 + 40 * k) * S, '#FFFFFF');
+            ctx.beginPath(); ctx.arc(f.x, f.y, (36 + 70 * k) * S, 0, TAU); ctx.strokeStyle = f.col; ctx.lineWidth = 9 * (1 - k) + 2; ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
           // горошины
           for (const q of peas) {
             ctx.strokeStyle = q.by.color; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); ctx.stroke();
             ctx.beginPath(); ctx.arc(q.x, q.y, 8.5, 0, TAU); paint(ctx, '#8EDB4F', 3.5); dot(ctx, q.x - 2.5, q.y - 2.5, 2.2, '#FFF');
           }
           for (const q of scraps) { ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.a); ctx.fillStyle = q.col; ctx.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.strokeRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); ctx.restore(); }
-          // имена и реплики поверх всего
+          // имена и реплики поверх всего: ярлычки не налезают друг на друга
+          const tags = [], m = ctx.getTransform(), shown = [];
           for (const p of G.players) {
             const d = p.data;
-            if (d.x === undefined || d.down > 0) continue;
-            const x = Math.max(55, Math.min(W - 55, d.x)), y = d.y - 58 * S;
-            G.draw.text(ctx, p.name, x, Math.max(92, y), { size: 21, font: 'hand', color: INK, outline: 6, outlineColor: p.bot ? '#FFF' : '#FFE9A8' });
-            if (d.emoteT > 0) G.draw.text(ctx, d.emote, x, Math.max(116, y - 26), { size: 24, color: '#D7263D', outline: 7, outlineColor: '#FFF' });
-            if (!p.bot && d.rcd <= 0) dot(ctx, d.x, d.y + 36 * S, 5, '#FFD23F');
+            if (d.x === undefined || !p.jelly || p.out || d.down > 0) continue;
+            const x = clamp(d.x, 70, W - 70), top = Math.max(120, d.y - 50 * S);
+            tags.push({ J: p.jelly, m, a: 1, name: p.name, ready: false, cx: x, top, headTop: Math.max(top + 6, d.y - 36 * S), fs: 21, r: R, tilt: -0.05 });
+            shown.push({ p, x, top });
+          }
+          Jelly.drawTags(ctx, tags);
+          for (const q of shown) {
+            const d = q.p.data;
+            if (d.emoteT > 0) G.draw.text(ctx, d.emote, q.x, Math.max(96, q.top - (q.p.jelly._tagUp || 0) - 50), { size: 24, color: '#D7263D', outline: 7, outlineColor: '#FFF' });
           }
         },
 
-        destroy() { peas = []; picks = []; scraps = []; bg = null; sp = null; },
+        destroy() { peas = []; picks = []; scraps = []; flashes = []; bg = null; sp = null; },
       };
     },
   });

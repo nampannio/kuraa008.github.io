@@ -9,6 +9,11 @@
   const DONE_KEY = 'zheleyki-wardrobe-done';
   const HINT_KEY = 'zheleyki-stick-seen';
   const HAND_KEY = 'zheleyki-lefty';
+  // Айфон и айпад (там любой браузер — это Safari): pointer-события он обрывает на двойном тапе, долгом нажатии и щипке,
+  // поэтому касания пульта читаем из touch-событий. ?touch=1 — то же самое для проверки на другом устройстве
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const BY_TOUCH = 'ontouchstart' in window && (IOS || /[?&]touch=1/.test(location.search));
+  const skipPointer = (e) => BY_TOUCH && e.pointerType === 'touch';
   const ROOM_KEY = 'zheleyki-room'; // sessionStorage: в какую комнату уже вошли в этой вкладке
   const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -113,6 +118,16 @@
     if (v === 'ward') { buildWardrobe(); fitPreview(); renderNow(); }
     if (v === 'pad') { renderPad(); layoutStick(); fitLive(); }
     if (v === 'ward' || v === 'pad') lockOn(); else lockOff();
+    if (v !== 'login') { unshift(); setTimeout(unshift, 350); }
+  }
+
+  // айфон после клавиатуры оставляет страницу сдвинутой: рисунок в одном месте, а касания в другом
+  function unshift() {
+    if (S.view === 'login') return;
+    const a = document.activeElement, vv = window.visualViewport;
+    if (a && a.tagName === 'INPUT') a.blur();
+    if (window.scrollX || window.scrollY || (vv && (vv.offsetTop > 0.5 || vv.offsetLeft > 0.5))) window.scrollTo(0, 0);
+    if (S.view === 'pad') layoutStick();
   }
 
   function showMsg(state, sub) {
@@ -1154,7 +1169,7 @@
   /* ---------- ввод: джойстик-капля ---------- */
   // fresh — первое отклонение после касания уходит сразу, без очереди
   const IN = { x: 0, y: 0, sx: 0, sy: 0, last: 0, timer: 0, fresh: true };
-  const SEND_EVERY = 33; // не чаще 30 раз в секунду (SPEC)
+  const SEND_EVERY = 20; // не чаще 50 раз в секунду (SPEC)
   // ox/oy — где палец лёг (центр «шайбы»), fx/fy — смещение пальца от центра, ограниченное ходом
   // cx/cy — тот же центр в координатах окна, чтобы не читать размеры на каждое движение
   const ST = { pid: null, ox: 0, oy: 0, cx: 0, cy: 0, fx: 0, fy: 0, bd: 140, ks: 60, travel: 48, moved: false };
@@ -1238,10 +1253,10 @@
     ST.fx = dx; ST.fy = dy;
     const m = Math.min(1, len / ST.travel);
     // гистерезис: дрожащий на краю мёртвой зоны палец не мигает «стоп / иду»
-    const DEAD = ST.moved ? 0.1 : 0.14;
+    const DEAD = ST.moved ? 0.07 : 0.1;
     ST.moved = m >= DEAD;
     if (m < DEAD) { setStick(0, 0); return; }
-    const mag = Math.max(0, (m - 0.14) / 0.86);
+    const mag = clamp((m - 0.07) / 0.81, 0, 1);   // полный ход чуть раньше края: не нужно тянуть палец до упора
     const k = len ? mag / m : 0;
     setStick(clamp(dx / ST.travel * k, -1, 1), clamp(dy / ST.travel * k, -1, 1));
   }
@@ -1256,28 +1271,9 @@
 
   function bindStick() {
     stick.addEventListener('pointerdown', (e) => {
-      if (ST.pid !== null) return;
+      if (skipPointer(e) || ST.pid !== null) return;
       e.preventDefault();
-      ST.pid = e.pointerId;
-      try { stick.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
-      const r = stick.getBoundingClientRect();
-      const half = ST.bd / 2;
-      ST.ox = Math.min(Math.max(e.clientX - r.left, half), Math.max(half, r.width - half));
-      ST.oy = Math.min(Math.max(e.clientY - r.top, half), Math.max(half, r.height - half));
-      // капля остаётся где была и тянется к пальцу
-      SV.kx += SV.ox - ST.ox;
-      SV.ky += SV.oy - ST.oy;
-      SV.ox = ST.ox; SV.oy = ST.oy;
-      ST.rl = r.left; ST.rt = r.top;
-      ST.cx = r.left + ST.ox; ST.cy = r.top + ST.oy;
-      ST.moved = false;
-      IN.fresh = true;
-      stick.classList.add('is-active');
-      if (!stick.classList.contains('hint-off')) {
-        stick.classList.add('hint-off');
-        lsSet(HINT_KEY, '1');
-      }
-      moveStick(e);
+      startStick(e.pointerId, e);
     });
     // pointerrawupdate (Chrome/Android) приходит сразу, pointermove ждёт следующего кадра
     stick.addEventListener('onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove', (e) => { if (e.pointerId === ST.pid) moveStick(e); });
@@ -1285,6 +1281,93 @@
     stick.addEventListener('pointerup', up);
     stick.addEventListener('pointercancel', up);
     stick.addEventListener('lostpointercapture', up);
+  }
+
+  // e — событие или касание: нужны только clientX/clientY
+  function startStick(id, e) {
+    ST.pid = id;
+    try { if (typeof id === 'number') stick.setPointerCapture(id); } catch (err) { /* не критично */ }
+    const r = stick.getBoundingClientRect();
+    const half = ST.bd / 2;
+    ST.ox = Math.min(Math.max(e.clientX - r.left, half), Math.max(half, r.width - half));
+    ST.oy = Math.min(Math.max(e.clientY - r.top, half), Math.max(half, r.height - half));
+    // капля остаётся где была и тянется к пальцу
+    SV.kx += SV.ox - ST.ox;
+    SV.ky += SV.oy - ST.oy;
+    SV.ox = ST.ox; SV.oy = ST.oy;
+    ST.rl = r.left; ST.rt = r.top;
+    ST.cx = r.left + ST.ox; ST.cy = r.top + ST.oy;
+    ST.moved = false;
+    IN.fresh = true;
+    stick.classList.add('is-active');
+    if (!stick.classList.contains('hint-off')) {
+      stick.classList.add('hint-off');
+      lsSet(HINT_KEY, '1');
+    }
+    moveStick(e);
+  }
+
+  /* Всё поле пульта рабочее: касание достаётся тому, что ближе, — джойстику или кнопке. Мимо попасть нельзя. */
+  function zoneAt(x, y) {
+    if (noControls() || S.pause || S.result) return '';
+    const r = stick.getBoundingClientRect();
+    const d = { stick: r.width ? Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) : 1e9, jump: held.jump.dist(x, y), push: held.push.dist(x, y) };
+    const z = Object.keys(d).sort((a, b) => d[a] - d[b])[0];
+    return d[z] < 1e9 ? z : '';
+  }
+
+  /* ---------- касания на айфоне ---------- */
+  function bindTouch() {
+    const own = new Map();   // палец → что он держит
+    let lockAt = -1e9;
+    const id = (t) => 't' + t.identifier;
+    function begin(t, z) {
+      for (const [k, v] of own) if (v === z) own.delete(k);   // новый палец важнее старого
+      own.set(id(t), z);
+      if (z === 'stick') startStick(id(t), t);
+      else { if (held[z].down()) held[z].release(); held[z].take(id(t)); }
+    }
+    function finish(k) {
+      const z = own.get(k);
+      if (!z) return;
+      own.delete(k);
+      if (z === 'stick') { if (ST.pid === k) endStick(); } else held[z].release(k);
+    }
+    $('play').addEventListener('touchstart', (e) => {
+      let mine = false;
+      for (const t of e.changedTouches) {
+        const el0 = t.target;
+        if (el0.closest('#emotes, #vote, #result, #pausebox, #watch, #b-hand')) continue;   // там обычные кнопки
+        const z = zoneAt(t.clientX, t.clientY);
+        if (!z) continue;
+        mine = true;
+        begin(t, z);
+      }
+      if (mine && e.cancelable) e.preventDefault();   // без лупы, выделения, двойного тапа и свайпа «назад»
+      if (!wake && performance.now() - lockAt > 10000) { lockAt = performance.now(); lockOn(); }
+    }, { passive: false });
+    $('v-pad').addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        const z = own.get(id(t));
+        if (z === 'stick') moveStick(t);
+        else if (z && $('v-pad').dataset.layout !== 'mash') {
+          const o = z === 'jump' ? 'push' : 'jump';
+          if (!held[o].down() && held[o].over(t.clientX, t.clientY)) { finish(id(t)); begin(t, o); }
+        }
+      }
+    }, { passive: true });
+    const end = (e) => {
+      for (const t of e.changedTouches) finish(id(t));
+      const live = new Set([...e.touches].map(id));   // событие про какой-то палец потерялось — не держим за него
+      for (const k of [...own.keys()]) if (!live.has(k)) finish(k);
+    };
+    document.addEventListener('touchend', end, { passive: true });
+    document.addEventListener('touchcancel', end, { passive: true });
+    // свайп от края экрана в Safari листает назад и выкидывает из игры
+    $('v-pad').addEventListener('touchstart', (e) => {
+      const x = e.changedTouches[0].clientX;
+      if ((x < 24 || x > window.innerWidth - 24) && e.cancelable && !e.target.closest('button')) e.preventDefault();
+    }, { passive: false });
   }
 
   function ell(ctx, x, y, rx, ry, ang) {
@@ -1417,6 +1500,7 @@
     }
     btn.addEventListener('animationend', () => btn.classList.remove('is-spring'));
     btn.addEventListener('pointerdown', (e) => {
+      if (skipPointer(e)) return;
       e.preventDefault();
       if (pid !== null) return;
       take(e.pointerId);
@@ -1434,7 +1518,7 @@
     btn.addEventListener('lostpointercapture', (e) => release(e.pointerId));
     function take(id) {
       if (pid !== null) return;
-      try { btn.setPointerCapture(id); } catch (err) { /* не критично */ }
+      try { if (typeof id === 'number') btn.setPointerCapture(id); } catch (err) { /* не критично */ }
       press(id);
     }
     const box = () => btn.getBoundingClientRect();
@@ -1502,11 +1586,13 @@
     if (lsGet(HINT_KEY)) stick.classList.add('hint-off');
 
     // первое касание — разбудить звук
-    const unlock = () => {
+    const unlock = (e) => {
       try { if (window.SFX) window.SFX.unlock(); } catch (e) { /* без звука */ }
-      document.removeEventListener('pointerdown', unlock, true);
-      document.removeEventListener('keydown', unlock, true);
+      if (e.type === 'pointerdown') return;   // Safari разрешает звук только когда палец отпущен
+      ['pointerdown', 'touchend', 'pointerup', 'keydown'].forEach((n) => document.removeEventListener(n, unlock, true));
     };
+    document.addEventListener('touchend', unlock, true);
+    document.addEventListener('pointerup', unlock, true);
     document.addEventListener('pointerdown', unlock, true);
     document.addEventListener('keydown', unlock, true);
 
@@ -1597,14 +1683,16 @@
     bindStick();
     bindBtn($('b-jump'), 'jump', liveJump, 14);
     bindBtn($('b-push'), 'push', livePush, 22);
+    if (BY_TOUCH) bindTouch();
     layoutStick();
-    // промахнулся мимо кнопки — нажимается ближайшая
+    // промахнулся — срабатывает ближайшее
     $('play').addEventListener('pointerdown', (e) => {
-      if ((e.target !== $('play') && e.target !== $('btns')) || noControls() || S.pause) return;
-      const a = held.jump.dist(e.clientX, e.clientY), b = held.push.dist(e.clientX, e.clientY);
-      if (Math.min(a, b) > 46) return;
+      if (skipPointer(e) || (e.target !== $('play') && e.target !== $('btns'))) return;
+      const z = zoneAt(e.clientX, e.clientY);
+      if (!z) return;
       e.preventDefault();
-      (a <= b ? held.jump : held.push).take(e.pointerId);
+      if (z !== 'stick') held[z].take(e.pointerId);
+      else if (ST.pid === null) startStick(e.pointerId, e);
     });
     // для левшей: джойстик справа, кнопки слева
     const hand = (on) => { $('v-pad').classList.toggle('is-lefty', on); $('b-hand').setAttribute('aria-pressed', on ? 'true' : 'false'); layoutStick(); };
@@ -1628,6 +1716,7 @@
     window.addEventListener('pagehide', releaseInput);
     window.addEventListener('pageshow', (e) => { if (e.persisted) wakeLink(); });
     window.addEventListener('online', wakeLink);
+    if (window.visualViewport) ['resize', 'scroll'].forEach((n) => window.visualViewport.addEventListener(n, unshift));
     // поворот телефона: кнопки уезжают из-под пальца — отпускаем
     if (window.matchMedia) {
       const turn = window.matchMedia('(orientation: portrait)');

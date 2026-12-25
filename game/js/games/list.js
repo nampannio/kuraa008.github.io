@@ -31,6 +31,8 @@
     'magnet',     // Магниты на холодильнике
     'dig',        // Раскопки в торте
     'planes',     // Салфетные самолётики
+    'flip',       // Вверх тормашками
+    'pool',       // Желейный бильярд
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

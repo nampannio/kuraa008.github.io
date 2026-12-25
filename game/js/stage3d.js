@@ -8,7 +8,7 @@
 
   /* ---------- качество ----------
      auto — разрешение 3D само подстраивается под видеокарту, high — всегда полное, low — всегда быстрое. */
-  const KEY = 'zheleyki-3dscale', MIN = 0.55, TARGET = 10.5;   // мс видеокарты на 3D; остальное — 2D-слой и браузер
+  const KEY = 'zheleyki-3dscale', MIN = 0.55, TARGET = 9;   // мс видеокарты на 3D; остальное — 2D-слой и браузер
   let auto = 1;
   try { const v = parseFloat(localStorage.getItem(KEY)); if (v >= MIN && v <= 1) auto = v; } catch (e) {}
   const wanted = () => (S3.quality === 'high' ? 1 : S3.quality === 'low' ? 0.6 : auto);
@@ -45,6 +45,7 @@
       r.toneMapping = THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = 1.05;
       r.setClearColor(0xFFE9C7, 1);
+      r.debug.checkShaderErrors = false;   // проверка ошибок «краски» останавливает кадр, пока видеокарта её не соберёт
       r.shadowMap.autoUpdate = false;   // тени обновляем через кадр — см. render
       S3.renderer = r;
       S3.canvas = c;
@@ -82,6 +83,8 @@
      Меряем время видеокарты (EXT_disjoint_timer_query). Если браузер его не даёт — смотрим на интервал кадров:
      пробуем шаг вниз или вверх и проверяем, что вышло. Не помог шаг вниз (телевизор 50 Гц, медленный процессор) —
      возвращаемся и вниз больше не идём; не вышел шаг вверх — возвращаемся и две минуты не пробуем. */
+  const EVERY = 6;   // спрашивать время у видеокарты каждый кадр нельзя: сам вопрос задерживает кадр
+  let asked = 0;
   let ext = null, extTried = false, query = null, qBusy = false, samples = [], gaps = [], lastT = 0, lastChange = 0, upVotes = 0;
   let probe = null, noDown = false, noUpUntil = 0, smoothMs = 21;   // до 21 мс считаем плавным: телевизор 50 Гц — это 20
   function resetTune(now) { samples = []; gaps = []; upVotes = 0; probe = null; lastChange = now; }
@@ -98,7 +101,7 @@
     gaps.push(gap); if (gaps.length > 60) gaps.shift();
     if (S3.quality !== 'auto' || now - lastChange < 900) return;
     if (ext) {
-      if (samples.length < 20) return;
+      if (samples.length < 9) return;
       const ms = S3.gpuMs = median(samples); samples = [];
       const v = auto * Math.sqrt(TARGET / Math.max(0.5, ms));
       if (ms > TARGET * 1.15 && auto > MIN) setAuto(Math.min(v, auto - 0.05), now);
@@ -121,7 +124,7 @@
   }
   function beginQuery(gl) {
     if (!extTried) { extTried = true; try { ext = S3.renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null; } catch (e) { ext = null; } }
-    if (!ext || S3.quality !== 'auto') return false;
+    if (!ext || S3.quality !== 'auto' || ++asked % EVERY) return false;
     if (qBusy) {
       if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return false;
       qBusy = false;
@@ -155,6 +158,25 @@
   const kept = new Set();
   function keep() { for (const p of S3.renderer.info.programs) if (!kept.has(p)) { kept.add(p); p.usedTimes++; } }
 
+  /* Предметы, которые появятся посреди раунда (брызги, бонусы, вспышки), показываем видеокарте заранее, один раз
+     и за шторкой: иначе в момент появления она собирает краски и загружает сетки, а кадр замирает на 50–150 мс. */
+  function warm(scene, camera) {
+    const back = [];
+    scene.traverse((o) => {
+      if (o.isLight) return;
+      const m = { o, v: o.visible, c: o.frustumCulled, n: o.isInstancedMesh ? o.count : -1 };
+      if (o.visible && !o.frustumCulled && m.n !== 0) return;
+      let lit = false;
+      if (!o.visible) o.traverse((k) => { if (k.isLight) lit = true; });   // спрятанная лампа меняет все краски — не будим
+      if (lit) return;
+      back.push(m); o.visible = true; o.frustumCulled = false;
+      if (m.n === 0) o.count = 1;
+    });
+    try { S3.renderer.shadowMap.needsUpdate = true; S3.renderer.render(scene, camera); }
+    finally { for (const m of back) { m.o.visible = m.v; m.o.frustumCulled = m.c; if (m.n === 0) m.o.count = 0; } }
+  }
+  S3.warm = warm;
+
   let frame = 0, lastScene = null;
   S3.render = function (scene, camera) {
     if (!S3.ok || !scene || !camera) return;
@@ -163,6 +185,7 @@
       if (Math.abs(camera.aspect - a) > 1e-3) { camera.aspect = a; camera.updateProjectionMatrix(); }
     }
     if (!scene.userData.ordered) { scene.userData.ordered = true; try { orderScene(scene); } catch (e) { console.warn(e); } }
+    if (!scene.userData.warmed) { scene.userData.warmed = true; try { warm(scene, camera); } catch (e) { console.warn(e); } }
     tune(performance.now());
     const gl = S3.renderer.getContext(), q = beginQuery(gl);
     // тень через кадр: глазу незаметно, а видеокарте заметно легче

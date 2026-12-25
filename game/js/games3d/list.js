@@ -11,6 +11,9 @@
     'sugar',     // Кубики сахара
     'sink',      // Битва в раковине
     'dough',     // Ком из теста
+    'hill',      // Царь блинной горы
+    'volley',    // Зефирный волейбол
+    'dive',      // Прыжок с полки
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';
