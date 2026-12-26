@@ -109,25 +109,23 @@
 
   // ---------------- звук ----------------
   const sfx = window.SFX || { play() {}, unlock() {}, music() {}, volume: 0, muted: true };
-  let soundOn = false;
 
   function play(name, opts) { try { sfx.play(name, opts); } catch (e) {} }
 
   function applySound() {
     sfx.volume = settings.sfx;
     sfx.muted = settings.sfx === 0;
-    if (soundOn) try { sfx.music(!!settings.music, tune(musicTrack)); } catch (e) {}
+    try { sfx.music(!!settings.music, tune(musicTrack)); } catch (e) {}
   }
 
   function unlockSound() {
-    if (soundOn) return;
-    soundOn = true;
-    try { sfx.unlock(); } catch (e) {}
-    applySound();
+    if (sfx.state !== 'running') try { sfx.unlock(); } catch (e) {}
     $('sound-hint').hidden = true;
   }
+  sfx.onstate = (s) => { $('sound-hint').hidden = s === 'running'; };
   $('sound-hint').addEventListener('click', unlockSound);
-  window.addEventListener('pointerdown', unlockSound);
+  // любое нажатие — кнопка, клавиша, касание — будит звук, если браузер его придержал или усыпил
+  for (const ev of ['pointerdown', 'pointerup', 'keydown', 'touchend']) window.addEventListener(ev, unlockSound, { capture: true, passive: true });
 
   // ---------------- мир ----------------
   const hasPhys = !!window.PHYS;
@@ -376,11 +374,25 @@
   }) : null;
 
   let musicTrack = 'menu';
+  // у каждого вида игр своя мелодия: темнота, командные, 3D, а обычные чередуются
+  function gameTune() {
+    const d = party && party.def;
+    if (!d) return 'game';
+    if (d.id === 'blind' || d.id === 'ghost') return 'dark';
+    if (d.team || /команд/i.test(d.goal || '')) return 'march';
+    if (d.dim === '3d') return 'arena';
+    return party.round % 2 ? 'hop' : 'game';
+  }
+  let rush = false;
+  function rushMusic() {   // последние 10 секунд раунда музыка торопит
+    const on = !!(party && party.active && party.phase === 'play' && party.G && party.G.left < 10);
+    if (on !== rush) { rush = on; try { if (sfx.rush) sfx.rush(on); } catch (e) {} }
+  }
   function musicFor(phase) {
-    const track = phase === 'final' ? 'final' : (phase === 'intro' || phase === 'play' || phase === 'results') ? 'game' : 'menu';
+    const track = phase === 'final' ? 'final' : (phase === 'intro' || phase === 'play' || phase === 'results') ? gameTune() : 'menu';
     if (track === musicTrack) return;
     musicTrack = track;
-    if (soundOn && settings.music) try { sfx.music(true, tune(track)); } catch (e) {}
+    if (settings.music) try { sfx.music(true, tune(track)); } catch (e) {}
   }
 
   // ---------------- связь ----------------
@@ -1258,6 +1270,7 @@
 
   function update(dt) {
     time += dt;
+    rushMusic();
     if (party && party.active) {
       if (!paused) party.update(dt);
       shake = Math.max(0, shake - dt * 30);
@@ -1725,6 +1738,7 @@
   applyLang();
   applySeason();
   applySound();
+  try { sfx.unlock(); } catch (e) {}   // если браузер разрешает, мелодия заиграет без единого нажатия
   applyGfx();
   syncDemos();
   renderMenu();

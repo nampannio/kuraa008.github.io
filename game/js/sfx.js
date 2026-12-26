@@ -46,6 +46,12 @@
     if (!AC) return false;
     try { ctx = new AC(); } catch (e) { return false; }
 
+    // resume() срабатывает не сразу: мелодия стартует, когда звук действительно ожил
+    ctx.onstatechange = function () {
+      if (ctx.state === 'running' && _musicOn) startMusic();
+      if (window.SFX && SFX.onstate) SFX.onstate(ctx.state);
+    };
+
     master = ctx.createGain();
     master.gain.value = effVol();
     // компрессор-лимитер на выходе: без клиппинга при куче звуков + музыка
@@ -432,7 +438,9 @@
     Am: { r: 9, t: [0, 4, 9] },
     F:  { r: 5, t: [0, 5, 9] },
     G:  { r: 7, t: [2, 7, 11] },
-    Em: { r: 4, t: [-1, 4, 7] }
+    Em: { r: 4, t: [-1, 4, 7] },
+    Dm: { r: 2, t: [2, 5, 9] },
+    E:  { r: 4, t: [-1, 4, 8] }
   };
 
   // --- хук меню: «E G E D C ...» ---
@@ -514,7 +522,47 @@
       bars: line(['G', B7], ['G', B8], false).concat(line(['G', B15], ['C', B16], true), verse) };
   }
 
-  var TRACKS = { menu: menuTrack(), game: gameTrack(), final: finalTrack(), ny: nyTrack() };
+  // короткая запись тактов: [аккорд, мелодия]; вторая половина звучит с колокольчиками, последний такт — сбивка
+  function tune(o, list) {
+    var n = list.length;
+    o.bars = list.map(function (b, i) { return { ch: b[0], mel: b[1], d: i === n - 1 ? 'fill' : (o.beat || 'full'), dbl: i >= n / 2, sparse: !!o.sparse }; });
+    return o;
+  }
+
+  // --- «hop»: 2D-игры через одну, вприпрыжку ---
+  function hopTrack() {
+    var F = [[0,21,1],[3,17,1],[6,21,2],[8,24,2],[12,21,3]], C = [[0,19,1],[3,16,1],[6,19,2],[8,24,2],[12,19,3]],
+      G = [[0,19,1],[3,14,1],[6,17,2],[8,23,2],[12,19,3]], C2 = [[0,16,1],[3,12,1],[6,16,2],[8,19,6]], Am = [[0,21,1],[3,16,1],[6,21,2],[8,24,2],[12,16,3]];
+    return tune({ bpm: 128, swing: 0.16, kick: [0, 8, 10], clap: [4, 12], hat: [2, 6, 10, 14], bassLvl: 1 },
+      [['F', F], ['C', C], ['G', G], ['C', C2], ['F', F], ['Am', Am], ['G', G], ['C', [[0,24,2],[4,19,2],[8,16,1],[10,19,1],[12,24,3]]]]);
+  }
+
+  // --- «arena»: 3D-игры, напористо, в миноре ---
+  function arenaTrack() {
+    var Am = [[0,21,2],[3,21,1],[6,24,2],[8,21,2],[11,19,1],[12,16,3]], F = [[0,21,2],[3,21,1],[6,24,2],[8,26,2],[11,24,1],[12,21,3]],
+      C = [[0,19,2],[3,19,1],[6,24,2],[8,23,2],[11,24,1],[12,19,3]], G = [[0,19,2],[3,19,1],[6,23,2],[8,26,2],[11,23,1],[12,19,3]];
+    return tune({ bpm: 134, swing: 0, kick: [0, 4, 8, 12, 14], clap: [4, 12], hat: [2, 6, 10, 14], bassLvl: 1.1 },
+      [['Am', Am], ['F', F], ['C', C], ['G', G], ['Am', Am], ['F', F], ['C', C], ['G', G_FILL]]);
+  }
+
+  // --- «march»: командные игры ---
+  function marchTrack() {
+    var C = [[0,12,2],[3,12,1],[4,16,2],[6,19,2],[8,24,4],[12,19,3]], C2 = [[0,24,2],[3,23,1],[4,21,2],[6,19,2],[8,16,6]],
+      F = [[0,17,2],[3,17,1],[4,21,2],[6,24,2],[8,21,4],[12,17,3]], G = [[0,14,2],[3,16,1],[4,17,2],[6,19,2],[8,23,6]],
+      Am = [[0,21,2],[3,19,1],[4,16,2],[6,12,2],[8,9,4],[12,12,3]], G2 = [[0,14,2],[4,19,2],[8,23,2],[12,26,3]];
+    return tune({ bpm: 120, swing: 0, kick: [0, 8], clap: [4, 7, 12], hat: [2, 6, 10, 14], bassLvl: 1.05 },
+      [['C', C], ['C', C2], ['F', F], ['G', G], ['C', C], ['Am', Am], ['G', G2], ['C', [[0,24,8]]]]);
+  }
+
+  // --- «dark»: игры в темноте, на цыпочках ---
+  function darkTrack() {
+    var A = [[0,9,1],[2,12,1],[4,16,2],[8,15,1],[10,16,1],[12,12,2]], A2 = [[0,9,1],[2,12,1],[4,16,2],[8,17,2],[12,16,3]],
+      D = [[0,14,1],[2,17,1],[4,21,2],[8,20,1],[10,21,1],[12,17,2]], E = [[0,16,1],[2,20,1],[4,23,2],[8,20,2],[12,16,3]];
+    return tune({ bpm: 108, swing: 0.12, kick: [0], clap: [], hat: [4, 12], bassLvl: 0.9, beat: 'brk', sparse: true },
+      [['Am', A], ['Am', A2], ['Dm', D], ['E', E], ['Am', A], ['Dm', D], ['E', E], ['Am', [[0,21,2],[4,16,2],[8,9,6]]]]);
+  }
+
+  var TRACKS = { hop: hopTrack(), arena: arenaTrack(), march: marchTrack(), dark: darkTrack(), menu: menuTrack(), game: gameTrack(), final: finalTrack(), ny: nyTrack() };
 
   // ---- голоса ----
   function mKick(dest, t, v) {
@@ -637,7 +685,8 @@
   var _track = 'menu';
   var XFADE = 0.5;
 
-  function stepDurOf(tr) { return 60 / tr.bpm / 4; }
+  var rushK = 1;                                       // последние секунды раунда — быстрее
+  function stepDurOf(tr) { return 60 / (tr.bpm * rushK) / 4; }
 
   function schedulePlayer(p) {
     var now = ctx.currentTime;
@@ -716,6 +765,8 @@
     music: music,
     tracks: Object.keys(TRACKS),
     names: Object.keys(SOUNDS),
+    onstate: null,                                       // (state) => — звук ожил или уснул
+    rush: function (on) { rushK = on ? 1.2 : 1; },       // поторопить музыку
     get state() { return ctx ? ctx.state : 'none'; },    // для отладки: none / suspended / running
     get volume() { return _volume; },
     set volume(v) {
