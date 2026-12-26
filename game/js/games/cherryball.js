@@ -448,7 +448,8 @@ ZH.registerGame({
         ctx.save();
         ctx.translate(cx, y); ctx.rotate(t === 0 ? -0.03 : 0.03);
         G.draw.panel(ctx, -130, -40, 260, 80, { r: 18, fill: T.color, lw: 4 });
-        G.draw.text(ctx, T.name, -20, 0, { size: 26, font: 'hand', color: '#FFFFFF' });
+        ctx.font = '26px Pangolin, cursive';
+        G.draw.text(ctx, T.name, -34, 0, { size: Math.min(26, 26 * 168 / ctx.measureText(T.name).width), font: 'hand', color: '#FFFFFF' });
         ctx.beginPath(); ctx.arc(88, 0, 30, 0, Math.PI * 2); ctx.fillStyle = '#FFF8E7'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = G.INK; ctx.stroke();
         G.draw.text(ctx, String(score[t]), 88, 2, { size: 36 * (goalShow && goalShow.team === t && goalShow.t < 0.5 ? 1.35 - goalShow.t * 0.7 : 1) });
         ctx.restore();

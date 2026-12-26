@@ -790,6 +790,7 @@
       }
 
       /* ---------------- общий шаг ---------------- */
+      function platDepth(pl) { return pl.hw + 0.1; }
       function camTargets() {
         var list = [];
         for (var i = 0; i < G.players.length; i++) {
@@ -895,7 +896,7 @@
           p = G.players[i]; d = p.data; b = d.b; if (!b) continue;
           var J = d.J;
           var ground = d.ko ? FLOOR : (b.grounded ? b.groundY : surfaceBelow(b.x, b.y - b.r, false));
-          J.update(dt, { x: b.x, y: b.y - b.r, z: 0, vx: b.vx, vy: b.vy, vz: 0, grounded: b.grounded, facing: faceAngle(d.dir), ground: ground == null ? FLOOR : ground });
+          J.update(dt, { x: b.x, y: b.y - b.r, z: d.ko ? 0 : K.passZ(d, b, plats, dt, platDepth), vx: b.vx, vy: b.vy, vz: 0, grounded: b.grounded, facing: faceAngle(d.dir), ground: ground == null ? FLOOR : ground });
           J.group.visible = !(d.inv > 0 && live && (G.time * 12 | 0) % 2 === 1);
           if (d.pinPivot && d.pin > 0) {
             var sw = -0.35;

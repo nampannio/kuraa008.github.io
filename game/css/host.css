@@ -444,3 +444,11 @@ body.is-paused::before {
 #card.setup .is-nav, #card.setup button:focus-visible { outline: 4px solid var(--mint); outline-offset: 3px; }
 @media (max-width: 1100px) { .st-modes, .st-rows { grid-template-columns: 1fr; } #card.setup { padding-left: 50px; } }
 @media (prefers-reduced-motion: reduce) { #card.setup { animation: none; } }
+
+/* ---------- язык ---------- */
+#lang { position: fixed; left: 0; top: 0; display: flex; gap: 4px; padding: 4px; background: var(--paper); transform-origin: 0 0; }
+#lang::before { display: none; }
+#lang button { padding: 2px 10px 4px; border: 0; border-radius: 6px; background: none; color: var(--plum); font: 19px/1.2 Pangolin, cursive; cursor: pointer; }
+#lang button:hover { background: #FFE9A8; }
+#lang button[aria-pressed="true"] { background: #8EDB4F; }
+body[data-screen="game"] #lang { display: none; }

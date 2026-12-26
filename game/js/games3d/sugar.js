@@ -275,9 +275,17 @@
           }
           for (j = 0; j < bases.length; j++) for (k = 0; k < bases[j].towers.length; k++) {
             var t = bases[j].towers[k]; if (!t.cubes.length || b.y - JR > t.cubes.length * CS) continue;
-            var tx = b.x - t.x, tz = b.z - t.z, tl = Math.hypot(tx, tz), min = 0.6 + JR * 0.7;
+            var tx = b.x - t.x, tz = b.z - t.z, tl = Math.hypot(tx, tz), min = CS * 0.6 + JR * 0.95;
             if (tl >= min || tl < 1e-6) continue;
             b.x = t.x + tx / tl * min; b.z = t.z + tz / tl * min;
+          }
+          // рассыпанные кубики отодвигаются телом, а не проходят сквозь желейку
+          for (j = 0; j < cubes.length; j++) {
+            var lc = cubes[j]; if (lc.state !== 'loose' || b.y - JR > CS) continue;
+            var lx = lc.x - b.x, lz = lc.z - b.z, ll = Math.hypot(lx, lz), need = JR * 0.95 + CS * 0.55;
+            if (ll >= need) continue;
+            if (ll < 1e-4) { lx = Math.sin(b.facing); lz = Math.cos(b.facing); ll = 1; }
+            lc.x = clamp(b.x + lx / ll * need, -HX + 0.8, HX - 0.8); lc.z = clamp(b.z + lz / ll * need, -HZ + 0.8, HZ - 0.8);
           }
         }
       }

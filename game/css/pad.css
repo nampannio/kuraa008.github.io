@@ -1226,6 +1226,8 @@ canvas:focus-visible {
 
 /* буква кнопки: правила игр говорят «А» и «Б» */
 #btns .magnet { position: relative; }
+/* надпись чуть ниже середины: кружок с буквой её не закрывает */
+#btns .magnet[data-key]:not([data-key=""]) { padding-top: 26px; }
 #btns .magnet[data-key]:not([data-key=""])::after {
   content: attr(data-key); position: absolute; left: 12px; top: 12px; width: 34px; height: 34px;
   display: grid; place-items: center; font: 400 18px/1 "Dela Gothic One", sans-serif; text-shadow: none;
@@ -1282,15 +1284,20 @@ canvas:focus-visible {
 /* ---------- для левшей и смена сторон ---------- */
 #v-pad.is-lefty #play { flex-direction: row-reverse; }
 #b-hand {
-  position: absolute; left: 50%; bottom: max(4px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3;
+  position: absolute; left: calc(50% - 44px); bottom: max(4px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3;
   padding: 3px 12px 5px; border: 2px solid var(--plum); border-radius: 12px; background: var(--butter); color: var(--plum);
   font: 16px/1.2 Pangolin, cursive; white-space: nowrap; touch-action: manipulation;
 }
 #b-hand i { font-style: normal; }
-#v-pad[data-mode="game"] #b-hand, #v-pad.is-paused #b-hand { display: none; }
+#b-lang { position: absolute; left: calc(50% + 52px); bottom: max(4px, env(safe-area-inset-bottom)); z-index: 3; }
+.b-lang { align-self: center; padding: 3px 12px 5px; border: 2px solid var(--plum); border-radius: 12px; background: #FFF; color: var(--plum); font: 16px/1.2 Pangolin, cursive; white-space: nowrap; touch-action: manipulation; }
+#v-login .b-lang { padding: 7px 18px 9px; font-size: 19px; }
+#v-pad[data-mode="game"] :is(#b-hand, #b-lang), #v-pad.is-paused :is(#b-hand, #b-lang) { display: none; }
 #v-pad[data-mode="lobby"] #play { padding-bottom: max(50px, calc(env(safe-area-inset-bottom) + 48px)); }
 /* вертикально джойстик крупнее: под большой палец */
 @media (orientation: portrait) {
   #v-pad:not([data-layout="stick"]) #stick { flex-grow: 1.45; }
   #v-pad:not([data-layout="tap"]):not([data-layout="mash"]) #btns .magnet { font-size: clamp(15px, calc((40.8vw - 35px) / (var(--n, 6) * 0.77)), 30px); }
 }
+/* на заставке кнопки низкие: кружок с буквой меньше и в самом углу */
+#v-pad:has(#ginfo[data-phase="intro"]) #btns .magnet[data-key]:not([data-key=""])::after { width: 26px; height: 26px; font-size: 14px; left: 6px; top: 5px; }

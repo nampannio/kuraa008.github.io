@@ -312,7 +312,16 @@
     $('v-pad').classList.toggle('is-paused', on);
   }
 
+  // язык: свой выбор на телефоне важнее, иначе — как на большом экране
+  function setLang(l) {
+    LANG.set(l);
+    document.querySelectorAll('.b-lang').forEach((b) => { b.textContent = LANG.lang === 'kk' ? 'Русский' : 'Қазақша'; });
+  }
+
   function applyScreen(msg) {
+    const hl = msg.settings && msg.settings.lang;
+    if (Array.isArray(msg.names)) msg.names.forEach(LANG.name);   // имена игроков не переводятся
+    if (hl) { lsSet('zheleyki-lang-host', hl); if (!lsGet('zheleyki-lang')) setLang(hl); }
     if ('s' in msg) {
       S.screen = msg.s;
       if (S.screen !== 'game') { S.pad = null; setResult(null); if (S.skin) { S.skin = null; syncLive(); } }
@@ -334,7 +343,7 @@
     if (!name) { loginError('Напиши, как тебя зовут', 'in-name'); return; }
     $('login-err').textContent = '';
     if (!lsGet(DONE_KEY) && !S.profile.name) S.look = randomLook();
-    S.profile.name = name;
+    S.profile.name = name; LANG.name(name);
     S.profile.look = S.look;
     window.NET.saveProfile(S.profile);
     connect(code);
@@ -994,7 +1003,7 @@
     $('b-jump').textContent = rdy ? 'Готов' : (game && p.a) || 'Прыжок';
     $('b-push').textContent = (game && p.b) || 'Толчок';
     // длинные слова мельче, чтобы не вылезали за кнопку (css: --n)
-    for (const id of ['b-jump', 'b-push']) $(id).style.setProperty('--n', Math.max(6, ...$(id).textContent.split(/[\s/]+/).map((w) => w.length)));
+    for (const id of ['b-jump', 'b-push']) $(id).style.setProperty('--n', Math.max(6, ...LANG.t($(id).textContent).split(/[\s/]+/).map((w) => w.length)));
     // буква на кнопке: правила говорят «А» и «Б»
     for (const [id, k] of [['b-jump', 'А'], ['b-push', 'Б']]) $(id).dataset.key = game && $(id).textContent.trim().length > 1 ? k : '';
 
@@ -1337,7 +1346,7 @@
       let mine = false;
       for (const t of e.changedTouches) {
         const el0 = t.target;
-        if (el0.closest('#emotes, #vote, #result, #pausebox, #watch, #b-hand')) continue;   // там обычные кнопки
+        if (el0.closest('#emotes, #vote, #result, #pausebox, #watch, #b-hand, .b-lang')) continue;   // там обычные кнопки
         const z = zoneAt(t.clientX, t.clientY);
         if (!z) continue;
         mine = true;
@@ -1697,6 +1706,10 @@
     // для левшей: джойстик справа, кнопки слева
     const hand = (on) => { $('v-pad').classList.toggle('is-lefty', on); $('b-hand').setAttribute('aria-pressed', on ? 'true' : 'false'); layoutStick(); };
     hand(lsGet(HAND_KEY) === '1');
+    addEventListener('zh-lang', () => renderPad());
+    setLang(lsGet('zheleyki-lang') || lsGet('zheleyki-lang-host') || (/^kk/i.test(navigator.language || '') ? 'kk' : 'ru'));
+    if (S.profile.name) LANG.name(S.profile.name);
+    document.querySelectorAll('.b-lang').forEach((b) => b.addEventListener('click', () => { const l = LANG.lang === 'kk' ? 'ru' : 'kk'; lsSet('zheleyki-lang', l); setLang(l); }));
     $('b-hand').addEventListener('click', () => {
       const on = !$('v-pad').classList.contains('is-lefty');
       releaseInput(); lsSet(HAND_KEY, on ? '1' : '0'); hand(on); switchAnim();

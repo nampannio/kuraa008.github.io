@@ -12,7 +12,7 @@
 
   // ---------------- настройки ----------------
   const SETTINGS_KEY = 'zheleyki-host-settings';
-  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true, season: 'auto', own: [] };
+  const DEFAULTS = { rounds: 5, pick: 'vote', length: 'normal', dims: 'all', bots: 'auto', botLevel: 'auto', shake: true, twists: true, replay: true, gfx: 'auto', sfx: 0.7, music: true, season: 'auto', own: [], lang: /^kk/i.test(navigator.language || '') ? 'kk' : 'ru' };
   let settings = { ...DEFAULTS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   if (![5, 7, 10, 15, 20, 30].includes(settings.rounds)) settings.rounds = 5;   // старые сохранения (3 раунда)
@@ -31,6 +31,7 @@
     { key: 'botLevel', label: 'Боты играют', values: ['auto', 'easy', 'normal', 'hard'] },
   ];
   const SETTING_ROWS = [
+    { key: 'lang', label: 'Тіл / Язык', values: ['ru', 'kk'] },
     { key: 'sfx', label: 'Громкость', values: [0, 0.3, 0.5, 0.7, 1] },
     { key: 'music', label: 'Мелодия', values: [true, false] },
     { key: 'shake', label: 'Тряска экрана', values: [true, false] },
@@ -41,6 +42,7 @@
   function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
 
   function showValue(key, v) {
+    if (key === 'lang') return v === 'kk' ? 'Қазақша' : 'Русский';
     if (key === 'bots') return v === 'auto' ? 'сами добавятся' : v === 0 ? 'без ботов' : String(v);
     if (key === 'botLevel') return { auto: 'под вас', easy: 'слабо', normal: 'нормально', hard: 'сильно' }[v];
     if (key === 'pick') return { own: 'свой список', random: 'случайно', vote: 'голосование' }[v];
@@ -64,11 +66,19 @@
     applySeason();
     applySound();
     applyGfx();
+    if (key === 'lang') applyLang();
     if (screen === 'settings') renderCard();
     if (screen === 'setup') setup.changed(key);
     renderLobbyBar();
     sendScreenAll();
   }
+
+  // язык: переключатель на столе и в настройках; телефоны берут его отсюда, пока игрок не выбрал свой
+  function applyLang() {
+    LANG.set(settings.lang);
+    $('lang').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === settings.lang)));
+  }
+  $('lang').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { play('move'); setSetting('lang', b.dataset.l); b.blur(); } });
 
   // Новый год: украшенная кухня и своя мелодия в меню
   let festive = false, yearSeen = new Date().getFullYear();
@@ -422,10 +432,11 @@
       a = addActor(p.pid, { look: p.look, name: p.name, player: p });
       if (!a) return;
       play('pop', { vol: 0.7 });
+      LANG.name(p.name);
       toast(p.name + ' за столом');
     } else {
       a.player = p;
-      a.name = p.name;
+      a.name = p.name; LANG.name(p.name);
       a.offline = false;
       Object.assign(a.inp, { x: 0, y: 0, jump: false, jumpPressed: false, push: false });
       if (p.look) a.jelly.setLook(p.look);
@@ -728,7 +739,7 @@
   function sendScreen(p) {
     if (!host || !p.online) return;
     const a = actors.get(p.pid);
-    host.send(p, { t: 'screen', s: screen, vip: false, ready: !!(a && a.ready), settings, games: gameList() });
+    host.send(p, { t: 'screen', s: screen, vip: false, ready: !!(a && a.ready), settings, games: gameList(), names: [...host.players.values()].map((q) => q.name) });
   }
 
   function sendScreenAll() {
@@ -765,7 +776,7 @@
     return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')].filter(f);
   }
   // наклейка «новая» в книге: игры последнего раунда разработки
-  const NEW_GAMES = new Set(['hill', 'volley', 'dive', 'flip', 'pool', 'sink', 'dough', 'dig']);
+  const NEW_GAMES = new Set(['blind', 'chairs', 'flag', 'cook', 'dodge', 'basket', 'waffle', 'boats']);
   // закладки книги; «без этой игры» — список settings.skip, такие игры не попадают в вечеринку и турнир
   let bookTab = 'all';
   const skipped = (id) => Array.isArray(settings.skip) && settings.skip.includes(id);
@@ -841,7 +852,7 @@
 
   // ---------------- пауза во время партии ----------------
   let paused = false, pauseIndex = 0, pauseView = 'main';
-  const PAUSE_SET = ['pick', 'sfx', 'music', 'gfx', 'shake', 'botLevel'];
+  const PAUSE_SET = ['pick', 'lang', 'sfx', 'music', 'gfx', 'shake', 'botLevel'];
   const canPick = () => !!(party && party.active && !party.cup && party.rounds > 1 && party.round < party.rounds);
   function pauseRow(key, step) {
     const row = rowOf(key);
@@ -1700,6 +1711,7 @@
     $('join').style.width = '386px'; $('join').style.height = '234px';
     at('join', 24, 8, -0.6);
     at('kb-join', 34, 850, -0.4);
+    at('lang', 446, 851, 0.4);
     at('lobbybar', 640, 838, 0);
   }
 
@@ -1710,6 +1722,7 @@
   if (window.BACKDROP) try { BACKDROP.apply(document.body); } catch (e) { console.warn(e); }
   resize();
   settings.sfx = typeof settings.sfx === 'number' ? clamp(settings.sfx, 0, 1) : DEFAULTS.sfx;
+  applyLang();
   applySeason();
   applySound();
   applyGfx();

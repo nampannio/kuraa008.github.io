@@ -178,6 +178,16 @@
   S3.warm = warm;
 
   let frame = 0, lastScene = null;
+  // показ игры в «телевизоре» перед раундом: { x, y, w, h } в виртуальных координатах — сцена рисуется только в это окно.
+  // project() при этом не меняется: подписи поверх сцены рисуют тем же сдвигом и масштабом
+  S3.window = null;
+  function toWindow(v) {
+    const w = window.innerWidth, h = window.innerHeight, S = Math.min(w / VW, h / VH), OX = (w - VW * S) / 2, OY = (h - VH * S) / 2, k = v.w / VW;
+    const x = OX + S * v.x - k * OX, y = OY + S * v.y - k * OY;
+    S3.renderer.setViewport(x, h - y - k * h, k * w, k * h);
+    S3.renderer.setScissor(OX + S * v.x, h - (OY + S * (v.y + v.h)), S * v.w, S * v.h);
+    S3.renderer.setScissorTest(true);
+  }
   S3.render = function (scene, camera) {
     if (!S3.ok || !scene || !camera) return;
     if (camera.isPerspectiveCamera) {
@@ -186,12 +196,15 @@
     }
     if (!scene.userData.ordered) { scene.userData.ordered = true; try { orderScene(scene); } catch (e) { console.warn(e); } }
     if (!scene.userData.warmed) { scene.userData.warmed = true; try { warm(scene, camera); } catch (e) { console.warn(e); } }
-    tune(performance.now());
-    const gl = S3.renderer.getContext(), q = beginQuery(gl);
+    const win = S3.window;
+    if (win) lastT = 0; else tune(performance.now());   // по маленькому окну качество не подбираем
+    const gl = S3.renderer.getContext(), q = !win && beginQuery(gl);
+    if (win) toWindow(win);
     // тень через кадр: глазу незаметно, а видеокарте заметно легче
     S3.renderer.shadowMap.needsUpdate = scene !== lastScene || (frame++ & 1) === 0;
     const first = scene !== lastScene; lastScene = scene;
     S3.renderer.render(scene, camera);
+    if (win) { S3.renderer.setScissorTest(false); S3.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight); }
     if (first || frame % 120 === 0) keep();
     if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); qBusy = true; }
   };

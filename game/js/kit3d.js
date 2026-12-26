@@ -802,10 +802,10 @@
   var SHAPES = {
     dome:  { w: 0.95, yc: 0.18, ht: 1.03, nt: 2.2, nb: 6, taper: 0.10, face: [0, 0.12], fs: 1, ribs: 8, ribA: 0.05, tier: -0.18, hatS: 1, sink: 0.1 },
     tower: { w: 0.74, yc: 0.10, ht: 1.42, nt: 2.8, nb: 6, taper: 0.08, face: [0, -0.1], fs: 0.9, ribs: 6, ribA: 0.07, hatS: 0.9, sink: 0.06 },
-    bean:  { w: 1.18, yc: 0.30, ht: 0.92, nt: 2.0, nb: 4, taper: 0, dent: 0.1, face: [0, 0.26], fs: 1, zs: 0.8, hatS: 1, sink: 0.06 },
+    bean:  { w: 1.18, yc: 0.30, ht: 0.92, nt: 2.0, nb: 4, taper: 0, dent: 0.1, face: [0, 0.18], fs: 1, zs: 0.8, hatS: 1, sink: 0.06 },
     cube:  { w: 0.92, yc: 0.12, ht: 0.92, nt: 5, nb: 7, taper: 0, face: [0, 0.12], fs: 1, sq: 5, hatS: 1, sink: 0.04 },
-    drop:  { w: 0.98, yc: 0.30, ht: 1.55, nt: 2, nb: 4, taper: 0, drop: true, face: [0, 0.28], fs: 0.95, hatS: 0.85, sink: 0.16 },
-    flan:  { w: 0.98, yc: 0.25, ht: 0.98, nt: 7, nb: 7, taper: 0.22, syrup: true, face: [0, 0.34], fs: 0.95, hatS: 0.95, sink: 0.04 }
+    drop:  { w: 0.98, yc: 0.30, ht: 1.55, nt: 2, nb: 4, taper: 0, drop: true, face: [0, 0.22], fs: 0.95, hatS: 0.85, sink: 0.16 },
+    flan:  { w: 0.98, yc: 0.25, ht: 0.98, nt: 7, nb: 7, taper: 0.22, syrup: true, face: [0, 0.25], fs: 0.95, hatS: 0.95, sink: 0.04 }
   };
   var PN = 28, SEG = 48; // хватает на размер желейки в кадре; каждая рисуется 4 раза (тело, изнанка, обводка, тень)
   function prof(d, t) {
@@ -1115,7 +1115,7 @@
         bw.push(P(cone(0.07, 0.26, 8), '#A3162B', [0.09, -0.14, 0], [0, 0, 0.5]));
         var D = [[-0.3, 0.04], [-0.16, -0.06], [0.28, 0.05], [0.33, -0.06], [0.15, 0.04], [-0.36, -0.04]];
         for (i = 0; i < D.length; i++) bw.push(P(sphere(0.03, 6, 5), WHITE, [D[i][0], D[i][1], 0.095]));
-        for (i = 0; i < bw.length; i++) bw[i].m.premultiply(new THREE.Matrix4().makeRotationZ(0.3)).premultiply(new THREE.Matrix4().makeTranslation(0.26, 0.12, 0.1));
+        for (i = 0; i < bw.length; i++) bw[i].m.premultiply(new THREE.Matrix4().makeRotationZ(0.3)).premultiply(new THREE.Matrix4().makeTranslation(0.24, 0.2, 0.2));
         M = bw; sink = 0.08; h = 0.45; break;
       case 'beanie':
         M.push(P(new THREE.SphereGeometry(0.5, 24, 12, 0, TAU, 0, PI / 2), function (j, x, y) { return (y > 0.26 && y < 0.36) ? CLOTH : '#F5B83D'; }, [0, 0.02, 0], null, [1, 1.15, 1]));
@@ -1283,10 +1283,18 @@
       }
     } else if (id === 'headphones') {
       var Ye = info.faceY + e * 0.35, rhe = rhoAt(info, Ye), band = [];
-      for (i = 0; i <= 12; i++) {
-        var u = i / 12, Yq = Ye + (info.H - Ye) * Math.sin(u * PI / 2);
-        var rq = rhoAt(info, Math.min(Yq, info.H - 0.02));
-        band.push([-(rq + 0.12) * r * Math.cos(u * PI / 2) + 0, Math.min(Yq, info.H) * r + Math.sin(u * PI / 2) * 0.12 * r, 0]);
+      if (info.d.drop) for (i = 0; i <= 12; i++) {   // острую макушку дужка обходит полукругом
+        var u = i / 12 * PI / 2;
+        band.push([-(rhe + 0.1) * r * Math.cos(u), (Ye + (info.H + 0.1 - Ye) * Math.sin(u)) * r, 0]);
+      } else {   // дужка идёт по контуру головы, отступив наружу по нормали
+        band.push([-(rhe + 0.08) * r, Ye * r, 0]);
+        for (i = PN - 1; i >= 0; i--) {
+          if (info.Y[i] <= Ye + 0.04) continue;
+          var i0 = Math.max(0, i - 1), i1 = Math.min(PN, i + 1), tx = info.rho[i1] - info.rho[i0], ty = info.Y[i1] - info.Y[i0], tl = Math.sqrt(tx * tx + ty * ty) || 1;
+          var wx = i ? info.rho[i] * crossF(info.d, 0, info.Y[i]) : 0;
+          band.push([-(wx + (i ? Math.max(0, -ty / tl) : 0) * 0.08) * r, (info.Y[i] + (i ? Math.max(0, tx / tl) : 1) * 0.08) * r, 0]);
+        }
+        rhe *= crossF(info.d, 0, Ye);
       }
       var full = band.slice();
       for (i = band.length - 2; i >= 0; i--) full.push([-band[i][0], band[i][1], 0]);
@@ -1500,6 +1508,21 @@
     }
   };
   var HAT_K = 1.3;
+  // Полые шапки надеваются до той высоты, где голова становится шириной с их край: на плоской макушке не тонут,
+  // на острой не балансируют. Остальные (вишенка, торт, цыплёнок) стоят сверху.
+  var HAT_RIM = { chef: 0.38, crown: 0.42, cap: 0.5, cowboy: 0.4, beanie: 0.52, propeller: 0.46, pot: 0.5, eggshell: 0.47, santa: 0.5, wizard: 0.42, icecream: 0.4 };
+  function dropAt(info, rho) {   // на сколько поверхность головы ниже макушки там, где её радиус = rho
+    for (var i = 1; i <= PN; i++) if (info.rho[i] >= rho) {
+      var a = info.rho[i - 1], k = (rho - a) / Math.max(1e-6, info.rho[i] - a);
+      return Math.max(0, info.Ytop - (info.Y[i - 1] + (info.Y[i] - info.Y[i - 1]) * k));
+    }
+    return 0.5;
+  }
+  function hatSink(info, id, H) {
+    var s = (info.d.hatS || 1) * HAT_K, was = H.sink * HAT_K + (info.d.sink || 0), rim = HAT_RIM[id];
+    if (rim) return clamp(dropAt(info, rim * s * 0.92) + 0.03, 0.03, 0.4);
+    return Math.min(was, dropAt(info, 0.3 * s) + 0.05);
+  }
   J3._buildHat = function () {
     var hg = this.hatG;
     while (hg.children.length) hg.remove(hg.children[0]);
@@ -1509,7 +1532,7 @@
     if (!H) return;
     var s = this.r * (this.info.d.hatS || 1) * HAT_K;
     hg.scale.set(s, s, s);
-    hg.position.y = -(H.sink * HAT_K + (this.info.d.sink || 0)) * this.r;
+    hg.position.y = -hatSink(this.info, this.look.hat, H) * this.r;
     var m = new THREE.Mesh(H.main, vcShiny()); m.castShadow = true;
     m.add(new THREE.Mesh(H.main, olMat(0.035))); hg.add(m);
     if (H.spin) { var sp = new THREE.Mesh(H.spin, vcShiny()); sp.castShadow = true; sp.add(new THREE.Mesh(H.spin, olMat(0.025))); hg.add(sp); this.hatSpin = sp; }
@@ -1595,6 +1618,28 @@
     return out.add(this.group.position);
   };
 
+  // Игра переставила желейку далеко (вернула на поле, развела по местам) — показываем короткий перелёт, а не скачок.
+  // Тело уже на новом месте, летит только картинка.
+  J3._glide = function (dt, vx, vy, vz) {
+    var g = this.group.position, L = this._gl || (this._gl = { on: false, x: 0, y: 0, z: 0, sx: 0, sy: 0, sz: 0, t: 0, d: 0, up: 0 }), r = this.r;
+    if (this._init && dt > 0) {
+      var dx = g.x - L.x, dy = g.y - L.y, dz = g.z - L.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      var v = Math.max(Math.sqrt(vx * vx + vy * vy + vz * vz), Math.sqrt(this.pvx * this.pvx + this.pvy * this.pvy + this.pvz * this.pvz));
+      if (dist > v * dt * 2 + 0.75 * r && isFinite(dist)) {
+        if (L.hid || g.y - L.y > 7 * r && L.y < -4 * r) L.on = false;   // возвращается из-под стола: там её не видно, просто появится
+        else { L.sx = L.on ? L.vx : L.x; L.sy = L.on ? L.vy : L.y; L.sz = L.on ? L.vz : L.z; L.on = true; L.t = 0; L.d = clamp(dist / (42 * r), 0.14, 0.6); L.up = Math.min(2.6 * r, dist * 0.2); if (dist > 3 * r) this.spawnT = -1; }
+      }
+    }
+    L.x = g.x; L.y = g.y; L.z = g.z; L.hid = !this.group.visible;   // была спрятана — просто появится на новом месте
+    if (!L.on) return;
+    L.t += dt;
+    var u = L.t / L.d;
+    if (u >= 1) { L.on = false; return; }
+    var e = smooth01(u);
+    g.set(L.sx + (g.x - L.sx) * e, L.sy + (g.y - L.sy) * e + Math.sin(u * PI) * L.up, L.sz + (g.z - L.sz) * e);
+    L.vx = g.x; L.vy = g.y; L.vz = g.z;
+  };
+
   J3.update = function (dt, s) {
     s = s || {};
     dt = dt > 0 ? (dt > 0.05 ? 0.05 : dt) : 0;
@@ -1611,6 +1656,7 @@
       ground = s.ground !== undefined ? s.ground : (grounded ? this.group.position.y : this.ground);
     }
     if (s.ground !== undefined) ground = s.ground;
+    this._glide(dt, vx, vy, vz);
     var hs = Math.sqrt(vx * vx + vz * vz);
     if (!this._init) { this._init = true; this.pvx = vx; this.pvy = vy; this.pvz = vz; this.wasG = grounded; }
     if (s.facing != null && isFinite(s.facing)) this.faceT = +s.facing;
@@ -1820,63 +1866,74 @@
     var g = o.gravity == null ? -32 : o.gravity, gAt = o.groundAt || DEF_GROUND, solids = o.solids || null, bd = o.bounds;
     var n = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 1e-6))), h = dt / n, i, j, b, s;
     for (i = 0; i < bodies.length; i++) { bodies[i].landSpeed = 0; }
-    for (var it = 0; it < n; it++) {
-      for (i = 0; i < bodies.length; i++) {
-        b = bodies[i]; if (b.off) continue;
-        var wasG = b.grounded;
-        b.vy += g * h;
-        var px = b.x, pz = b.z;
-        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
-        b.grounded = false;
-        // земля
-        var gy = gAt(b.x, b.z);
-        if (gy != null) {
-          var bottom = b.y - b.r;
-          if (bottom < gy) {
-            if (bottom > gy - b.r * 0.9 || wasG && bottom > gy - b.r * 1.2) {
-              b.y = gy + b.r;
-              if (b.vy < 0) {
-                var sp = -b.vy;
-                if (!wasG && sp > 2) { b.landSpeed = Math.max(b.landSpeed, sp); if (o.onLand) o.onLand(b, sp); }
-                b.vy = sp > 6 ? sp * b.bounce : 0;
-              }
-              b.grounded = b.vy <= 0.01; b.groundY = gy;
-            } else { // ступенька слишком высокая — это стена
-              b.x = px; b.z = pz; b.vx *= -0.2; b.vz *= -0.2;
+    function moveOne(b) {
+      var wasG = b.grounded;
+      b.vy += g * h;
+      var px = b.x, pz = b.z, py0 = b.y;
+      b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
+      b.grounded = false;
+      // земля
+      var gy = gAt(b.x, b.z);
+      if (gy != null) {
+        var bottom = b.y - b.r;
+        if (bottom < gy) {
+          if (bottom > gy - b.r * 0.9 || wasG && bottom > gy - b.r * 1.2) {
+            b.y = gy + b.r;
+            if (b.vy < 0) {
+              var sp = -b.vy;
+              if (!wasG && sp > 2) { b.landSpeed = Math.max(b.landSpeed, sp); if (o.onLand) o.onLand(b, sp); }
+              b.vy = sp > 6 ? sp * b.bounce : 0;
             }
-          } else if (wasG && b.vy <= 0 && bottom - gy < 0.12 * b.r) { b.y = gy + b.r; b.grounded = true; b.vy = 0; b.groundY = gy; } // липнет к спуску
-          else b.groundY = gy;
-        } else b.groundY = null;
-        // коробки
-        if (solids) for (j = 0; j < solids.length; j++) {
-          s = solids[j];
-          var cx = clamp(b.x, s.min.x, s.max.x), cy = clamp(b.y, s.min.y, s.max.y), cz = clamp(b.z, s.min.z, s.max.z);
-          var dx = b.x - cx, dy = b.y - cy, dz = b.z - cz, d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= b.r * b.r) continue;
-          var d = Math.sqrt(d2), nx, ny, nz, pen;
-          if (d > 1e-6) { nx = dx / d; ny = dy / d; nz = dz / d; pen = b.r - d; }
-          else { // центр внутри коробки — выталкиваем по кратчайшей оси
-            var ex = [b.x - s.min.x, s.max.x - b.x, b.y - s.min.y, s.max.y - b.y, b.z - s.min.z, s.max.z - b.z], m = 0;
-            for (var q = 1; q < 6; q++) if (ex[q] < ex[m]) m = q;
-            nx = m === 0 ? -1 : m === 1 ? 1 : 0; ny = m === 2 ? -1 : m === 3 ? 1 : 0; nz = m === 4 ? -1 : m === 5 ? 1 : 0;
-            pen = ex[m] + b.r;
+            b.grounded = b.vy <= 0.01; b.groundY = gy;
+          } else { // ступенька слишком высокая — это стена
+            b.x = px; b.z = pz; b.vx *= -0.2; b.vz *= -0.2;
+            // её втолкнули в склон, и позади тоже склон: поднимаем наверх, а не даём провалиться
+            var gp = gAt(px, pz);
+            if (gp != null && b.y - b.r < gp - b.r * 0.9) { b.y = Math.min(gp + b.r, b.y + 14 * h); if (b.vy < 0) b.vy = 0; }
           }
-          b.x += nx * pen; b.y += ny * pen; b.z += nz * pen;
-          var vn = b.vx * nx + b.vy * ny + b.vz * nz;
-          if (vn < 0) {
-            var rest = (ny > 0.6 && -vn < 6) ? 0 : b.bounce;
-            if (ny > 0.6 && !wasG && -vn > 2) { b.landSpeed = Math.max(b.landSpeed, -vn); if (o.onLand) o.onLand(b, -vn); }
-            b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny; b.vz -= (1 + rest) * vn * nz;
-          }
-          if (ny > 0.6) { b.grounded = true; b.groundY = s.max.y; }
+        } else if (wasG && b.vy <= 0 && bottom - gy < 0.12 * b.r) { b.y = gy + b.r; b.grounded = true; b.vy = 0; b.groundY = gy; } // липнет к спуску
+        else b.groundY = gy;
+      } else b.groundY = null;
+      // коробки
+      b._px = px; b._py = py0; b._pz = pz;
+      if (solids) boxes(b, wasG);
+      inside(b);
+    }
+    function inside(b) {
+      if (!bd) return;
+      if (bd.minX != null && b.x - b.r < bd.minX) { b.x = bd.minX + b.r; if (b.vx < 0) b.vx *= -0.3; }
+      if (bd.maxX != null && b.x + b.r > bd.maxX) { b.x = bd.maxX - b.r; if (b.vx > 0) b.vx *= -0.3; }
+      if (bd.minZ != null && b.z - b.r < bd.minZ) { b.z = bd.minZ + b.r; if (b.vz < 0) b.vz *= -0.3; }
+      if (bd.maxZ != null && b.z + b.r > bd.maxZ) { b.z = bd.maxZ - b.r; if (b.vz > 0) b.vz *= -0.3; }
+    }
+    function boxes(b, wasG) {
+      for (var j = 0; j < solids.length; j++) {
+        var s = solids[j];
+        var cx = clamp(b.x, s.min.x, s.max.x), cy = clamp(b.y, s.min.y, s.max.y), cz = clamp(b.z, s.min.z, s.max.z);
+        var dx = b.x - cx, dy = b.y - cy, dz = b.z - cz, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= b.r * b.r) continue;
+        var d = Math.sqrt(d2), nx, ny, nz, pen;
+        if (d > 1e-6) { nx = dx / d; ny = dy / d; nz = dz / d; pen = b.r - d; }
+        else { // центр внутри коробки — выталкиваем туда, откуда пришла (иначе вылетит с другой стороны), а не вышло — по кратчайшей оси
+          var ex = [b.x - s.min.x, s.max.x - b.x, b.y - s.min.y, s.max.y - b.y, b.z - s.min.z, s.max.z - b.z], m = 0;
+          var from = [b._px <= s.min.x, b._px >= s.max.x, b._py <= s.min.y, b._py >= s.max.y, b._pz <= s.min.z, b._pz >= s.max.z], hasFrom = from.indexOf(true) >= 0;
+          if (hasFrom) m = from.indexOf(true);
+          for (var q = 0; q < 6; q++) if (ex[q] < ex[m] && (!hasFrom || from[q])) m = q;
+          nx = m === 0 ? -1 : m === 1 ? 1 : 0; ny = m === 2 ? -1 : m === 3 ? 1 : 0; nz = m === 4 ? -1 : m === 5 ? 1 : 0;
+          pen = ex[m] + b.r;
         }
-        if (bd) {
-          if (bd.minX != null && b.x - b.r < bd.minX) { b.x = bd.minX + b.r; if (b.vx < 0) b.vx *= -0.3; }
-          if (bd.maxX != null && b.x + b.r > bd.maxX) { b.x = bd.maxX - b.r; if (b.vx > 0) b.vx *= -0.3; }
-          if (bd.minZ != null && b.z - b.r < bd.minZ) { b.z = bd.minZ + b.r; if (b.vz < 0) b.vz *= -0.3; }
-          if (bd.maxZ != null && b.z + b.r > bd.maxZ) { b.z = bd.maxZ - b.r; if (b.vz > 0) b.vz *= -0.3; }
+        b.x += nx * pen; b.y += ny * pen; b.z += nz * pen;
+        var vn = b.vx * nx + b.vy * ny + b.vz * nz;
+        if (vn < 0) {
+          var rest = (ny > 0.6 && -vn < 6) ? 0 : b.bounce;
+          if (ny > 0.6 && !wasG && -vn > 2) { b.landSpeed = Math.max(b.landSpeed, -vn); if (o.onLand) o.onLand(b, -vn); }
+          b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny; b.vz -= (1 + rest) * vn * nz;
         }
+        if (ny > 0.6) { b.grounded = true; b.groundY = s.max.y; }
       }
+    }
+    for (var it = 0; it < n; it++) {
+      for (i = 0; i < bodies.length; i++) if (!bodies[i].off) moveOne(bodies[i]);
       // шары друг с другом
       for (i = 0; i < bodies.length; i++) {
         var a = bodies[i]; if (a.off || a.ghost) continue;
@@ -1898,9 +1955,26 @@
           }
           if (uy < -0.6) { a.grounded = true; a.groundY = b.y + b.r; } // a стоит на b
           if (uy > 0.6) { b.grounded = true; b.groundY = a.y + a.r; }
+          a._sh = b._sh = true;
         }
       }
+      // соседи втолкнули в стенку — вытащить сразу, а не показывать кадр внутри неё
+      for (i = 0; i < bodies.length; i++) { b = bodies[i]; if (!b._sh) continue; b._sh = false; if (solids) boxes(b, b.grounded); inside(b); }
     }
+  }
+  // Платформа «только сверху»: прыгая снизу, желейка огибает её спереди (сдвиг к камере), а не проходит сквозь доску.
+  // st — где хранить сдвиг (st.pz), dep(pl) — полуглубина площадки. Возвращает z для картинки.
+  function passZ(st, b, plats, dt, dep) {
+    var want = 0;
+    if (!b.grounded) for (var i = 0; i < plats.length; i++) {
+      var pl = plats[i], foot = b.y - b.r;
+      if (pl.gone > 0 || Math.abs(b.x - pl.x) > pl.hw + b.r) continue;
+      if (foot < pl.y - 0.12 && b.y + b.r * 1.3 + (b.vy > 0 ? Math.min(2.4, b.vy * 0.16) : 0) > pl.y - 0.6) want = Math.max(want, dep(pl) + b.r);
+    }
+    st.pz = st.pz || 0;
+    var dz = (want - st.pz) * (1 - Math.exp(-(want > st.pz ? 17 : 11) * dt)), mz = 26 * dt;
+    st.pz += clamp(dz, -mz, mz);
+    return st.pz < 0.01 ? (st.pz = 0) : st.pz;
   }
   function move(b, inp, camYaw, o) {
     o = o || {};
@@ -2490,7 +2564,7 @@
     scene: makeScene, lights: lights,
     jelly: function (look, o) { return new Jelly3(look, o); }, Jelly: Jelly3,
     shapeInfo: shapeInfo,
-    body: body, step: step, move: move,
+    body: body, step: step, move: move, passZ: passZ,
     partyCam: partyCam,
     lit: lit,
     fx: makeFX,

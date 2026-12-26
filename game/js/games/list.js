@@ -1,6 +1,7 @@
 /* Список мини-игр. Новая игра = файл js/games/<id>.js + строка здесь. Подключается после party.js. */
 (function () {
   var FILES = [
+    'top',        // помощник игр «вид сверху» (ZH.topdown, команды) — не игра
     'sumo',       // Тарелка-сумо (образец)
     'pan',        // Горячая сковорода
     'whisk',      // Венчик
@@ -33,6 +34,10 @@
     'planes',     // Салфетные самолётики
     'flip',       // Вверх тормашками
     'pool',       // Желейный бильярд
+    'blind',      // Жмурки в темноте
+    'chairs',     // Музыкальные тарелки
+    'flag',       // Укради вишенку
+    'cook',       // Две кухни
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

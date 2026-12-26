@@ -666,12 +666,13 @@
             var pl = plats[k];
             if (pl.gone <= 0 && pl.y > ground && pl.y <= b.y - b.r + 0.2 && Math.abs(b.x - pl.x) <= pl.hw) ground = pl.y;
           }
-          J.update(dt, { x: b.x, y: b.y - b.r, z: 0, vx: b.vx, vy: b.vy, vz: 0, grounded: b.grounded, facing: faceAngle(d.dir), ground: ground });
+          J.update(dt, { x: b.x, y: b.y - b.r, z: K.passZ(d, b, plats, dt, platDepth), vx: b.vx, vy: b.vy, vz: 0, grounded: b.grounded, facing: faceAngle(d.dir), ground: ground });
           J.group.visible = b.y > cam.y - cam.h - 4;
           if (d.superJ && Math.random() < dt * 9) burst('stars', b.x + rnd(-0.9, 0.9), b.y + rnd(-0.6, 0.9), 0.8, '#FFE14D', 1, 0.2);
         }
         fx.update(dt);
       }
+      function platDepth(pl) { return pl.base ? 0 : Math.min(2.2, pl.hw * 0.7); }
       var d_said = false;
 
       /* ---------------- боты ---------------- */

@@ -330,7 +330,7 @@
       this._skipping = false;
       return true;
     }
-    if (this.phase === 'intro') { this.t = Math.max(this.t, T.intro - 0.05); return true; }
+    if (this.phase === 'intro') { this.t = Math.max(this.t, T.intro - CUR_IN); return true; }
     return false;
   };
 
@@ -341,7 +341,7 @@
     if (ph === 'vote') {
       if (this.voteWin < 0) this._resolveVote();
       else this.voteEnd = Math.min(this.voteEnd, this.t + CUR_IN);
-    } else if (ph === 'intro') this.t = Math.max(this.t, T.intro - 0.25);
+    } else if (ph === 'intro') this.t = Math.max(this.t, T.intro - CUR_IN);
     else if (ph === 'play' || ph === 'set' || ph === 'setgo') return this.skipRound();
     else if (ph === 'replay') this._enter('results');
     else if (ph === 'results') this.t = Math.max(this.t, T.results);
@@ -367,6 +367,11 @@
     if (msg.t === 'btn' ? msg.d : Math.abs(+msg.x || 0) + Math.abs(+msg.y || 0) > 0.2) {
       p.idleT = 0;
       if (p.afk) { p.afk = false; p.offline = false; if (this.h.sendTo) this.h.sendTo(p.id, { t: 'toast', text: 'Снова играешь ты!' }); }
+    }
+    if (this.phase === 'intro') {   // на экране показ, желейками правят боты: кнопка значит «всё понятно», стик запоминаем до старта
+      if (msg.t === 'btn') { if (msg.d) p._rdy = true; }
+      else if (msg.t === 'in') p._hold = { x: clamp(+msg.x || 0, -1, 1), y: clamp(+msg.y || 0, -1, 1) };
+      return;
     }
     if (msg.t === 'in') { inp.x = clamp(+msg.x || 0, -1, 1); inp.y = clamp(+msg.y || 0, -1, 1); }
     else if (msg.t === 'btn') {
@@ -414,6 +419,7 @@
 
   // что написать на занавесе перед следующим экраном
   Party.prototype._curtainLabel = function (phase) {
+    if (phase === 'setgo' && (this.phase === 'intro' || (this.phase === 'setgo' && this.set.no === 1))) return 'Играем!';
     if (phase === 'setgo') return 'Дубль ' + (this.set.no + (this.phase === 'set' ? 1 : 0));
     if (phase === 'awards') return 'Награды!';
     if (phase === 'final') return 'Итоги!';
@@ -439,7 +445,7 @@
     const label = nextPhase === 'intro' ? this._roundLabel(this.round + 1) : this._curtainLabel(nextPhase);
     // одиночная игра из книги: сразу итоги, без надписи про раунды
     const nextDef = nextPhase === 'intro' ? this.queue[this.round] : null;
-    const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : nextPhase === 'setgo' ? this.def.name + ', ещё раз' : '';
+    const sub = nextDef ? nextDef.name : nextPhase === 'vote' ? 'Выбираем игру' : nextPhase === 'setgo' ? this.def.name + (this.phase === 'intro' ? '' : ', ещё раз') : '';
     this.curtain = { color: pick(JAMS), label, sub, out: false, t: CUR_IN - left };
     this._sfx('slurp', { vol: 0.55 });
   };
@@ -533,8 +539,22 @@
     this._pickTwist();
     this.set = { no: 1, time: 0, maps: [this._map], pts: new Map(this.players.map((p) => [p.id, 0])), gain: null };
     if (window.REPLAY) { REPLAY.on = this.opts.replay !== false; REPLAY.reset(); }
+    // правила читают под живой показ: та же игра, та же карта, а за всех играют боты
+    this._demo = { over: false, again: 0, stats: this.players.map((p) => [p, Object.assign({}, p.stats)]) };
     this._create();
+    this.G.frozen = false;
     this._enter('intro');
+  };
+  // показ кончился: всё, что в нём случилось, забываем и ставим игру заново
+  Party.prototype._startReal = function () {
+    for (const [p, s] of this._demo.stats) if (this.players.includes(p)) p.stats = s;
+    this._demo = null;
+    this._destroyGame();
+    if (window.REPLAY) REPLAY.fresh();
+    this.clearInputs();
+    this._create();
+    for (const p of this.players) if (p._hold) { p.inp.x = p._hold.x; p.inp.y = p._hold.y; p._hold = null; }
+    this._enter('setgo');
   };
 
   // чистый заход мини-игры: участники как новенькие, сама игра создаётся заново
@@ -610,7 +630,7 @@
       });
       this._sfx('whistle', { vol: 0.5 });
     } else if (phase === 'intro') {
-      for (const p of this.players) p.introReady = false;
+      for (const p of this.players) { p.introReady = p._rdy = false; p._hold = null; }
       this._pad({ layout: pad.layout, a: pad.a, b: pad.b, hint: pad.hint, title: d.name, goal: d.goal, phase: 'intro' });
       this._sfx('select', { vol: 0.7 });
     } else if (phase === 'play') {
@@ -809,18 +829,18 @@
         if (this.t >= this.voteEnd) this._nextRound();
       }
     } else if (this.phase === 'intro') {
-      if (G) { G.frozen = true; G._tick(dt, false); }
-      // прочитал правила — жми «А»; все готовы — сразу к отсчёту
-      if (this.t > T.readMin && T.intro - this.t > 3.2) {
+      this._tickDemo(dt);
+      // прочитал правила — жми «А»; все готовы — сразу начинаем
+      if (this.t > T.readMin && T.intro - this.t > CUR_IN) {
         for (const p of this.players) {
-          if (!p.bot && !p.offline && !p.introReady && (p.inp.aPressed || p.inp.bPressed)) { p.introReady = true; this._sfx('pop', { vol: 0.5 }); }
+          if (!p.bot && !p.offline && !p.introReady && p._rdy) { p.introReady = true; this._sfx('pop', { vol: 0.5 }); }
+          p._rdy = false;
         }
         const hs = this.players.filter((p) => !p.bot && !p.offline);
-        if (hs.length && hs.every((p) => p.introReady)) this.t = T.intro - 3.2;
+        if (hs.length && hs.every((p) => p.introReady)) this.t = T.intro - CUR_IN;
       }
-      const c = Math.ceil(T.intro - 1 - this.t);
-      if (c !== this._lastCount && c >= 1 && c <= 3) { this._sfx('tick', { vol: 0.6, pitch: 1 + (3 - c) * 0.1 }); this._lastCount = c; }
-      if (this.t >= T.intro) { this._lastCount = null; G.frozen = false; this._enter('play'); }
+      this._curtainIn(T.intro - this.t, 'setgo');
+      if (this.t >= T.intro) this._startReal();
     } else if (this.phase === 'play') {
       G._tick(dt, true);
       for (const p of this.players) {
@@ -879,29 +899,52 @@
     for (const p of this.players) { p.inp.aPressed = false; p.inp.bPressed = false; }
   };
 
+  Party.prototype._tickDemo = function (dt) {
+    const D = this._demo, G = this.G;
+    if (!D || !G) return;
+    // пока экран закрыт вареньем, проматываем раскачку: показ открывается уже в деле
+    const n = this.t < CUR_HOLD + 0.35 ? 4 : 1;
+    for (let i = 0; i < n; i++) {
+      if (!D.over && G.left <= 0) D.over = true;
+      G.frozen = D.over;
+      this._demoing = true;
+      try { this.G._tick(dt, !D.over); } finally { this._demoing = false; }
+      for (const p of this.players) { p.inp.aPressed = false; p.inp.bPressed = false; }
+    }
+    // показ доиграли раньше, чем дочитали: плоскую игру пускаем снова, 3D замирает на победителе
+    if (D.over && (D.again += dt) > 1.8 && !G.three && T.intro - this.t > 3) { D.over = false; D.again = 0; this._destroyGame(); this.clearInputs(); this._create(); this.G.frozen = false; }
+  };
+
   Party.prototype.draw = function (ctx) {
     if (!this.active) return;
-    const ph = this.phase;
+    const ph = this.phase, demo = ph === 'intro';
     const inGame = (ph === 'intro' || ph === 'play' || ph === 'results' || ph === 'set' || ph === 'setgo' || ph === 'sudden') && this.game;
     const is3d = !!(inGame && this.def && this.def.dim === '3d' && this.G && this.G._scene);
     if (window.STAGE3D) {
       STAGE3D.show(is3d);
+      STAGE3D.window = is3d && demo ? DEMO : null;
       if (is3d) STAGE3D.render(this.G._scene, this.G._camera);
+    }
+    if (demo) {
+      ctx.save(); ctx.translate(DEMO.x, DEMO.y); ctx.scale(DEMO.w / VW, DEMO.w / VW);
+      ctx.beginPath(); ctx.rect(0, 0, VW, VH); ctx.clip();
+      if (!is3d) { const b = demoBack(); if (b) ctx.drawImage(b, 0, 0, VW, VH); }
     }
     if (inGame) {
       if (window.BACKDROP) BACKDROP.gameGarland(ctx, performance.now() / 1000);   // под счётом и табличками
       try { if (this.game.draw) this.game.draw(ctx); else if (!is3d) this.G.drawJellies(ctx); } catch (e) { console.error(e); }
       if (this.G && this.G.fx) this.G.fx.draw(ctx);
       if (this.G) this.G._drawPopups(ctx);
+      if (demo) this._drawStatus(ctx);
       if (ph === 'play' && window.REPLAY) REPLAY.grab(Math.min(0.1, Math.max(0, this.t - (this._grabT > this.t ? 0 : this._grabT || 0))), ctx, is3d ? STAGE3D.canvas : null);
     }
+    if (demo) ctx.restore();
     this._grabT = ph === 'play' ? this.t : 0;
     if (ph === 'play') this._drawHud(ctx);
     if (ph === 'vote') this._drawVote(ctx);
     // счёт, цифры отсчёта и плёнку повтора готовим под шторкой, а не на первом кадре игры
-    if ((ph === 'intro' || ph === 'setgo') && this.t < 0.08 && this.curtain) {
+    if (ph === 'setgo' && this.t < 0.08 && this.curtain) {
       this._drawHud(ctx);
-      for (const c of COUNT) countPic(ctx, c, VW / 2, VH / 2, 1);
       if (window.REPLAY && REPLAY.prepare) REPLAY.prepare(ctx, is3d ? STAGE3D.canvas : null);
     }
     if (ph === 'intro') this._drawIntro(ctx);
@@ -1051,9 +1094,12 @@
     });
   };
 
+  // перевод до переноса строк, иначе кусочки не узнать (js/lang.js)
+  const tr = (s) => (window.LANG ? LANG.t(String(s)) : String(s)), kept = (s) => (window.LANG ? LANG.keep(s) : s), hold = (v) => { if (window.LANG) LANG.off = v; };
   function wrapCenter(ctx, str, x, y, maxW, lh, o) {
     ctx.font = (o.size || 30) + 'px ' + (o.font === 'hand' ? 'Pangolin, cursive' : '"Dela Gothic One", sans-serif');
-    const words = String(str).split(' ');
+    const words = tr(str).split(' ');
+    hold(true);
     const lines = [];
     let line = '';
     for (const w of words) {
@@ -1062,6 +1108,7 @@
     }
     if (line) lines.push(line);
     lines.forEach((l, i) => draw.text(ctx, l, x, y + i * lh, Object.assign({ align: 'center' }, o)));
+    hold(false);
   }
 
   /* ---------------- HUD и заставки ---------------- */
@@ -1093,12 +1140,7 @@
     ctx.font = '22px Pangolin, cursive';
     draw.panel(ctx, 16, 18, ctx.measureText(rl).width + 32, 40, { r: 12, fill: '#FFF8E7', lw: 3, shadow: false });
     draw.text(ctx, rl, 32, 39, { size: 22, align: 'left', font: 'hand' });
-    if (G.statusText) {
-      ctx.font = '30px Pangolin, cursive';
-      const tw = ctx.measureText(G.statusText).width + 48;
-      draw.panel(ctx, VW / 2 - tw / 2, 74, tw, 50, { r: 12, fill: BUTTER, lw: 3 });
-      draw.text(ctx, G.statusText, VW / 2, 100, { size: 30, font: 'hand' });
-    }
+    this._drawStatus(ctx);
     // очки игроков снизу, если игра на очки
     if (d.showScores) {
       const n = this.players.length, cw = Math.min(180, 1136 / n);
@@ -1111,96 +1153,128 @@
       });
     }
   };
-
-  // Цифры отсчёта — готовые картинки: крупные буквы, которые меняют размер, холст собирает заново каждый кадр
-  const COUNT = ['3', '2', '1', 'Вперёд!'], countPics = new Map();
-  function countPic(ctx, label, x, y, s) {
-    const K = 1.25, W = label.length > 1 ? 640 : 180, H = 200;
-    let c = countPics.get(label);
-    if (!c) {
-      c = document.createElement('canvas'); c.width = W * K; c.height = H * K;
-      const q = c.getContext('2d'); q.scale(K, K);
-      draw.text(q, label, W / 2, H / 2, { size: 110, color: label.length > 1 ? MINT : '#FFE14D', outline: 14 });
-      // шрифт ещё едет — картинку не запоминаем
-      if (!document.fonts || document.fonts.check('110px "Dela Gothic One"')) countPics.set(label, c);
+  Party.prototype._drawStatus = function (ctx) {
+    const G = this.G;
+    if (G && G.statusText) {
+      ctx.font = '30px Pangolin, cursive';
+      const tw = ctx.measureText(G.statusText).width + 48;
+      draw.panel(ctx, VW / 2 - tw / 2, 74, tw, 50, { r: 12, fill: BUTTER, lw: 3 });
+      draw.text(ctx, G.statusText, VW / 2, 100, { size: 30, font: 'hand' });
     }
-    ctx.drawImage(c, x - W * s / 2, y - H * s / 2, W * s, H * s);
+  };
+
+  /* ---------------- перед игрой: показ в телевизоре, под ним правила ---------------- */
+  const DEMO = { x: 360, y: 46, w: 880, h: 495 };
+  let backPic = null, backKey = '', clothPat = null;
+  function demoBack() {   // стена кухни за плоской игрой — та же, что на большом экране, только в размер окна
+    const B = window.BACKDROP;
+    if (!B || !B.render) return null;
+    const key = String(B.season);
+    if (backKey !== key) { backKey = key; try { backPic = B.render(VW, VH, 0.62); } catch (e) { backPic = null; } }
+    return backPic;
   }
+  function cloth(ctx) {
+    if (clothPat) return clothPat;
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const q = c.getContext('2d');
+    q.fillStyle = '#FFF1D6'; q.fillRect(0, 0, 96, 96);
+    q.fillStyle = 'rgba(255,111,145,0.2)'; q.fillRect(0, 0, 48, 96); q.fillRect(0, 0, 96, 48);
+    return (clothPat = ctx.createPattern(c, 'repeat'));
+  }
+  // строки текста, ужатого до ширины и числа строк
+  function fitLines(ctx, str, maxW, maxH, size, min, lhK) {
+    const all = tr(str || '').split(' · ');
+    hold(true);
+    for (let s = size; ; s--) {
+      ctx.font = s + 'px Pangolin, cursive';
+      const lines = [];
+      for (const part of all) {   // каждая кнопка — с новой строки
+        let line = '';
+        for (const w of part.split(' ')) {
+          const test = line ? line + ' ' + w : w;
+          if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+        }
+        if (line) lines.push(line);
+      }
+      if (lines.length * s * lhK <= maxH || s <= min) hold(false);
+      if (lines.length * s * lhK <= maxH || s <= min) return { lines, size: s, lh: s * lhK };
+    }
+  }
+  function drawLines(ctx, f, x, y, color) { f.lines.forEach((l, i) => draw.text(ctx, kept(l), x, y + f.lh * (i + 0.5), { size: f.size, font: 'hand', align: 'left', color })); }
 
   Party.prototype._drawIntro = function (ctx) {
-    const d = this.def, t = Math.max(0, this.t - 0.55);   // карточка выпрыгивает, когда варенье стекло
-    ctx.fillStyle = 'rgba(43,26,61,0.35)';
-    ctx.fillRect(-400, -400, VW + 800, VH + 800);
-    const k = popEase(t / 0.45);
-    ctx.save();
-    ctx.translate(VW / 2, VH / 2 - 30);
-    ctx.scale(k, k);
-    ctx.rotate(-0.015);
-    draw.panel(ctx, -480, -220, 960, 440, { r: 26, fill: PAPER, lw: 5 });
-    // линейки рецептурной карточки
-    ctx.strokeStyle = 'rgba(77,107,254,0.18)'; ctx.lineWidth = 2;
-    for (let y = -130; y < 210; y += 44) { ctx.beginPath(); ctx.moveTo(-470, y); ctx.lineTo(470, y); ctx.stroke(); }
-    ctx.strokeStyle = 'rgba(215,38,61,0.35)'; ctx.beginPath(); ctx.moveTo(-400, -215); ctx.lineTo(-400, 215); ctx.stroke();
-    draw.text(ctx, this._roundLabel(this.round), -360, -170, { size: 26, font: 'hand', align: 'left', color: '#5D4E6D' });
-    const map = d.maps && this.G && d.maps.find((m) => m.id === this.G.map);
-    if (map) draw.text(ctx, 'Карта: ' + map.name, 440, -170, { size: 26, font: 'hand', align: 'right', color: CLOTH });
-    if (d.dim === '3d') {
-      ctx.fillStyle = MINT; draw.rr(ctx, -470, -206, 58, 34, 10); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-      draw.text(ctx, '3D', -441, -188, { size: 20, color: '#FFF' });
+    const d = this.def, t = Math.max(0, this.t - 0.55), D = DEMO;   // карточка выпрыгивает, когда варенье стекло
+    // скатерть с вырезом под экран
+    ctx.beginPath(); ctx.rect(-500, -500, VW + 1000, VH + 1000); ctx.roundRect ? ctx.roundRect(D.x, D.y, D.w, D.h, 26) : ctx.rect(D.x, D.y, D.w, D.h);
+    ctx.fillStyle = cloth(ctx); ctx.fill('evenodd');
+    // телевизор: рамка поверх края картинки
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      const wag = Math.sin(this.time * 2 + s) * 3;
+      ctx.beginPath(); ctx.moveTo(VW / 2 + s * 24, 24); ctx.lineTo(VW / 2 + s * 100, -36 + wag);
+      ctx.lineWidth = 13; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 6; ctx.strokeStyle = '#CFC7DA'; ctx.stroke();
     }
-    let ns = 64;
+    draw.rr(ctx, D.x - 13, D.y - 13, D.w + 26, D.h + 26, 38); ctx.lineWidth = 34; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 24; ctx.strokeStyle = '#FF8A5C'; ctx.stroke();
+    draw.rr(ctx, D.x, D.y, D.w, D.h, 26); ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.font = '22px "Dela Gothic One", sans-serif';
+    const tagW = ctx.measureText('Как играют').width;
+    draw.panel(ctx, D.x + 18, 6, tagW + 62, 44, { r: 13, lw: 3.5, shadow: false });
+    if ((this.time * 1.4 % 1) < 0.6) { ctx.beginPath(); ctx.arc(D.x + 42, 28, 8, 0, Math.PI * 2); ctx.fillStyle = CLOTH; ctx.fill(); }
+    draw.text(ctx, 'Как играют', D.x + 64 + tagW / 2, 29, { size: 22 });
+
+    // слева — какой раунд и карта, справа — пульт
+    const note = (x, y, w, h, rot, delay, fn) => {
+      const k = popEase((t - delay) / 0.4); if (k <= 0) return;
+      ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(rot); draw.panel(ctx, -w / 2, -h / 2, w, h, { r: 18, fill: PAPER, lw: 4 }); fn(w, h); ctx.restore();
+    };
+    const map = d.maps && this.G && d.maps.find((m) => m.id === this.G.map), rows = [[this._roundLabel(this.round), INK]];
+    if (map) rows.push(['Карта: ' + map.name, CLOTH]);
+    if (d.team) rows.push(['Игра командами', '#1E9E8F']);
+    note(172, 150, 292, 44 + rows.length * 46, -0.03, 0.1, (w, h) => rows.forEach((r, i) => {
+      const f = fitLines(ctx, r[0], 4000, 99, 28, 28, 1);
+      ctx.font = '28px Pangolin, cursive';
+      const s = Math.min(28, 28 * (w - 36) / Math.max(1, ctx.measureText(f.lines[0]).width));
+      draw.text(ctx, r[0], 0, -h / 2 + 45 + i * 46, { size: s, font: 'hand', color: r[1] });
+    }));
+    if (d.dim === '3d') note(120, 330, 104, 70, 0.06, 0.2, () => draw.text(ctx, '3D', 0, 2, { size: 38, color: '#1E9E8F' }));
+    const pk = popEase((t - 0.2) / 0.4);
+    if (pk > 0) { ctx.save(); ctx.translate(1430, 210); ctx.rotate(0.05 + Math.sin(this.time * 2) * 0.02); draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 0, 0, 1.45 * pk); ctx.restore(); }
+
+    // карточка с правилами: слева цель, справа кнопки
+    const k = popEase(t / 0.45), CY = 690, CH = 224;
+    ctx.save(); ctx.translate(VW / 2, CY); ctx.scale(k, k);
+    draw.panel(ctx, -720, -CH / 2, 1440, CH, { r: 26, fill: PAPER, lw: 5 });
+    ctx.strokeStyle = 'rgba(77,107,254,0.2)'; ctx.lineWidth = 3; ctx.setLineDash([4, 12]); ctx.beginPath(); ctx.moveTo(124, -CH / 2 + 26); ctx.lineTo(124, CH / 2 - 26); ctx.stroke(); ctx.setLineDash([]);
+    let ns = 50;
     ctx.font = ns + 'px "Dela Gothic One", sans-serif';
     const nw = ctx.measureText(d.name).width;
-    if (nw > 600) ns = Math.max(38, Math.floor(ns * 600 / nw));
-    draw.text(ctx, d.name, -360, -112, { size: ns, align: 'left' });
-    const gy = wrapText(ctx, d.goal || '', -360, -40, 560, 40, { size: 34, font: 'hand' });
-    // управление: ужимаем шрифт, пока текст влезает в карточку
-    const cy0 = Math.max(110, gy + 50);
-    let cs = 26;
-    for (; cs > 17; cs--) {
-      ctx.font = cs + 'px Pangolin, cursive';
-      let lines = 1, line = '';
-      for (const w of String(d.controls || '').split(' ')) {
-        const test = line ? line + ' ' + w : w;
-        if (ctx.measureText(test).width > 560 && line) { lines++; line = w; } else line = test;
-      }
-      if (cy0 + (lines - 1) * cs * 1.22 <= 196) break;
-    }
-    wrapText(ctx, d.controls || '', -360, cy0, 560, Math.round(cs * 1.22), { size: cs, font: 'hand', color: '#5D4E6D' });
-    draw.pad(ctx, (d.pad && d.pad.layout) || 'move', 330, 10, 1.15);
+    if (nw > 770) ns = Math.floor(ns * 770 / nw);
+    draw.text(ctx, d.name, -686, -CH / 2 + 46, { size: ns, align: 'left' });
+    drawLines(ctx, fitLines(ctx, d.goal, 780, 128, 34, 22, 1.18), -686, -CH / 2 + 82);
+    drawLines(ctx, fitLines(ctx, d.controls, 530, CH - 40, 32, 17, 1.18), 154, -CH / 2 + 22, '#5D4E6D');
     ctx.restore();
-    if (this.twist) this._drawTwist(ctx, VW / 2, 150, t);
+    if (this.twist) this._drawTwist(ctx, VW / 2, 562, t);
     // кто прочитал правила
-    const left = T.intro - this.t;
-    if (left >= 3.2 && t > 0.6) {
-      const RX = VW / 2 + 190;   // правее: слева внизу кнопки «Пауза» и «Пропустить»
-      const hs = this.players.filter((p) => !p.bot && !p.offline);
-      const secs = Math.ceil(left - 3.2);
-      const a = clamp((t - 0.6) / 0.4, 0, 1);
+    const left = T.intro - this.t, a = clamp((t - 0.6) / 0.4, 0, 1);
+    if (left > CUR_IN && a > 0) {
+      const hs = this.players.filter((p) => !p.bot && !p.offline), n = hs.length, x0 = 452, w = 1108;   // правее кнопок «Пауза» и «Пропустить»
       ctx.globalAlpha = a;
-      draw.panel(ctx, RX - 420, VH - 168, 840, 128, { r: 22, fill: PAPER, lw: 4 });
-      draw.text(ctx, 'Всё понятно? Жми «А» — начнём раньше. Старт через ' + secs + ' с', RX, VH - 136, { size: 28, font: 'hand' });
-      const n = hs.length, gap = Math.min(96, 760 / Math.max(1, n));
+      draw.panel(ctx, x0, 822, w, 66, { r: 20, fill: BUTTER, lw: 4, shadow: false });
+      draw.text(ctx, 'Всё понятно? Жми «А»! Старт через ' + Math.ceil(left - CUR_IN) + ' с', x0 + 26, 856, { size: 28, font: 'hand', align: 'left' });
+      const gap = Math.min(62, 470 / Math.max(1, n));
       hs.forEach((p, i) => {
-        const x = RX + (i - (n - 1) / 2) * gap, y = VH - 78;
-        ctx.globalAlpha = a * (p.introReady ? 1 : 0.45);
-        draw.portrait(ctx, p.look, x, y, 56, this.time + i);
+        const x = x0 + w - 40 - (n - 1 - i) * gap, y = 854;
+        ctx.globalAlpha = a * (p.introReady ? 1 : 0.4);
+        draw.portrait(ctx, p.look, x, y, 48, this.time + i);
         if (p.introReady) {
-          ctx.beginPath(); ctx.arc(x + 22, y + 18, 14, 0, Math.PI * 2); ctx.fillStyle = MINT; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(x + 15, y + 18); ctx.lineTo(x + 20, y + 24); ctx.lineTo(x + 30, y + 12); ctx.lineWidth = 4; ctx.strokeStyle = '#FFF'; ctx.stroke();
+          ctx.beginPath(); ctx.arc(x + 17, y + 14, 12, 0, Math.PI * 2); ctx.fillStyle = MINT; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x + 11, y + 14); ctx.lineTo(x + 16, y + 19); ctx.lineTo(x + 24, y + 9); ctx.lineWidth = 4; ctx.strokeStyle = '#FFF'; ctx.stroke();
         }
       });
       ctx.globalAlpha = 1;
     }
-    // отсчёт
-    if (left < 3.2) {
-      const n = Math.ceil(left - 0.2);
-      const label = n >= 1 ? String(n) : 'Вперёд!';
-      const local = 1 - ((left - 0.2) % 1);
-      const s = n >= 1 ? 0.6 + popEase(local * 2.5) * 0.4 : 1;
-      countPic(ctx, label, VW / 2, VH - 120, s);
-    }
   };
+
 
   /* ---------------- картинки игр: img/games/<id>[-<карта>].webp ----------------
      thumb(id, map) → готовая картинка или null (ещё грузится либо её нет). */
@@ -1297,7 +1371,8 @@
 
   function wrapText(ctx, str, x, y, maxW, lh, o) {
     ctx.font = (o.size || 30) + 'px ' + (o.font === 'hand' ? 'Pangolin, cursive' : '"Dela Gothic One", sans-serif');
-    const words = String(str).split(' ');
+    const words = tr(str).split(' ');
+    hold(true);
     let line = '', yy = y;
     for (const w of words) {
       const test = line ? line + ' ' + w : w;
@@ -1305,6 +1380,7 @@
       else line = test;
     }
     if (line) draw.text(ctx, line, x, yy, Object.assign({ align: 'left' }, o));
+    hold(false);
     return yy;
   }
   draw.wrap = wrapText;
@@ -1618,9 +1694,10 @@
         project(v) { return STAGE3D.project(v, G._camera); },
       } : null,
 
-      sfx(name, o) { party._sfx(name, o); },
-      buzz(p, ms) { if (p && ms >= 80) warm(ms / 22, p, 'hit'); if (p && !p.bot && party.h.buzz) party.h.buzz(p.id, ms || 40); },
-      shake(n) { warm(n * 1.2); if (party.h.shake) party.h.shake(n); },
+      demo: !!party._demo,          // true — это показ перед раундом: играют боты, людям ничего не сообщаем
+      sfx(name, o) { party._sfx(name, party._demo ? Object.assign({}, o, { vol: (o && o.vol != null ? o.vol : 1) * 0.25 }) : o); },
+      buzz(p, ms) { if (party._demo) return; if (p && ms >= 80) warm(ms / 22, p, 'hit'); if (p && !p.bot && party.h.buzz) party.h.buzz(p.id, ms || 40); },
+      shake(n) { if (party._demo) return; warm(n * 1.2); if (party.h.shake) party.h.shake(n); },
       status(text) { G.statusText = text || ''; },
       burst(kind, x, y, o) { if (kind === 'confetti') warm(6); if (G.fx) try { G.fx.burst(kind, x, y, o || {}); } catch (e) {} },
       popup(text, x, y, color) { G._popups.push({ text, x, y, color: color || '#1E9E8F', t: 0 }); },
@@ -1752,7 +1829,7 @@
         if (x != null) G.popup((n > 0 ? '+' : '') + n, x, y, n > 0 ? '#1E9E8F' : CLOTH);
       },
       // закончить раунд. order — от лучшего к худшему (элемент — игрок или массив-ничья). Без order — по очкам и выбыванию
-      finish(order) { party._finishRound(order || null); },
+      finish(order) { if (party._demo) { party._demo.over = true; return; } party._finishRound(order || null); },
 
       _tick(dt, playing) {
         if (playing) {
@@ -1760,7 +1837,7 @@
           G.left = Math.max(0, (def.time || 60) - G.time);
           // боты и ушедшие игроки
           for (const p of G.players) {
-            if ((p.bot || p.offline) && !p.out) {
+            if ((p.bot || p.offline || party._demoing) && !p.out) {
               const was = { a: p.inp.a, b: p.inp.b };
               try { if (party.game.bot) party.game.bot(p, dt); } catch (e) { console.error(e); }
               if (p.inp.a && !was.a) { p.inp.aPressed = true; p.inp.aTaps++; }

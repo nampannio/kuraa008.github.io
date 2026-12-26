@@ -9,7 +9,7 @@
   if (!P) return;
   const { draw, T, INK, PAPER, CLOTH, clamp, rand, pick, shuffle, ease, popEase, drawCrown, thumb, freshFirst, freshMaps } = ZH.kit;
   const VW = 1600, VH = 900, CUR_IN = 0.5;
-  const NO_DUEL = ['karaoke', 'ants'];           // хором и против муравьёв — это не дуэль
+  const NO_DUEL = ['karaoke', 'ants', 'chairs'];           // хором и против муравьёв — это не дуэль
   const JAMS = ['#FF4F79', '#FF8A3D', '#B455D6', '#2EC4B6', '#4D6BFE'];
   const SIDE = ['#FF6F91', '#5BC0EB'];
   const FALSE_FROM = 1.5;                        // раньше этого нажатия в «кто быстрее» не считаем: могли остаться от игры

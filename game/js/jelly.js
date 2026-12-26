@@ -145,13 +145,13 @@
              hl: [-0.5, -0.4], hlA: -0.8, hlS: 1, ribs: [-0.64, -0.24, 0.24, 0.64], tier: -0.18 },
     tower: { w: 0.74, yc: 0.10, ht: 1.42, nt: 2.8, nb: 6, taper: 0.08, face: [0, -0.1], fs: 0.9,
              hl: [-0.38, -0.78], hlA: -1.15, hlS: 0.85, ribs: [-0.55, -0.18, 0.18, 0.55] },
-    bean:  { w: 1.18, yc: 0.30, ht: 0.92, nt: 2.0, nb: 4, taper: 0, dent: 0.1, face: [0, 0.26], fs: 1,
+    bean:  { w: 1.18, yc: 0.30, ht: 0.92, nt: 2.0, nb: 4, taper: 0, dent: 0.1, face: [0, 0.18], fs: 1,
              hl: [-0.66, -0.16], hlA: -0.5, hlS: 1 },
     cube:  { w: 0.92, yc: 0.12, ht: 0.92, nt: 5, nb: 7, taper: 0, face: [0, 0.12], fs: 1,
              hl: [-0.55, -0.52], hlA: -0.25, hlS: 1 },
-    drop:  { w: 0.98, yc: 0.30, ht: 1.55, nt: 2, nb: 4, taper: 0, drop: true, face: [0, 0.28], fs: 0.95,
+    drop:  { w: 0.98, yc: 0.30, ht: 1.55, nt: 2, nb: 4, taper: 0, drop: true, face: [0, 0.22], fs: 0.95,
              hl: [-0.42, -0.2], hlA: -1.0, hlS: 0.95 },
-    flan:  { w: 0.98, yc: 0.25, ht: 0.98, nt: 7, nb: 7, taper: 0.22, syrup: true, face: [0, 0.34], fs: 0.95,
+    flan:  { w: 0.98, yc: 0.25, ht: 0.98, nt: 7, nb: 7, taper: 0.22, syrup: true, face: [0, 0.25], fs: 0.95,
              hl: [-0.55, -0.1], hlA: -0.55, hlS: 0.9 }
   };
   var shapeCache = {};

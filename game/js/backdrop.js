@@ -865,6 +865,7 @@
 
   const BACKDROP = {
     apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive, gameGarland,
+    redraw() { refresh(true); },
     setSeason(s) { s = s || null; if (s === BACKDROP.season) return; BACKDROP.season = s; refresh(true); if (s && document.fonts) Promise.all([document.fonts.load('40px "Dela Gothic One"', '1'), document.fonts.load('18px Pangolin', 'д')]).then(() => refresh(true), () => {}); },
   };
   window.BACKDROP = BACKDROP;
