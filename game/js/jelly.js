@@ -115,6 +115,10 @@
       deep: rgbStr(mix(c, PLUM_RGB, 0.58)),
       light: rgbStr(mix(c, WHITE_RGB, 0.5)),
       pale: rgbStr(mix(c, WHITE_RGB, 0.8)),
+      top: rgbStr(mix(c, WHITE_RGB, 0.26)),
+      low: rgbStr(mix(c, PLUM_RGB, 0.16)),
+      line: rgbStr(mix(c, PLUM_RGB, 0.82)),
+      glow: mix(c, [255, 244, 205], 0.72).map(Math.round).join(','),
       lum: lum,
       dim: lum < 0.32
     };
@@ -1546,11 +1550,11 @@
     var BA = A * spA;
 
     // тело: просвечивает, внутри начинка, блики и тень
-    ctx.globalAlpha = BA * 0.84; ctx.fillStyle = pal.base; ctx.fill(path);
+    ctx.globalAlpha = BA * 0.9; ctx.fillStyle = this._grads(ctx).body; ctx.fill(path);
     ctx.save(); ctx.clip(path);
     this._drawInside(ctx, BA, LW);
     ctx.restore();
-    ctx.globalAlpha = BA; ctx.strokeStyle = PLUM; ctx.lineWidth = LW; ctx.stroke(path);
+    ctx.globalAlpha = BA; ctx.strokeStyle = pal.line; ctx.lineWidth = LW; ctx.stroke(path);
 
     // лицо и аксессуары
     if (!o.noFace) this._drawFace(ctx, BA, LW, path);
@@ -1599,6 +1603,17 @@
     ctx.restore();
   };
 
+  // переливы считаются один раз на желейку: пересоздаются, только если сменился холст, размер или вкус
+  Jelly.prototype._grads = function (ctx) {
+    var g = this._gr, r = this.r, S = this.S, pal = this.pal;
+    if (g && g.ctx === ctx && g.r === r && g.S === S && g.pal === pal) return g;
+    var h = (1 - S.top) * r, body = ctx.createLinearGradient(0, -h, 0, r * 0.05);
+    body.addColorStop(0, pal.top); body.addColorStop(0.5, pal.base); body.addColorStop(1, pal.low);
+    var glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glow.addColorStop(0, 'rgba(' + pal.glow + ',0.85)'); glow.addColorStop(0.45, 'rgba(' + pal.glow + ',0.38)'); glow.addColorStop(1, 'rgba(' + pal.glow + ',0)');
+    return (this._gr = { ctx: ctx, r: r, S: S, pal: pal, body: body, glow: glow });
+  };
+
   Jelly.prototype._drawInside = function (ctx, A, LW) {
     var S = this.S, r = this.r, pal = this.pal, L = this.look, t = this.t, i, k;
 
@@ -1642,11 +1657,15 @@
     ctx.fill();
 
     // тёмная полоса снизу + густая тень по нижнему краю (полумесяц по контуру)
-    ctx.globalAlpha = A * 0.42; ctx.fillStyle = pal.dark;
+    ctx.globalAlpha = A * 0.26; ctx.fillStyle = pal.dark;
     ell(ctx, this.lean * r * 0.1, r * 0.78, r * 1.75 * (1 + this.sq * 0.7), r * 1.08 * (1 - this.sq * 0.8));
     ctx.fill();
     ctx.globalAlpha = A * 0.4; ctx.fillStyle = pal.deep;
     this._crescent(ctx, -r * 0.06, -r * 0.17); ctx.fill('evenodd');
+    // свет собирается у дна напротив блика — так светится настоящее желе
+    this._warp(0.34 * S.w, 0.62);
+    ctx.save(); ctx.translate(WX, WY); ctx.scale(r * 0.85 * (1 + this.sq * 0.5), r * 0.52 * (1 - this.sq * 0.4));
+    ctx.globalAlpha = A * 0.8; ctx.fillStyle = this._grads(ctx).glow; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
     // светлый ободок по верхнему краю — толща мармелада
     ctx.globalAlpha = A * 0.38; ctx.fillStyle = pal.pale;
     this._crescent(ctx, r * 0.07, r * 0.1); ctx.fill('evenodd');
@@ -1726,6 +1745,13 @@
     ctx.globalAlpha = A;
   };
 
+  function cheeks(c, e, g, A) {   // лёгкий румянец у всех
+    c.globalAlpha = A * 0.3; c.fillStyle = '#FF4F79';
+    ell(c, -g.EX * 1.32, g.EY + e * 1.35, e * 0.62, e * 0.36); c.fill();
+    ell(c, g.EX * 1.32, g.EY + e * 1.35, e * 0.62, e * 0.36); c.fill();
+    c.globalAlpha = A;
+  }
+
   Jelly.prototype._drawFace = function (ctx, A, LW, path) {
     var S = this.S, r = this.r, L = this.look, pal = this.pal;
     var e = 0.152 * r * S.fs;
@@ -1756,6 +1782,7 @@
     ctx.globalAlpha = A; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
 
     if (FACE_PRE[L.acc]) faceAcc(ctx, FACE_PRE[L.acc], L.acc, e, g);
+    else cheeks(ctx, e, g, A);
 
     // глаза: моргание — веко сплющивает глаз, на пике закрыт
     var special = eyesId === 'happy' || eyesId === 'ouch' || eyesId === 'xx';

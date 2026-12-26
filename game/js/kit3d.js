@@ -1335,6 +1335,11 @@
     HALO = pal.dim ? pal.pale : null;
     if (L.acc === 'bib') drawBib(c, e, LW * 0.85);
     if (FACE_PRE[L.acc]) FACE_PRE[L.acc](c, e, g);
+    else {   // лёгкий румянец у всех
+      c.save(); c.globalAlpha *= 0.32; c.fillStyle = '#FF4F79';
+      for (var ck = -1; ck <= 1; ck += 2) { c.beginPath(); c.ellipse(ck * g.EX * 1.32, g.EY + e * 1.35, e * 0.62, e * 0.36, 0, 0, TAU); c.fill(); }
+      c.restore();
+    }
     var eyesId = st.eyes, bAmt = st.blink, closed = bAmt > 0.62;
     if (eyesId === 'cyclops') {
       if (closed) eyeClosed(c, 0, g.EY, e * 1.6);
@@ -1396,7 +1401,11 @@
           'float jFr = 1.0 - abs(dot(normalize(vViewPosition), normal));',
           'jFr = jFr * jFr;',
           'diffuseColor.a = mix(diffuseColor.a, 1.0, jFr * 0.92);',
-          'outgoingLight = mix(outgoingLight, outgoingLight * 0.68, jFr * 0.7);',
+          'outgoingLight = mix(outgoingLight, outgoingLight * mix(vec3(0.72), diffuseColor.rgb, 0.35), jFr * 0.7);',
+          // свет собирается внизу напротив лампы, цвет сочнее
+          'float jG = smoothstep(0.05, 0.95, dot(normal, vec3(0.48, -0.62, 0.62)));',
+          'outgoingLight += (diffuseColor.rgb * 0.75 + vec3(0.25, 0.22, 0.14)) * jG * 0.34;',
+          'outgoingLight = max(vec3(0.0), mix(vec3(dot(outgoingLight, vec3(0.299, 0.587, 0.114))), outgoingLight, 1.16));',
           // «окно» в мармеладе: дешёвая замена карты окружения
           'vec3 jR = reflect(-normalize(vViewPosition), normal);',
           'float jW = smoothstep(0.30, 0.42, jR.y) * (1.0 - smoothstep(0.72, 0.84, jR.y)) * (1.0 - smoothstep(0.30, 0.46, abs(jR.x + 0.12)));',
@@ -1423,7 +1432,7 @@
     this.hatG = new THREE.Group(); this.hatPivot.add(this.hatG);
     var U = this.U = { uWob: { value: 0 }, uWobT: { value: Math.random() * 10 }, uWobH: { value: 2 * r } };
 
-    this.mOuter = lit({ vertexColors: true, transparent: true, opacity: 0.64, roughness: 0.16, metalness: 0,
+    this.mOuter = lit({ vertexColors: true, transparent: true, opacity: 0.72, roughness: 0.16, metalness: 0,
       clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.9 });
     this.mOuter.onBeforeCompile = wobInject(U, true);
     this.mInner = lit({ vertexColors: true, side: THREE.BackSide, roughness: 0.6, metalness: 0, emissiveIntensity: 0.3, envMapIntensity: 0.3 });

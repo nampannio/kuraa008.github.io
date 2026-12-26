@@ -175,6 +175,18 @@
   }
 
   // ---------------- окно с занавесками ----------------
+  // вечером (с 18 до 7) за окном ночь, а в меню горит тёплый свет
+  function isEvening() { const h = BACKDROP.hour != null ? BACKDROP.hour : new Date().getHours(); return h >= 18 || h < 7; }
+  let eveG = null, eveC = null;
+  function drawEvening(c) {
+    if (!isEvening()) return;
+    if (eveC !== c) {
+      eveC = c; eveG = c.createRadialGradient(830, 380, 120, 830, 420, 980);
+      eveG.addColorStop(0, 'rgba(255,190,90,0.16)'); eveG.addColorStop(0.45, 'rgba(150,80,90,0.16)'); eveG.addColorStop(1, 'rgba(43,26,80,0.46)');
+    }
+    c.fillStyle = eveG; c.fillRect(-900, -600, 3400, 2100);
+  }
+
   function drawWindow(c) {
     const X = 644, Y = 58, W = 312, H = 206, cx = X + W / 2;
     // тень рамы
@@ -185,14 +197,23 @@
     c.save();
     rr(c, X, Y, W, H, [20, 20, 2, 2]); c.clip();
     const ny = BACKDROP.season === 'ny';
-    c.fillStyle = ny ? '#BFD7EE' : C.sky; c.fillRect(X, Y, W, H);
-    c.fillStyle = ny ? '#D9E8F6' : C.skyLow; c.fillRect(X, Y + H * 0.55, W, H * 0.45);
-    // солнце
-    c.fillStyle = 'rgba(255,233,160,0.45)'; circle(c, X + W - 66, Y + 52, 34); c.fill();
-    c.fillStyle = C.sun; circle(c, X + W - 66, Y + 52, 22); c.fill();
+    const eve = isEvening();
+    c.fillStyle = eve ? '#4B4A8C' : ny ? '#BFD7EE' : C.sky; c.fillRect(X, Y, W, H);
+    c.fillStyle = eve ? '#8A6BA8' : ny ? '#D9E8F6' : C.skyLow; c.fillRect(X, Y + H * 0.55, W, H * 0.45);
+    if (eve) {   // звёзды и месяц
+      c.fillStyle = '#FFF3C4';
+      for (const [sx, sy, sr] of [[28, 26, 2.4], [74, 44, 1.8], [112, 20, 2.6], [176, 58, 1.8], [150, 32, 2.2], [208, 78, 2], [286, 96, 2.2], [48, 88, 2], [290, 26, 1.8]]) { circle(c, X + sx, Y + sy, sr); c.fill(); }
+      c.fillStyle = 'rgba(255,243,196,0.25)'; circle(c, X + W - 66, Y + 52, 34); c.fill();
+      c.fillStyle = '#FFF0B0'; circle(c, X + W - 66, Y + 52, 22); c.fill();
+      c.fillStyle = 'rgba(214,178,120,0.45)'; circle(c, X + W - 73, Y + 46, 5); c.fill(); circle(c, X + W - 59, Y + 60, 3.5); c.fill();
+    } else {
+      // солнце
+      c.fillStyle = 'rgba(255,233,160,0.45)'; circle(c, X + W - 66, Y + 52, 34); c.fill();
+      c.fillStyle = C.sun; circle(c, X + W - 66, Y + 52, 22); c.fill();
+    }
     // облака
     const cloud = (x, y, s) => {
-      c.fillStyle = C.cloud;
+      c.fillStyle = eve ? 'rgba(255,255,255,0.28)' : C.cloud;
       c.beginPath();
       c.arc(x, y, 14 * s, Math.PI * 0.5, Math.PI * 1.5);
       c.arc(x + 16 * s, y - 12 * s, 16 * s, Math.PI, Math.PI * 2);
@@ -864,7 +885,7 @@
   }
 
   const BACKDROP = {
-    apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive, gameGarland,
+    apply, render, refresh: () => refresh(true), lastMs: 0, colors: C, season: null, isNewYear, drawLive, gameGarland, drawEvening, isEvening, hour: null,
     redraw() { refresh(true); },
     setSeason(s) { s = s || null; if (s === BACKDROP.season) return; BACKDROP.season = s; refresh(true); if (s && document.fonts) Promise.all([document.fonts.load('40px "Dela Gothic One"', '1'), document.fonts.load('18px Pangolin', 'д')]).then(() => refresh(true), () => {}); },
   };

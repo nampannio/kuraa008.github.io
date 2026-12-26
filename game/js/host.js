@@ -337,7 +337,17 @@
   // ---------------- живая кухня: тостер, морозилка, кот, фото чемпионов (menufun.js) ----------------
   const fun = world && window.MENUFUN ? MENUFUN.create({
     PROPS, letters, actors, ball, burst, play, wobble: wobbleLetter, popJar,
+    daily: gameOfDay, // никто ещё не зашёл — играем с клавиатуры, телефоны могут подключиться по ходу
+    playDaily: () => { const g = gameOfDay(); if (!g) return; if (!realPlayers().length) addKeyboardPlayer('kb1'); play('select'); launchParty([g.id]); },
   }) : null;
+
+  // игра дня: каждый день новая, у всех одна и та же
+  function gameOfDay() {
+    const all = (window.ZH && ZH.games || []).filter((g) => !skipped(g.id) && (g.dim !== '3d' || can3d()));
+    if (!all.length) return null;
+    const d = new Date(), day = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+    return all[(day * 23) % all.length];
+  }
 
   // клик по банке — из неё вылетает ещё одна желейка (на столе не больше пяти)
   let jarN = 0;
@@ -1615,20 +1625,27 @@
     const x = L.x + L.w / 2, base = L.y + L.h + L.drop;
     ctx.save();
     ctx.translate(x, base);
-    ctx.transform(1, 0, L.sk * 0.25, 1, 0, 0);
-    ctx.scale(1 + (1 - L.sy) * 0.6, L.sy);
+    const idle = L.landed ? Math.sin(time * 1.9 + L.i * 0.75) : 0;   // буквы тихонько дышат волной
+    ctx.transform(1, 0, L.sk * 0.25 + idle * 0.018, 1, 0, 0);
+    ctx.scale(1 + (1 - L.sy) * 0.6 - idle * 0.008, L.sy + idle * 0.014);
     ctx.fillStyle = SHADOW;
     rr(-L.w / 2 + 8, -L.h + 8, L.w, L.h, 22);
     ctx.fill();
     // тело-кубик
     rr(-L.w / 2, -L.h, L.w, L.h, 22);
-    ctx.globalAlpha = 0.9;
+    ctx.globalAlpha = 0.95;
     ctx.fillStyle = L.color;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(43,26,61,0.18)';
-    rr(-L.w / 2 + 3, -22, L.w - 6, 19, [0, 0, 18, 18]);
-    ctx.fill();
+    // свет проходит сквозь желе: сверху светлее, внизу гуще, в углу — тёплое пятно
+    if (!L.g1) {
+      L.g1 = ctx.createLinearGradient(0, -L.h, 0, 0);
+      L.g1.addColorStop(0, 'rgba(255,255,255,0.34)'); L.g1.addColorStop(0.45, 'rgba(255,255,255,0)'); L.g1.addColorStop(0.6, 'rgba(43,26,61,0)'); L.g1.addColorStop(1, 'rgba(43,26,61,0.26)');
+      L.g2 = ctx.createRadialGradient(L.w * 0.2, -L.h * 0.2, 2, L.w * 0.2, -L.h * 0.2, L.w * 0.55);
+      L.g2.addColorStop(0, 'rgba(255,246,214,0.6)'); L.g2.addColorStop(1, 'rgba(255,246,214,0)');
+    }
+    ctx.fillStyle = L.g1; ctx.fill();
+    ctx.fillStyle = L.g2; ctx.fill();
     rr(-L.w / 2, -L.h, L.w, L.h, 22);
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = INK;
@@ -1639,11 +1656,13 @@
     ctx.ellipse(-L.w / 2 + 20, -L.h + 24, 9, 14, -0.4, 0, Math.PI * 2);
     ctx.fill();
     // буква
-    ctx.fillStyle = INK;
-    ctx.font = '76px "Dela Gothic One", sans-serif';
+    ctx.font = (L.ch === 'Ж' ? 60 : 74) + 'px "Dela Gothic One", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(L.ch, 2, -L.h / 2 + 4);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 13;
+    ctx.strokeText(L.ch, 2, -L.h / 2 + 7);
+    ctx.fillStyle = '#FFF8E7';
+    ctx.fillText(L.ch, 2, -L.h / 2 + 3);
     ctx.restore();
     ctx.textBaseline = 'alphabetic';
   }
@@ -1657,6 +1676,7 @@
 
     if (party && party.active) { party.draw(ctx); return; }
 
+    if (window.BACKDROP && BACKDROP.drawEvening) BACKDROP.drawEvening(ctx);
     if (festive) BACKDROP.drawLive(ctx, performance.now() / 1000);
     if (fun) fun.drawBack(ctx);
     drawTable();
@@ -1686,9 +1706,30 @@
     if (fx) try { fx.draw(ctx); } catch (e) {}
   }
 
+  // Браузер сообщает время кадра неровно (15, 18, 16 мс…), и движение мелко дрожит. Шаг подгоняется
+  // под частоту экрана, а накопленная разница возвращается незаметными долями — часы не отстают.
+  const ticks = [];
+  let period = 1 / 60, debt = 0;
+  function evenDt(raw) {
+    if (!(raw > 0)) return 0;
+    if (raw > 0.1) { debt = 0; return 0.05; }
+    ticks.push(raw);
+    if (ticks.length >= 24) {
+      const m = ticks.slice().sort((a, b) => a - b)[ticks.length >> 1];
+      if (m > 0.004 && m < 0.04) period = Math.abs(m - period) < period * 0.02 ? period + (m - period) * 0.2 : m;
+      ticks.length = 0;
+    }
+    const n = Math.round(raw / period);
+    const d = n >= 1 && n <= 3 && Math.abs(raw - n * period) < period * 0.35 ? n * period : raw;
+    debt += raw - d;
+    const back = clamp(debt * 0.1, -period * 0.03, period * 0.03);
+    debt -= back;
+    return clamp(d + back, 0, 0.05);
+  }
+
   let last = performance.now();
   function loop(t) {
-    const dt = Math.max(0, Math.min(0.05, (t - last) / 1000));
+    const dt = evenDt((t - last) / 1000);
     last = t;
     pollPads();
     update(dt);

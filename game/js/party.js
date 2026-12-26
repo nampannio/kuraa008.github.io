@@ -1840,6 +1840,13 @@
             if ((p.bot || p.offline || party._demoing) && !p.out) {
               const was = { a: p.inp.a, b: p.inp.b };
               try { if (party.game.bot) party.game.bot(p, dt); } catch (e) { console.error(e); }
+              // джойстик бота доезжает до нового места, а не прыгает: боты двигаются мягко, как люди
+              const w = p._stick || (p._stick = { x: 0, y: 0, tx: 0, ty: 0 }), ease = 1 - Math.exp(-dt * 22);
+              if (p.inp.x !== w.x) w.tx = p.inp.x || 0;
+              if (p.inp.y !== w.y) w.ty = p.inp.y || 0;
+              w.x = Math.abs(w.tx - w.x) < 0.03 ? w.tx : w.x + (w.tx - w.x) * ease;
+              w.y = Math.abs(w.ty - w.y) < 0.03 ? w.ty : w.y + (w.ty - w.y) * ease;
+              p.inp.x = w.x; p.inp.y = w.y;
               if (p.inp.a && !was.a) { p.inp.aPressed = true; p.inp.aTaps++; }
               if (p.inp.b && !was.b) { p.inp.bPressed = true; p.inp.bTaps++; }
             }

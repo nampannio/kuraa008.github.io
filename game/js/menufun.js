@@ -249,7 +249,34 @@
       if (cat.lineT > 0) bubble(c, cat.line, cat.x, y - 48, Math.min(1, cat.lineT * 5));
     }
 
+    /* ---------- игра дня: пока на верёвке никого нет ---------- */
+    const DAY = { x: 520, y: 484, w: 620, h: 172 };
+    const dayOn = () => !table && photos.every((p) => p.empty) && !!(env.daily && window.ZH && ZH.kit && env.daily());
+    let dayV = 0;
+    function drawDay(c) {
+      const g = env.daily(), D = ZH.kit.draw, pic = ZH.kit.thumb(g.id), x = DAY.x, y = DAY.y;
+      c.save(); c.translate(x + DAY.w / 2, y); c.rotate(-0.008 + Math.sin(time * 1.3) * 0.004); c.scale(1 + dayV * 0.02, 1 + dayV * 0.02); c.translate(-DAY.w / 2, 0);
+      c.lineWidth = 4; c.strokeStyle = INK;
+      for (const rx of [70, DAY.w - 70]) { c.beginPath(); c.moveTo(rx, -18); c.lineTo(rx, 4); c.stroke(); }
+      c.fillStyle = SHADOW; rr(c, 8, 9, DAY.w, DAY.h, 18); c.fill();
+      rr(c, 0, 0, DAY.w, DAY.h, 18); inked(c, '#FFF8E7', 3.5);
+      c.save(); rr(c, 14, 14, 256, 144, 12); c.fillStyle = '#F3E9DC'; c.fill();
+      if (pic) { c.clip(); c.drawImage(pic, 14, 14, 256, 144); }
+      c.restore(); rr(c, 14, 14, 256, 144, 12); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
+      rr(c, 286, 16, 132, 30, 15); inked(c, '#FFE14D', 2.5);
+      D.text(c, 'Игра дня', 352, 32, { size: 21, font: 'hand', color: INK });
+      c.font = '30px "Dela Gothic One", sans-serif';
+      const w = c.measureText(g.name).width, fs = Math.min(30, 30 * 316 / w);
+      D.text(c, g.name, 286, 73, { size: fs, align: 'left', color: INK });
+      D.text(c, g.controls ? (g.dim === '3d' ? '3D-игра' : '2D-игра') : '', 432, 32, { size: 20, font: 'hand', align: 'left', color: '#8B7F96' });
+      rr(c, 286, 105 + dayV * 2, 190, 48, 16); c.fillStyle = INK; c.fill();
+      rr(c, 286, 99 + dayV * 4, 190, 48, 16); inked(c, '#FF4F79', 3);
+      D.text(c, 'Играть', 381, 124 + dayV * 4, { size: 24, color: INK });
+      c.restore();
+    }
+
     function drawPhotos(c) {
+      if (dayOn()) { drawDay(c); return; }
       c.beginPath(); c.moveTo(R.x0, R.y); c.quadraticCurveTo((R.x0 + R.x1) / 2, R.y + R.sag * 2, R.x1, R.y);
       c.lineWidth = 6; c.strokeStyle = INK; c.stroke(); c.lineWidth = 2.5; c.strokeStyle = '#E2B07A'; c.stroke();
       for (const x of [R.x0, R.x1]) { disc(c, x, R.y, 6); inked(c, '#D9DCE6', 2.5); }
@@ -359,6 +386,7 @@
       if (inBox(p, F.x, F.y, F.w, 126)) return { go: () => openFreezer(false) };
       if (cat.up > 0.5 && Math.abs(p.x - cat.x) < 42 && p.y > 170 && p.y < 268) return { go: meow };
       if (inBox(p, 644, 58, 312, 206)) return { go: () => { if (!cat.want) callCat(); } };
+      if (dayOn()) return inBox(p, DAY.x, DAY.y, DAY.w, DAY.h) ? { day: true, go: env.playDaily } : null;
       const i = photos.findIndex((f, n) => { const x = slotX(n), y = ropeY(x); return inBox(p, x - PW * PK / 2, y, PW * PK, (PH + 6) * PK); });
       if (i >= 0) return { go: () => { const f = photos[i]; f.va += (p.x > slotX(i) ? -1 : 1) * 9; play('cloth', { vol: 0.4 }); if (!f.empty) say(pick(table ? ['Это же ' + f.name + '!', 'Привет, ' + f.name + '!'] : ['Это же ' + f.name + '!', 'Чемпион!', 'Я следующий!'])); } };
       return null;
@@ -367,7 +395,7 @@
     return {
       update, note, react, champion,
       click(p) { const t = target(p); if (!t) return false; t.go(); return true; },
-      over(p) { return !!target(p); },
+      over(p) { const t = target(p); dayV = t && t.day ? 1 : 0; return !!t; },
       drawBack: drawCat,
       drawProps(c) { drawFreezer(c); drawPhotos(c); drawToaster(c); },
       drawFront(c) { for (const b of berries) drawBerry(c, b); },
