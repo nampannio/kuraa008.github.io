@@ -689,7 +689,42 @@
     return g.mapping === 'standard' ? 'xbox' : 'usb';
   }
   const padWas = {}, padSeen = {}, padHat = {};
-  let padHit = { i: -1, t: -1e9 };   // кто и когда жал последним
+  /* DS4Windows и Steam показывают один джойстик дважды: сам PS4 и его копия «Xbox 360», копия повторяет всё с задержкой.
+     Поэтому новый джойстик садится рядом с другими, только когда сделал что-то сам: другой молчал и до этого, и после.
+     padAct[i] — когда i-й последний раз был занят (вообще, кнопкой ✕ и по сторонам стика), padSolo['j:i'] — «j точно не копия i». */
+  const PAD_QUIET = 220, PAD_WAIT = 160, padAct = {}, padSolo = {}, padTry = {}, padAsk = {};
+  let padLast = 0;
+  const padForget = (i) => { for (const m of [padSolo, padTry]) for (const k in m) if (k.split(':').includes(String(i))) delete m[k]; delete padAct[i]; delete padAsk[i]; };
+  function padSigns(n, lim) { return { any: n.A || n.B || n.T || n.S || n.K || n.L || n.R || Math.hypot(n.x, n.y) > lim, a: n.A, u: n.y < -lim, d: n.y > lim, l: n.x < -lim, r: n.x > lim }; }
+  function padCompare(cur, t) {
+    const ids = Object.keys(cur), focus = document.hasFocus(), slow = t - padLast > 100;
+    padLast = t;
+    for (const i of ids) {
+      const s = padSigns(cur[i], 0.1), a = padAct[i] || (padAct[i] = { any: t, a: t, u: t, d: t, l: t, r: t });
+      for (const f in a) if (s[f] || !focus) a[f] = t;   // окно не в фокусе: копия Xbox молчит, это ничего не значит
+    }
+    for (const j of ids) {
+      const s = padSigns(cur[j], 0.75);
+      for (const i of ids) {
+        const pair = j + ':' + i;
+        if (i === j || padSolo[pair]) continue;
+        for (const f in s) {
+          const k = pair + ':' + f, at = padTry[k];
+          if (slow || (at && padAct[i][f] >= at)) delete padTry[k];   // повторил — похоже на копию; кадр запоздал — не доказательство
+          else if (at) { if (t - at >= PAD_WAIT) padSolo[pair] = true; }
+          else if (s[f] && t - padAct[i][f] > PAD_QUIET) padTry[k] = t;
+        }
+      }
+    }
+  }
+  // можно ли i-му сесть за стол: возможная копия не садится рядом с тем, кто уже сидит, а из двух новых садится сам PS4
+  function padMaySit(i, cur, t) {
+    const others = Object.keys(cur).map(Number).filter((q) => q !== i);
+    if (!others.length) return true;
+    if (t - padAsk[i] < PAD_WAIT) return false;
+    const rank = (q) => (cur[q].kind === 'ps' ? 0 : 10) + q;
+    return others.every((q) => padSolo[i + ':' + q] || (!actors.has('gp' + q) && !(padAsk[q] && rank(q) < rank(i))));
+  }
   function padBuzz(i, ms) {
     try {
       const g = navigator.getGamepads()[i], v = g && g.vibrationActuator;
@@ -733,11 +768,13 @@
   function pollPads() {
     let list;
     try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return; }
-    const t = performance.now();
+    const t = performance.now(), cur = {};
+    for (let i = 0; i < 8; i++) if (list[i] && list[i].connected) { cur[i] = readPad(list[i], i); cur[i].kind = padKind(list[i]); }
+    padCompare(cur, t);
     for (let i = 0; i < 8; i++) {
       const g = list[i], id = 'gp' + i, a = actors.get(id);
       if (!g || !g.connected) {
-        delete padWas[i]; delete padHat[i];
+        delete padWas[i]; delete padHat[i]; padForget(i);
         if (padSeen[i]) { delete padSeen[i]; renderPadLive(); }
         if (a && !a.offline) {   // провод вынули или сел аккумулятор: в партии подменит бот
           if (party && party.active) { a.offline = true; a.player.online = false; party.setOnline(id, false); toast(a.name + ': джойстик отключился'); }
@@ -747,13 +784,14 @@
         continue;
       }
       if (!padSeen[i]) { padSeen[i] = padKind(g); renderPadLive(); }
-      const now = readPad(g, i), was = padWas[i] || Object.assign({}, now, { d: '' });
+      const now = cur[i], was = padWas[i] || Object.assign({}, now, { d: '' });
       padWas[i] = now;
       const A = now.A && !was.A, B = now.B && !was.B, T = now.T && !was.T, St = now.S && !was.S, K = now.K && !was.K, C = now.C && !was.C;
-      const twin = padHit.i !== i && t - padHit.t < 70;   // DS4Windows и Steam показывают один джойстик дважды: нажатия приходят вместе
-      if (A || St) padHit = { i, t };
       if (!a) {
-        if ((A || St) && !twin) {
+        if (A || St) padAsk[i] = t;
+        if (padAsk[i] && t - padAsk[i] > 3000) delete padAsk[i];   // нажал ✕ одновременно с другим — хватит ещё раз или качнуть стик
+        if (padAsk[i] && padMaySit(i, cur, t)) {
+          delete padAsk[i];
           const n = addKeyboardPlayer(id, i);
           if (n) { n.player.kind = padKind(g); renderKbHint(); if (screen === 'title' || screen === 'pads') go('lobby'); else if (screen === 'game') joinParty(n); }
         }

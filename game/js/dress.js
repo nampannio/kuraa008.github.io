@@ -132,6 +132,8 @@
         const d = main + off * (side ? 2 : 0.6) + (side && off > (c.height + r.height) / 2 ? 400 : 0);
         if (d < bd) { bd = d; best = q; }
       }
+      // вправо с последней вещи ряда — на первую следующего
+      if (dir === 'right' && b.classList.contains('dr-item')) { const n = b.nextElementSibling; best = n || b; }
       if (best) { cur = best.dataset.nav; o.play('blip'); }
       mark(true);
     }
