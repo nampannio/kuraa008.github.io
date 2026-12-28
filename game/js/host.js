@@ -369,7 +369,7 @@
   let lastPad = { layout: 'move', phase: 'off' }, padOf = null;
   const party = window.ZH && ZH.Party ? new ZH.Party({
     sfx: (n, o) => play(n, o),
-    buzz: (pid, ms) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, { t: 'buzz', ms }); },
+    buzz: (pid, ms) => { const l = actors.get(pid); if (l && l.player && l.player.pad != null) { padBuzz(l.player.pad, ms); return; } const p = host && host.players.get(pid); if (p && p.online) host.send(p, { t: 'buzz', ms }); },
     shake: (n) => { if (settings.shake) shake = Math.min(16, shake + n); },
     // who(pid) — свой пульт каждому (турнир: двое играют, остальные болеют)
     pad: (spec, who) => {
@@ -379,7 +379,7 @@
       musicFor(spec.phase);
       renderKbHint();
     },
-    sendTo: (pid, msg) => { const p = host && host.players.get(pid); if (p && p.online) host.send(p, msg); },
+    sendTo: (pid, msg) => { const p = host && host.players.get(pid); if (!p || !p.online) return false; host.send(p, msg); return true; },
     onEnd: () => { if (fun) fun.champion(party.finalOrder); go('lobby'); for (const a of actors.values()) { a.ready = !!(a.player && a.player.local); } renderGuests(); },
   }) : null;
 
@@ -394,11 +394,18 @@
     return party.round % 2 ? 'hop' : 'game';
   }
   let rush = false;
+  function tell3d() {   // сцене важно знать, идёт ли раунд и какая это игра: чёткость меняется под шторкой
+    if (!window.STAGE3D || !STAGE3D.setTag) return;
+    const on = !!(party && party.active);
+    STAGE3D.playing = on && party.phase === 'play' && !paused;
+    if (on && party.def && party.def.dim === '3d') STAGE3D.setTag(party.def.id);
+  }
   function rushMusic() {   // последние 10 секунд раунда музыка торопит
     const on = !!(party && party.active && party.phase === 'play' && party.G && party.G.left < 10);
     if (on !== rush) { rush = on; try { if (sfx.rush) sfx.rush(on); } catch (e) {} }
   }
   function musicFor(phase) {
+    document.body.dataset.phase = phase || '';
     const track = phase === 'final' ? 'final' : (phase === 'intro' || phase === 'play' || phase === 'results') ? gameTune() : 'menu';
     if (track === musicTrack) return;
     musicTrack = track;
@@ -588,7 +595,8 @@
     if (!a) return null;
     a.ready = true;
     play('pop', { vol: 0.7 });
-    toast(player.name + ' за столом — ' + (pad == null ? 'играет с клавиатуры' : 'играет с геймпада'));
+    LANG.name(player.name);
+    toast(player.name + ' за столом — ' + (pad == null ? 'играет с клавиатуры' : 'играет с джойстика'));
     syncDemos();
     renderGuests();
     renderKbHint();
@@ -616,7 +624,16 @@
       return '<b>' + esc(actors.get(id).name) + ':</b> ' + move + ' — бег, <kbd>' + keyName(k.a[0]) + '</kbd> — ' + esc(inGame ? aName : 'прыжок') +
         ', <kbd>' + keyName(k.b[0]) + '</kbd> — ' + esc(inGame ? bName : 'толчок');
     });
-    if (pads.length) lines.push('<b>' + pads.map((a) => esc(a.name)).join(', ') + ':</b> стик — бег, <kbd>A</kbd> — ' + esc(inGame ? aName : 'прыжок') + ', <kbd>B</kbd> — ' + esc(inGame ? bName : 'толчок') + ', <kbd>Start</kbd> — ' + (inGame ? 'пауза' : 'начать'));
+    const kinds = Object.keys(PAD_KEYS).filter((q) => pads.some((a) => (a.player.kind || 'xbox') === q));
+    if (!inGame && kinds.length > 1) {   // разные джойстики — одной строкой, чтобы не закрывать список гостей
+      const all = (n) => [...new Set(kinds.map((q) => PAD_KEYS[q][n]))].map((q) => '<kbd>' + q + '</kbd>').join(' ');
+      lines.push('<b>Джойстики:</b> ' + all('A') + ' — прыжок, ' + all('B') + ' — толчок, ' + all('S') + ' — начать');
+    } else for (const kind of kinds) {
+      const l = pads.filter((a) => (a.player.kind || 'xbox') === kind), k = PAD_KEYS[kind];
+      const intro = inGame && lastPad && lastPad.phase === 'intro', key = (n, l) => '<kbd>' + n + '</kbd>' + (intro ? ' («' + l + '»)' : '') + ' — ';   // правила говорят «А» и «Б»
+      if (l.length) lines.push('<b>' + (l.length > 2 ? 'Джойстики' : l.map((a) => esc(a.name)).join(', ')) + ':</b> ' + key(k.A, 'А') + esc(inGame ? aName : 'прыжок') + ', ' + key(k.B, 'Б') + esc(inGame ? bName : 'толчок') +
+        (inGame ? '' : ', <kbd>' + k.T + '</kbd> — другой наряд') + ', <kbd>' + k.S + '</kbd> — ' + (inGame ? 'пауза' : 'начать'));
+    }
     if (!ids.length) { el.innerHTML = lines.join('<br>'); return; }
     if (!inGame) {
       if (!actors.has('kb2')) lines.push('Второй игрок за этой же клавиатурой — нажми <kbd>правый Shift</kbd>');
@@ -637,64 +654,135 @@
     if (B !== i.b) party.input(id, { t: 'btn', b: 'push', d: B });
   }
 
-  // ---------------- геймпады: Xbox, PlayStation и любые обычные ----------------
-  const PAD_NAMES = ['Джой', 'Турбо', 'Курок', 'Крестик'];
-  const padWas = {};
+  // ---------------- джойстики: PlayStation, Xbox и любые обычные ----------------
+  // Подключил к компьютеру, нажал ✕ — желе за столом; посреди партии — со следующего раунда. Меню слушается их тоже.
+  const PAD_NAMES = ['Джой', 'Турбо', 'Курок', 'Крестик', 'Вибро', 'Аналог', 'Комбо', 'Бонус'];
+  const PAD_KEYS = {
+    ps: { A: '✕', B: '○', T: '△', S: 'Options', K: 'Share' },
+    xbox: { A: 'A', B: 'B', T: 'Y', S: 'Start', K: 'Back' },
+    switch: { A: 'B', B: 'A', T: 'X', S: '+', K: '−' },
+    usb: { A: '1', B: '2', T: '4', S: 'Start', K: 'Select' },
+  };
+  function padKind(g) {
+    const id = String(g.id || '').toLowerCase();
+    if (/xbox|xinput|045e/.test(id)) return 'xbox';
+    if (/054c|sony|dualshock|dualsense|playstation|wireless controller/.test(id)) return 'ps';
+    if (/057e|nintendo|joy-con/.test(id)) return 'switch';
+    return g.mapping === 'standard' ? 'xbox' : 'usb';
+  }
+  const padWas = {}, padSeen = {}, padHat = {};
+  let padHit = { i: -1, t: -1e9 };   // кто и когда жал последним
   function padBuzz(i, ms) {
     try {
       const g = navigator.getGamepads()[i], v = g && g.vibrationActuator;
       if (v && v.playEffect) v.playEffect('dual-rumble', { duration: Math.min(400, ms * 2), strongMagnitude: 0.5, weakMagnitude: 0.7 }).catch(() => {});
     } catch (e) {}
   }
+  // положение стика и кнопок в одном виде, как бы браузер их ни отдавал
+  function readPad(g, i) {
+    const b = (n) => !!(g.buttons[n] && (g.buttons[n].pressed || g.buttons[n].value > 0.5));
+    let x = g.axes[0] || 0, y = g.axes[1] || 0;
+    const m = Math.hypot(x, y), k = m < 0.22 ? 0 : Math.min(1, (m - 0.22) / 0.68) / m;   // люфт стика
+    x = Math.round(x * k * 50) / 50; y = Math.round(y * k * 50) / 50;
+    if (g.mapping === 'standard') {
+      if (b(14) || b(15)) x = b(15) ? 1 : -1;
+      if (b(12) || b(13)) y = b(13) ? 1 : -1;
+      return { x, y, A: b(0), T: b(3), B: b(1) || b(2) || b(5) || b(7), S: b(9), K: b(8) };
+    }
+    // без стандартной раскладки крестовина — одна ось: 8 сторон по кругу, а в покое число за пределами −1…1
+    const h = g.axes[9];
+    if (Math.abs(h) > 1.1) padHat[i] = true;
+    else if (padHat[i] && typeof h === 'number') {
+      const d = Math.round((h + 1) * 3.5) * Math.PI / 4;
+      x = Math.round(Math.sin(d)); y = -Math.round(Math.cos(d));
+    }
+    if (padKind(g) === 'ps') return { x, y, A: b(1), T: b(3), B: b(0) || b(2) || b(5) || b(7), S: b(9), K: b(8) };
+    return { x, y, A: b(0) || b(2), T: b(3), B: b(1) || b(5) || b(7), S: b(9), K: b(8) };
+  }
+  // стик и крестовина как стрелки: сразу и с повтором, пока держишь
+  function padDir(n, was, t) {
+    const d = n.y < -0.5 ? 'up' : n.y > 0.5 ? 'down' : n.x < -0.5 ? 'left' : n.x > 0.5 ? 'right' : '';
+    n.d = d; n.next = was.next || 0;
+    if (!d) return '';
+    if (d !== was.d) { n.next = t + 420; return d; }
+    if (t >= n.next) { n.next = t + 150; return d; }
+    return '';
+  }
+  function joinParty(a) {   // партия уже идёт
+    if (!party || !party.active || party.findPlayer(a.key)) return;
+    toast(a.name + (party.join(a.player) ? ' играет со следующего раунда' : ' сядет играть в новой партии'));
+  }
   function pollPads() {
     let list;
     try { list = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { return; }
-    for (let i = 0; i < 4; i++) {
+    const t = performance.now();
+    for (let i = 0; i < 8; i++) {
       const g = list[i], id = 'gp' + i, a = actors.get(id);
       if (!g || !g.connected) {
-        delete padWas[i];
+        delete padWas[i]; delete padHat[i];
+        if (padSeen[i]) { delete padSeen[i]; renderPadLive(); }
         if (a && !a.offline) {   // провод вынули или сел аккумулятор: в партии подменит бот
-          if (party && party.active) { a.offline = true; a.player.online = false; party.setOnline(id, false); toast(a.name + ': геймпад отключился'); }
+          if (party && party.active) { a.offline = true; a.player.online = false; party.setOnline(id, false); toast(a.name + ': джойстик отключился'); }
           else { removeActor(id); syncDemos(); }
           renderGuests(); renderKbHint();
         } else if (a && screen !== 'game') { removeActor(id); syncDemos(); renderGuests(); renderKbHint(); }
         continue;
       }
-      const b = (n) => !!(g.buttons[n] && (g.buttons[n].pressed || g.buttons[n].value > 0.5));
-      let x = g.axes[0] || 0, y = g.axes[1] || 0;
-      const m = Math.hypot(x, y), k = m < 0.22 ? 0 : Math.min(1, (m - 0.22) / 0.68) / m;   // люфт стика
-      x = Math.round(x * k * 50) / 50; y = Math.round(y * k * 50) / 50;
-      if (b(14) || b(15)) x = b(15) ? 1 : -1;
-      if (b(12) || b(13)) y = b(13) ? 1 : -1;
-      const now = { x, y, A: b(0) || b(3), B: b(1) || b(2) || b(5) || b(7), S: b(9) }, was = padWas[i] || { x: 0, y: 0, A: now.A, B: now.B, S: now.S };
+      if (!padSeen[i]) { padSeen[i] = padKind(g); renderPadLive(); }
+      const now = readPad(g, i), was = padWas[i] || Object.assign({}, now, { d: '' });
       padWas[i] = now;
-      const A = now.A && !was.A, B = now.B && !was.B, St = now.S && !was.S;
+      const A = now.A && !was.A, B = now.B && !was.B, T = now.T && !was.T, St = now.S && !was.S, K = now.K && !was.K;
+      const twin = padHit.i !== i && t - padHit.t < 70;   // DS4Windows и Steam показывают один джойстик дважды: нажатия приходят вместе
+      if (A || St) padHit = { i, t };
       if (!a) {
-        if ((A || St) && (screen === 'title' || screen === 'lobby')) { if (addKeyboardPlayer(id, i) && screen !== 'lobby') go('lobby'); }
-        else if ((A || St) && screen === 'game') toast('Геймпад сядет за стол после партии');
+        if ((A || St) && !twin) {
+          const n = addKeyboardPlayer(id, i);
+          if (n) { n.player.kind = padKind(g); renderKbHint(); if (screen === 'title' || screen === 'pads') go('lobby'); else if (screen === 'game') joinParty(n); }
+        }
         continue;
       }
-      if (a.offline) { a.offline = false; a.player.online = true; if (party && party.active) party.setOnline(id, true); renderGuests(); }
-      if (paused) {
-        const up = y < -0.5 && was.y >= -0.5, dn = y > 0.5 && was.y <= 0.5, lf = x < -0.5 && was.x >= -0.5, rt = x > 0.5 && was.x <= 0.5;
-        const d = St ? 'back' : up ? 'up' : dn ? 'down' : lf ? 'left' : rt ? 'right' : A ? 'ok' : B ? 'back' : '';
-        if (d) pauseNav(d);
-      } else if (screen === 'game' && party && party.active) {
+      if (a.offline) { a.offline = false; a.player.online = true; a.player.kind = padKind(g); if (party && party.active) { party.setOnline(id, true); joinParty(a); } renderGuests(); renderKbHint(); }
+      const playing = screen === 'game' && party && party.active;
+      if (playing && !paused) {
         if (St) { setPaused(true); continue; }
-        sendLocal(id, x, y, now.A, now.B);
-      } else if (screen === 'lobby') {
+        sendLocal(id, now.x, now.y, now.A || now.T, now.B);
+        continue;
+      }
+      if (screen === 'lobby') {
         if (St) { startParty(); continue; }
-        a.inp.x = x; a.inp.y = y;
+        if (K) { menuNav('back'); continue; }
+        if (T) redress(a);
+        a.inp.x = now.x; a.inp.y = now.y;
         if (A) a.inp.jumpPressed = true;
         a.inp.jump = now.A;
         if (B) a.inp.push = true;
-      } else if (screen === 'setup') {
-        const d = St ? 'start' : y < -0.5 && was.y >= -0.5 ? 'up' : y > 0.5 && was.y <= 0.5 ? 'down' : x < -0.5 && was.x >= -0.5 ? 'left' : x > 0.5 && was.x <= 0.5 ? 'right' : A ? 'ok' : B ? 'back' : '';
-        if (d) setup.nav(d);
-      } else if (B || St) { play('back'); go(screen === 'title' ? 'lobby' : back); }
+        continue;
+      }
+      const d = padDir(now, was, t) || (St ? 'start' : A ? 'ok' : B || K ? 'back' : '');
+      if (!d) continue;
+      if (paused) pauseNav(d === 'start' ? 'back' : d);
+      else if (screen === 'title' && d === 'start') go('setup');
+      else menuNav(d === 'start' && screen !== 'setup' ? 'back' : d);
     }
   }
-  window.addEventListener('gamepadconnected', () => { if (screen !== 'game') toast('Геймпад на связи: нажми A, чтобы сесть за стол'); });
+  // △ за столом: другой наряд — телефона с гардеробом у игрока нет
+  function redress(a) {
+    if (!window.WARDROBE) return;
+    const look = WARDROBE.randomLook();
+    a.player.look = look; a.jelly.setLook(look);
+    play('pop', { vol: 0.6 });
+    burst('confetti', a.body.x, a.body.y - JR, { n: 12, power: 0.6 });
+    renderGuests();
+  }
+  function renderPadLive() {
+    const el = $('pad-live');
+    if (!el) return;
+    const kinds = Object.values(padSeen), names = { ps: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo', usb: 'USB' };
+    el.classList.toggle('is-on', kinds.length > 0);
+    el.textContent = kinds.length ? 'Вижу: ' + kinds.map((k) => names[k]).join(', ') + '. Нажми ' + PAD_KEYS[kinds[kinds.length - 1]].A : 'Пока не вижу. Подключи и нажми любую кнопку';
+  }
+  $('pad-join').addEventListener('click', () => { unlockSound(); play('select'); $('pad-join').blur(); go('pads'); });
+  window.addEventListener('gamepadconnected', (e) => toast('Джойстик на связи! Чтобы играть, нажми ' + PAD_KEYS[padKind(e.gamepad)].A));
 
   function kbApply(id) {
     const a = actors.get(id);
@@ -820,7 +908,7 @@
 
   function go(s) {
     if (s === 'cup') { mode = 'cup'; s = 'setup'; } else if ((s === 'lobby' || s === 'setup') && screen === 'title') mode = 'party';
-    if (s === 'settings' || s === 'howto' || s === 'games') back = screen === 'lobby' ? 'lobby' : 'title';
+    if (s === 'settings' || s === 'howto' || s === 'games' || s === 'pads') back = screen === 'lobby' ? 'lobby' : 'title';
     if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
     if (s !== 'game' && paused) { paused = false; renderPause(); sendPause(); }
     screen = s;
@@ -1008,7 +1096,7 @@
       }
       if ((dir === 'ok' && setIndex === SETTING_ROWS.length) || dir === 'back') { play('back'); go(back); return; }
       renderCard();
-    } else if (screen === 'howto' || screen === 'oven') {
+    } else if (screen === 'howto' || screen === 'pads' || screen === 'oven') {
       if (dir === 'ok' || dir === 'back') { play('back'); go(screen === 'oven' ? 'lobby' : back); }
     } else if (screen === 'games') {
       const list = bookList(), n = list.length;
@@ -1112,7 +1200,7 @@
 
   function renderCard() {
     const card = $('card');
-    card.classList.remove('book', 'setup');
+    card.classList.remove('book', 'setup', 'pads');
     renderLobbyBar();
     if (screen === 'setup') {
       card.hidden = false;
@@ -1151,10 +1239,28 @@
           '<li>Пульт сам меняется под каждую игру. Боты добавятся, если вас мало.</li>' +
           '<li>«Турнир» — пары на вылет, остальные болеют.</li>' +
           '<li>Любое желе можно схватить мышкой и бросить.</li>' +
-          '<li>Есть геймпад? Подключи к компьютеру и нажми A. Нет телефона? «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
+          '<li>Есть джойстик от PS4, PS5 или Xbox? Подключи к компьютеру и нажми ✕ или A. Нет телефона? «Играй с клавиатуры»: WASD, Пробел и Shift. Второй игрок за той же клавиатурой — стрелки и правый Shift.</li>' +
         '</ol>' +
         '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
       card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
+    } else if (screen === 'pads') {
+      card.hidden = false;
+      card.classList.add('pads');
+      const kb = (t) => '<kbd>' + t + '</kbd>', btn = (x, y, c, t) => '<circle cx="' + x + '" cy="' + y + '" r="15" fill="' + c + '"/><text x="' + x + '" y="' + (y + 7) + '">' + t + '</text>';
+      card.innerHTML =
+        '<h2>Играй с джойстика</h2>' +
+        '<p>Подойдёт от PS4, PS5, Xbox и обычный USB. Телефон не нужен.</p>' +
+        '<div class="pad-pic"><svg viewBox="0 0 340 210" aria-hidden="true"><path d="M78 34q92-18 184 0q34 6 48 66t10 84q-8 22-34 8-22-14-40-44H94q-18 30-40 44-26 14-34-8-4-24 10-84t48-66z" fill="#4D6BFE"/>' +
+          '<rect x="124" y="36" width="92" height="46" rx="9" fill="#FFF8E7"/><path d="M66 58h16v14h14v16H82v14H66V88H52V72h14z" fill="#FFF8E7"/><circle cx="122" cy="122" r="24" fill="#FFF8E7"/><circle cx="122" cy="122" r="13" fill="#FFE14D"/><circle cx="218" cy="122" r="24" fill="#FFF8E7"/>' +
+          btn(268, 50, '#8EDB4F', '△') + btn(268, 110, '#5BC0EB', '✕') + btn(298, 80, '#FF7F92', '○') + btn(238, 80, '#FFB6E1', '□') + '</svg>' +
+          '<ul><li>Стик — бег</li><li>' + kb('✕') + ' — прыжок, кнопка «А» в играх</li><li>' + kb('○') + ' — толчок, кнопка «Б»</li><li>' + kb('△') + ' — другой наряд за столом</li><li>' + kb('Options') + ' — начать, а в игре пауза</li></ul></div>' +
+        '<ol><li>Подключи джойстик к компьютеру проводом USB.</li>' +
+          '<li>Или без провода: зажми ' + kb('Share') + ' и ' + kb('PS') + ', пока огонёк не замигает, и найди «Wireless Controller» в Bluetooth компьютера.</li>' +
+          '<li>Нажми ' + kb('✕') + ' — и твоё желе за столом. Можно прийти и посреди вечеринки.</li></ol>' +
+        '<p id="pad-live"></p>' +
+        '<div class="actions"><button type="button" class="magnet is-on" style="--c:#8EDB4F">Понятно</button></div>';
+      card.querySelector('.magnet').addEventListener('click', () => { play('back'); go(back); });
+      renderPadLive();
     } else if (screen === 'games') {
       card.hidden = false;
       card.classList.add('book');
@@ -1241,7 +1347,7 @@
       if (a.player.local) {
         const kb = document.createElement('span');
         kb.className = 'vip';
-        kb.textContent = a.player.pad == null ? 'клавиатура' : 'геймпад';
+        kb.textContent = a.player.pad == null ? 'клавиатура' : 'джойстик';
         const out = document.createElement('button');
         out.type = 'button'; out.className = 'gout'; out.textContent = '×'; out.title = 'Убрать из-за стола';
         out.addEventListener('click', () => { play('back', { vol: 0.5 }); removeActor(a.key); syncDemos(); renderGuests(); renderKbHint(); checkAllReady(); });
@@ -1257,7 +1363,7 @@
     const on = list.filter((a) => !a.offline);
     const ready = on.filter((a) => a.ready).length;
     $('guest-foot').textContent = !list.length
-      ? 'Пока никого. Наведите камеры на QR-код.'
+      ? 'Пока никого. Наведите камеры на QR-код или нажмите кнопку на джойстике.'
       : !on.length ? 'Все отошли — ждём, пока вернутся'
       : ready === on.length ? 'Все готовы' : 'Готовы ' + ready + ' из ' + on.length;
   }
@@ -1280,7 +1386,7 @@
 
   function update(dt) {
     time += dt;
-    rushMusic();
+    rushMusic(); tell3d();
     if (party && party.active) {
       if (!paused) party.update(dt);
       shake = Math.max(0, shake - dt * 30);
@@ -1766,6 +1872,7 @@
     at('join', 24, 8, -0.6);
     at('kb-join', 34, 850, -0.4);
     at('lang', 446, 851, 0.4);
+    at('pad-join', 1290, 851, 0.4);
     at('lobbybar', 640, 838, 0);
   }
 

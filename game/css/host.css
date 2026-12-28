@@ -238,7 +238,7 @@ body[data-screen="game"] #sound-hint { display: none !important; }
 /* ---------- игра с клавиатуры ---------- */
 .gout { width: 26px; height: 26px; padding: 0 0 3px; border: 2px solid var(--plum); border-radius: 50%; background: #FFF; color: var(--plum); font: 20px/1 Pangolin, cursive; cursor: pointer; }
 .gout:hover { background: #FF9DB0; }
-#kb-join {
+#kb-join, #pad-join {
   position: fixed;
   left: 0;
   top: 0;
@@ -252,10 +252,10 @@ body[data-screen="game"] #sound-hint { display: none !important; }
   cursor: pointer;
   transform-origin: 0 0;
 }
-#kb-join::before { left: 10px; width: 10px; height: 10px; margin-top: -5px; }
-#kb-join:hover { background: #FFE14D; }
-#kb-join:active { box-shadow: 1px 1px 0 var(--plum); }
-body[data-screen="game"] #kb-join { display: none; }
+#kb-join::before, #pad-join::before { left: 10px; width: 10px; height: 10px; margin-top: -5px; }
+#kb-join:hover, #pad-join:hover { background: #FFE14D; }
+#kb-join:active, #pad-join:active { box-shadow: 1px 1px 0 var(--plum); }
+body[data-screen="game"] #kb-join, body[data-screen="game"] #pad-join { display: none; }
 
 #kbhint {
   position: fixed;
@@ -272,7 +272,7 @@ body[data-screen="game"] #kb-join { display: none; }
   transform: rotate(-1deg);
 }
 #kbhint b { font-family: var(--f-display); font-weight: 400; }
-#kbhint kbd {
+#kbhint kbd, #card kbd {
   display: inline-block;
   min-width: 1.6em;
   padding: 0 6px;
@@ -285,6 +285,8 @@ body[data-screen="game"] #kb-join { display: none; }
   text-align: center;
 }
 body[data-screen="game"] #kbhint { opacity: 0.8; font-size: 13px; bottom: auto; top: 10.5vh; left: auto; right: 1.4vw; transform: none; }
+/* на заставке — под рисунком пульта, а не поверх него */
+body[data-screen="game"][data-phase="intro"] #kbhint { opacity: 1; top: 45vh; right: 0.9vw; max-width: 17vw; padding: 7px 11px 9px; }
 body:not([data-screen="lobby"]):not([data-screen="game"]) #kbhint { display: none; }
 
 /* ---------- экран игры открыт с телефона ---------- */
@@ -452,3 +454,16 @@ body.is-paused::before {
 #lang button:hover { background: #FFE9A8; }
 #lang button[aria-pressed="true"] { background: #8EDB4F; }
 body[data-screen="game"] #lang { display: none; }
+
+/* ---------- карточка «Играй с джойстика» ---------- */
+#card.pads { width: min(92vw, 820px); max-width: none; max-height: 92vh; line-height: 1.3; }
+#card.pads .actions { margin-top: 14px; }
+/* играют только с джойстиков: подсказка выше доски, клавиатура и язык остаются видны */
+body[data-screen="lobby"]:not(.has-kb) #kbhint { bottom: 9.4vh; max-width: min(660px, 44vw); }
+.pad-pic { display: flex; align-items: center; gap: 22px; margin: 8px 0; }
+.pad-pic svg { flex: 0 0 min(260px, 36%); stroke: var(--plum); stroke-width: 4; stroke-linejoin: round; }
+.pad-pic text { font: 20px Pangolin, sans-serif; text-anchor: middle; fill: var(--plum); stroke: none; }
+.pad-pic ul { list-style: none; padding: 0; }
+.pad-pic li + li { margin-top: 3px; }
+#pad-live { margin-top: 12px; padding: 8px 14px 10px; border: var(--ink); border-radius: 10px; background: #FFF; }
+#pad-live.is-on { background: var(--mint); }

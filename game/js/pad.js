@@ -291,6 +291,7 @@
       case 'screen': applyScreen(msg); break;
       case 'pad': applyPad(msg); break;
       case 'result': applyResult(msg); break;
+      case 'photo': takePhoto(msg); break;
       case 'buzz': vib(clamp(Number(msg.ms) || 100, 10, 1000)); liveBuzz(); break;
       case 'toast': if (msg.text) toast(msg.text); break;
       case 'skin': S.skin = typeof msg.flavor === 'string' ? msg.flavor : null; syncLive(); break;   // вкус занят — на эту партию другой
@@ -831,6 +832,7 @@
       return;
     }
     const prev = S.pad;
+    if ((phase === 'intro' || phase === 'vote') && (!prev || prev.phase !== phase)) { S.photoNew = false; hidePhoto(); }   // пошла новая партия
     S.pad = {
       layout: LAYOUTS[msg.layout] ? msg.layout : 'move',
       a: String(msg.a || '').slice(0, 14),
@@ -873,7 +875,7 @@
       : (last ? pick(['Зато самое мягкое желе!', 'Желе тоже падает — и дрожит красиво', 'Следующий раунд — твой, честно'])
         : (sad ? pick(['Ничего, желе упругое — отпрыгнет!', 'Почти! Ещё чуть-чуть']) : 'Крепкое желе!'));
     if (fin) {
-      r.big = win ? 'Ты победил!' : place + ' место в вечеринке';
+      r.big = win ? 'Победа твоя!' : place + ' место в вечеринке';
       r.pts = '';
       r.sub = 'Всего ' + total + ' ' + plural(total, 'очко', 'очка', 'очков');
     } else {
@@ -890,6 +892,53 @@
     celebrate(r);
     sfx(win ? 'fanfare' : (sad ? 'wobble' : 'blip'), { vol: 0.5 });
     if (win || r.mood === 'ok') liveCheer(); else liveBuzz();
+  }
+
+  /* ---------- фото вечеринки (js/photo.js) ---------- */
+  let snapUrl = '', snapBlob = null, snapFor = '';
+  function takePhoto(msg) {
+    const d = window.PHOTO && PHOTO.clean(msg);
+    if (!d) return;
+    S.photo = d; S.photoNew = true; snapFor = '';
+    PHOTO.keep(d);
+    renderPad();
+  }
+  function makePhoto() {
+    const key = S.photo.at + LANG.lang;
+    if (snapFor === key) return;
+    snapFor = key; snapBlob = null;
+    $('snap-save').disabled = true;
+    const fonts = document.fonts ? Promise.all(['40px "Dela Gothic One"', '40px Pangolin'].map((f) => document.fonts.load(f, 'Жә1'))).catch(() => {}) : Promise.resolve();
+    fonts.then(() => {
+      if (snapFor !== key) return;
+      const cv = document.createElement('canvas');
+      PHOTO.draw(cv, S.photo);
+      cv.toBlob((b) => {
+        if (!b || snapFor !== key) return;
+        snapBlob = b;
+        if (snapUrl) URL.revokeObjectURL(snapUrl);
+        $('snap-img').src = snapUrl = URL.createObjectURL(b);
+        $('snap-save').disabled = false;
+      }, 'image/jpeg', 0.92);
+    });
+  }
+  function showPhoto() {
+    if (!S.photo) return;
+    releaseInput();
+    $('snap').hidden = false;
+    makePhoto();
+    sfx('select');
+  }
+  function hidePhoto() { $('snap').hidden = true; }
+  // на телефоне — окно «Поделиться» (там же «Сохранить в галерею»), где его нет — обычная загрузка файла
+  function savePhoto() {
+    if (!snapBlob) return;
+    const name = 'zheleyki-' + new Date(S.photo.at).toISOString().slice(0, 10) + '.jpg';
+    const load = () => { const a = document.createElement('a'); a.href = snapUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+    let file = null;
+    try { file = new File([snapBlob], name, { type: 'image/jpeg' }); } catch (e) { /* старый браузер */ }
+    if (file && 'ontouchstart' in window && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch((e) => { if (e && e.name !== 'AbortError') load(); });
+    else load();
   }
 
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
@@ -984,6 +1033,7 @@
     rb.classList.toggle('is-on', S.ready);
     rb.setAttribute('aria-pressed', S.ready ? 'true' : 'false');
     const game = inGame();
+    $('b-photo').hidden = !S.photo;
     renderGame(game);
     renderPause();
   }
@@ -1040,6 +1090,7 @@
       $('r-pts').hidden = !res.pts;
       $('r-total').textContent = res.sub;
       $('r-quip').textContent = res.quip || '';
+      $('r-photo').hidden = !(res.final && S.photo && S.photoNew);
       $('r-medal').textContent = res.place;
       $('r-medal').dataset.place = res.place > 3 ? 'n' : res.place;
       // анимация появления заново
@@ -1346,7 +1397,7 @@
       let mine = false;
       for (const t of e.changedTouches) {
         const el0 = t.target;
-        if (el0.closest('#emotes, #vote, #result, #pausebox, #watch, #b-hand, .b-lang')) continue;   // там обычные кнопки
+        if (el0.closest('#emotes, #vote, #result, #pausebox, #watch, #padfoot')) continue;   // там обычные кнопки
         const z = zoneAt(t.clientX, t.clientY);
         if (!z) continue;
         mine = true;
@@ -1687,6 +1738,11 @@
     });
     $('b-ready').addEventListener('click', toggleReady);
     $('b-emote').addEventListener('click', toggleEmotes);
+    S.photo = window.PHOTO ? PHOTO.last() : null;
+    for (const id of ['r-photo', 'b-photo']) $(id).addEventListener('click', showPhoto);
+    $('snap-save').addEventListener('click', savePhoto);
+    $('snap-close').addEventListener('click', () => { hidePhoto(); sfx('back'); });
+    window.addEventListener('zh-lang', () => { if (!$('snap').hidden) makePhoto(); });
     $('me-frame').addEventListener('pointerdown', pokeLive);
     buildEmotes();
     bindStick();

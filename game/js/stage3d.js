@@ -87,25 +87,50 @@
   let asked = 0;
   let ext = null, extTried = false, query = null, qBusy = false, samples = [], gaps = [], lastT = 0, lastChange = 0, upVotes = 0;
   let probe = null, noDown = false, noUpUntil = 0, smoothMs = 21;   // до 21 мс считаем плавным: телевизор 50 Гц — это 20
+  // Смена чёткости пересоздаёт буферы видеокарты и может дать паузу до 0,1–0,2 с. Поэтому чёткость помнится
+  // для каждой игры отдельно и ставится под шторкой; посреди раунда она только снижается, если игра не успевает.
+  const MAP_KEY = 'zheleyki-3dscale-games', fell = new Set();
+  let tag = null, byGame = {};
+  try { byGame = JSON.parse(localStorage.getItem(MAP_KEY)) || {}; } catch (e) {}
+  function remember(v) {
+    if (!tag) return;
+    byGame[tag] = v;
+    try { localStorage.setItem(MAP_KEY, JSON.stringify(byGame)); } catch (e) {}
+  }
+  S3.playing = null;   // null — никто не сообщает (отладочная страница): подстраиваемся всегда
+  S3.setTag = function (id) {
+    if (!id || id === tag) return;
+    tag = id;
+    const v = +byGame[id];
+    if (v >= MIN && v <= 1 && v !== auto) { auto = v; resetTune(performance.now()); resize(); }
+  };
+  // чётче — только со следующего раза, чтобы не дёрнуть картинку в игре
+  function sharper(v, now) {
+    if (S3.playing === null) { setAuto(v, now); return true; }
+    if (!fell.has(tag)) remember(Math.round(Math.min(1, v) * 20) / 20);
+    resetTune(now); lastChange = now + 20000;
+    return false;
+  }
   function resetTune(now) { samples = []; gaps = []; upVotes = 0; probe = null; lastChange = now; }
   function setAuto(v, now) {
     auto = Math.round(Math.max(MIN, Math.min(1, v)) * 20) / 20;
     resetTune(now);
     try { localStorage.setItem(KEY, String(auto)); } catch (e) {}
+    remember(auto);
     resize();
   }
   const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
   function tune(now) {
     const gap = now - lastT; lastT = now;
-    if (gap > 250) { resetTune(now); return; }   // вкладку прятали или игра только началась
+    if (gap > 250 || S3.playing === false) { resetTune(now); return; }   // вкладку прятали или игра только началась
     gaps.push(gap); if (gaps.length > 60) gaps.shift();
     if (S3.quality !== 'auto' || now - lastChange < 900) return;
     if (ext) {
       if (samples.length < 9) return;
       const ms = S3.gpuMs = median(samples); samples = [];
       const v = auto * Math.sqrt(TARGET / Math.max(0.5, ms));
-      if (ms > TARGET * 1.15 && auto > MIN) setAuto(Math.min(v, auto - 0.05), now);
-      else if (auto < 1 && v > auto + 0.07) { if (++upVotes >= 4) setAuto(Math.min(v, auto + 0.15), now); }
+      if (ms > TARGET * 1.15 && auto > MIN) { fell.add(tag); setAuto(Math.min(v * 0.94, auto - 0.1), now); }   // с запасом: один шаг вместо двух
+      else if (auto < 1 && v > auto + 0.07) { if (++upVotes >= 4) sharper(Math.min(v, auto + 0.15), now); }
       else upVotes = 0;
       return;
     }
@@ -119,8 +144,8 @@
       noDown = true; smoothMs = Math.max(21, p.ms * 1.03); setAuto(p.scale, now); return;
     }
     const was = auto;
-    if (!noDown && ms > 21 && auto > MIN) { setAuto(auto - 0.15, now); probe = { ms, scale: was, up: false }; }
-    else if (auto < 1 && ms < smoothMs && now > noUpUntil && now - lastChange > 8000) { setAuto(auto + 0.1, now); probe = { ms, scale: was, up: true }; }
+    if (!noDown && ms > 21 && auto > MIN) { fell.add(tag); setAuto(auto - 0.15, now); probe = { ms, scale: was, up: false }; }
+    else if (auto < 1 && ms < smoothMs && now > noUpUntil && now - lastChange > 8000) { if (sharper(auto + 0.1, now)) probe = { ms, scale: was, up: true }; }
   }
   function beginQuery(gl) {
     if (!extTried) { extTried = true; try { ext = S3.renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null; } catch (e) { ext = null; } }

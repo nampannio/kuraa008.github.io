@@ -175,6 +175,7 @@
     this.finalOrder = all.slice().sort((a, b) => a.finalPlace - b.finalPlace || b.fan - a.fan);
     const fans = all.filter((p) => p.fan > 0).sort((a, b) => b.fan - a.fan || a.bot - b.bot || a.fanOf - b.fanOf);
     c.topFan = fans[0] || null;
+    this._photo();
     this._pad({ layout: 'none', title: 'Кубок турнира', phase: 'final' });
     this._sfx('fanfare', { vol: 0.8 });
     for (const p of all) {

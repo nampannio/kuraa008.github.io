@@ -36,8 +36,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Pangolin&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/kitchen.css?v=39">
-  <link rel="stylesheet" href="css/pad.css?v=39">
+  <link rel="stylesheet" href="css/kitchen.css?v=42">
+  <link rel="stylesheet" href="css/pad.css?v=42">
 </head>
 <body class="gingham">
 
@@ -150,10 +150,14 @@
           <span id="r-pts"></span>
           <span id="r-total"></span>
           <em id="r-quip"></em>
+          <button id="r-photo" class="magnet sm" type="button" hidden>Фото на память</button>
         </div>
       </div>
+      <div id="padfoot">
+      <button id="b-photo" type="button" hidden>Фото</button>
       <button id="b-hand" type="button" aria-pressed="false" aria-label="Поменять джойстик и кнопки местами"><i aria-hidden="true">⇄</i> Поменять стороны</button>
       <button id="b-lang" class="b-lang" type="button" translate="no">Қазақша</button>
+      </div>
       <div id="mash-hint" class="tag" hidden>Жми по очереди!</div>
       <div id="stick" role="group" aria-label="Джойстик">
         <div id="stick-plate"></div>
@@ -167,18 +171,27 @@
     </section>
   </main>
 
+  <div id="snap" hidden role="dialog" aria-label="Фото вечеринки">
+    <img id="snap-img" alt="Фото вечеринки">
+    <div class="snap-btns">
+      <button id="snap-save" class="magnet go" type="button">Сохранить</button>
+      <button id="snap-close" class="magnet" type="button">Закрыть</button>
+    </div>
+  </div>
+
   <div id="stk" hidden role="status" aria-live="polite"><canvas id="stk-cv" aria-hidden="true"></canvas><div><small id="stk-sub"></small><strong id="stk-name"></strong></div></div>
   <div id="conn" hidden role="status"></div>
   <div id="toast" class="tag" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/lang.js?v=39"></script>
-  <script src="js/sfx.js?v=39"></script>
-  <script src="js/physics.js?v=39"></script>
-  <script src="js/wardrobe.js?v=39"></script>
-  <script src="js/jelly.js?v=39"></script>
-  <script src="js/net.js?v=39"></script>
-  <script src="js/stickers.js?v=39"></script>
-  <script src="js/pad.js?v=39"></script>
+  <script src="js/lang.js?v=42"></script>
+  <script src="js/sfx.js?v=42"></script>
+  <script src="js/physics.js?v=42"></script>
+  <script src="js/wardrobe.js?v=42"></script>
+  <script src="js/jelly.js?v=42"></script>
+  <script src="js/net.js?v=42"></script>
+  <script src="js/stickers.js?v=42"></script>
+  <script src="js/photo.js?v=42"></script>
+  <script src="js/pad.js?v=42"></script>
 </body>
 </html>

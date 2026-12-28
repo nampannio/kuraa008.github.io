@@ -679,8 +679,17 @@
         p.finalPlace = place;
         if (!p.bot && this.h.sendTo) this.h.sendTo(p.id, { t: 'result', final: true, place, total: p.total, of: order.length, f: this._facts(p, true) });
       });
+      this._photo();
       this.finalFx = window.FX ? FX.create() : null;
     }
+  };
+
+  // фото вечеринки (js/photo.js): телефоны рисуют его сами, отсюда — кто где стоял
+  Party.prototype._photo = function () {
+    const c = this.cup, aw = c ? (c.topFan ? [{ a: 'Лучший болельщик', n: c.topFan.name }] : []) : (this.awards || []).map((a) => ({ a: a.title, n: a.p.name }));
+    const msg = { t: 'photo', cup: !!c, r: this.rounds, aw, who: this.finalOrder.map((p) => ({ n: p.name, l: p.look, p: p.finalPlace })) };
+    this.snapped = false;
+    for (const p of this.players) if (!p.bot && this.h.sendTo && this.h.sendTo(p.id, msg)) this.snapped = true;
   };
 
   // конец раунда: order — массив игроков или групп (ничьи) от лучшего к худшему
@@ -884,6 +893,7 @@
       this._curtainIn(0.5 + n * T.award + 2.2 - this.t, 'final');
       if (this.t >= 0.5 + n * T.award + 2.2) this._enter('final');
     } else if (this.phase === 'final') {
+      if (this.snapped && this.t >= 3.6 && this.t - dt < 3.6) { this._sfx('tick', { vol: 0.8 }); setTimeout(() => this._sfx('clunk', { vol: 0.35 }), 70); }
       if (this.finalFx) {
         if (this.t < 5 && Math.random() < dt * 6) this.finalFx.burst('confetti', rand(200, 1400), -20, { n: 20, power: 1 });
         this.finalFx.update(dt);
@@ -1661,6 +1671,19 @@
       }
     }
     if (this.finalFx) this.finalFx.draw(ctx);
+    // вспышка: снимок уже на телефонах
+    const s = this.t - 3.6;
+    if (this.snapped && s > 0) {
+      const k = popEase((s - 0.35) / 0.45);
+      if (k > 0) {
+        ctx.save(); ctx.translate(190, 250); ctx.scale(k, k); ctx.rotate(-0.05);
+        draw.panel(ctx, -145, -72, 290, 144, { r: 12, fill: '#FFFDF7', lw: 4 });
+        draw.text(ctx, 'Фото готово!', 0, -26, { size: 30 });
+        draw.text(ctx, 'Оно на твоём телефоне', 0, 24, { size: 25, font: 'hand', color: '#5D4E6D' });
+        ctx.restore();
+      }
+      if (s < 0.45) { ctx.fillStyle = 'rgba(255,255,255,' + (0.85 * (1 - s / 0.45)).toFixed(3) + ')'; ctx.fillRect(-400, -400, VW + 800, VH + 800); }
+    }
   };
 
   /* ---------------- API для мини-игры ---------------- */

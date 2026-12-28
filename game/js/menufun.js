@@ -132,7 +132,7 @@
        Кто-то зашёл — висят игроки и свободные места. Никого нет — последние чемпионы. */
     const PK = 0.78, R = { x0: 432, x1: 1226, y: 506, sag: 26 }, PW = 116, PH = 138;   // PK — масштаб карточки
     let photos = [], table = false, sig = '', sigT = 0, crowned = [];
-    const card = (name, look) => ({ name: String(name || '').slice(0, 14), look, pic: snapshot(look, 104), a: 0, va: 0 });
+    const card = (name, look) => (window.LANG && name && LANG.name(String(name).slice(0, 14)), { name: String(name || '').slice(0, 14), look, pic: snapshot(look, 104), a: 0, va: 0 });
     function load() {
       const old = photos, was = table, seats = [...actors.values()].filter((a) => a.player && a.player.look).sort((a, b) => !!a.offline - !!b.offline).slice(0, MAX_PHOTOS);
       table = seats.length > 0;
@@ -250,12 +250,16 @@
     }
 
     /* ---------- игра дня: пока на верёвке никого нет ---------- */
-    const DAY = { x: 520, y: 484, w: 620, h: 172 };
-    const dayOn = () => !table && photos.every((p) => p.empty) && !!(env.daily && window.ZH && ZH.kit && env.daily());
+    const DAY = { w: 620, h: 172 }, SIDE = 3;
+    // где висит карточка: никого — большая посередине, есть чемпионы — поменьше, справа от трёх последних; за столом люди — нет её
+    function dayBox() {
+      if (table || !(env.daily && window.ZH && ZH.kit && env.daily())) return null;
+      return photos.every((p) => p.empty) ? { x: 520, y: 484, k: 1 } : { x: 752, y: 524, k: 0.76, side: true };
+    }
     let dayV = 0;
-    function drawDay(c) {
-      const g = env.daily(), D = ZH.kit.draw, pic = ZH.kit.thumb(g.id), x = DAY.x, y = DAY.y;
-      c.save(); c.translate(x + DAY.w / 2, y); c.rotate(-0.008 + Math.sin(time * 1.3) * 0.004); c.scale(1 + dayV * 0.02, 1 + dayV * 0.02); c.translate(-DAY.w / 2, 0);
+    function drawDay(c, B) {
+      const g = env.daily(), D = ZH.kit.draw, pic = ZH.kit.thumb(g.id), k = B.k * (1 + dayV * 0.02);
+      c.save(); c.translate(B.x + DAY.w * B.k / 2, B.y); c.rotate(-0.008 + Math.sin(time * 1.3) * 0.004); c.scale(k, k); c.translate(-DAY.w / 2, 0);
       c.lineWidth = 4; c.strokeStyle = INK;
       for (const rx of [70, DAY.w - 70]) { c.beginPath(); c.moveTo(rx, -18); c.lineTo(rx, 4); c.stroke(); }
       c.fillStyle = SHADOW; rr(c, 8, 9, DAY.w, DAY.h, 18); c.fill();
@@ -276,12 +280,14 @@
     }
 
     function drawPhotos(c) {
-      if (dayOn()) { drawDay(c); return; }
+      const B = dayBox();
+      if (B && !B.side) { drawDay(c, B); return; }
       c.beginPath(); c.moveTo(R.x0, R.y); c.quadraticCurveTo((R.x0 + R.x1) / 2, R.y + R.sag * 2, R.x1, R.y);
       c.lineWidth = 6; c.strokeStyle = INK; c.stroke(); c.lineWidth = 2.5; c.strokeStyle = '#E2B07A'; c.stroke();
       for (const x of [R.x0, R.x1]) { disc(c, x, R.y, 6); inked(c, '#D9DCE6', 2.5); }
       c.textAlign = 'center';
       photos.forEach((p, i) => {
+        if (B && i >= SIDE) return;
         const x = slotX(i);
         c.save();
         c.translate(x, ropeY(x));
@@ -310,7 +316,8 @@
       });
       // бирка на верёвке: что здесь висит
       const n = photos.filter((p) => !p.empty && !p.off).length, text = table ? 'За столом ' + n + ' из ' + MAX_PHOTOS : n ? 'Чемпионы' : 'Здесь будут чемпионы';
-      c.save(); c.translate((R.x0 + R.x1) / 2, 489); c.rotate(-0.012);
+      if (B) drawDay(c, B);
+      c.save(); c.translate(B ? slotX(1) : (R.x0 + R.x1) / 2, B ? 486 : 489); c.rotate(-0.012);
       c.font = '22px Pangolin, cursive'; c.textBaseline = 'middle';
       const w = c.measureText(text).width + 30;
       c.fillStyle = SHADOW; rr(c, -w / 2 + 4, -11, w, 31, 6); c.fill();
@@ -386,8 +393,10 @@
       if (inBox(p, F.x, F.y, F.w, 126)) return { go: () => openFreezer(false) };
       if (cat.up > 0.5 && Math.abs(p.x - cat.x) < 42 && p.y > 170 && p.y < 268) return { go: meow };
       if (inBox(p, 644, 58, 312, 206)) return { go: () => { if (!cat.want) callCat(); } };
-      if (dayOn()) return inBox(p, DAY.x, DAY.y, DAY.w, DAY.h) ? { day: true, go: env.playDaily } : null;
-      const i = photos.findIndex((f, n) => { const x = slotX(n), y = ropeY(x); return inBox(p, x - PW * PK / 2, y, PW * PK, (PH + 6) * PK); });
+      const B = dayBox();
+      if (B && inBox(p, B.x, B.y, DAY.w * B.k, DAY.h * B.k)) return { day: true, go: env.playDaily };
+      if (B && !B.side) return null;
+      const i = photos.findIndex((f, n) => { if (B && n >= SIDE) return false; const x = slotX(n), y = ropeY(x); return inBox(p, x - PW * PK / 2, y, PW * PK, (PH + 6) * PK); });
       if (i >= 0) return { go: () => { const f = photos[i]; f.va += (p.x > slotX(i) ? -1 : 1) * 9; play('cloth', { vol: 0.4 }); if (!f.empty) say(pick(table ? ['Это же ' + f.name + '!', 'Привет, ' + f.name + '!'] : ['Это же ' + f.name + '!', 'Чемпион!', 'Я следующий!'])); } };
       return null;
     }
