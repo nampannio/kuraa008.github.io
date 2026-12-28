@@ -586,11 +586,38 @@
   // свои — без телефона: клавиатура и геймпады
   function locals() { return [...actors.values()].filter((a) => a.player && a.player.local); }
 
+  const MINE_KEY = 'zheleyki-locals';
+  let mine = {};
+  try { mine = JSON.parse(localStorage.getItem(MINE_KEY)) || {}; } catch (e) {}
+  function keepMine(a) {
+    mine[a.key] = { look: a.player.look, name: a.name === baseName(a.key, a.player.pad) ? '' : a.name };
+    try { localStorage.setItem(MINE_KEY, JSON.stringify(mine)); } catch (e) {}
+  }
+  const baseName = (id, pad) => (pad == null ? KB[id].name : PAD_NAMES[pad]);
+  const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14).trim() : '');
+
+  // гардероб на большом экране (js/dress.js)
+  const dress = window.DRESS.create({
+    players: () => locals().filter((a) => !a.offline), pad: (a) => a.player.pad != null, play, done: () => go(dressFrom),
+    wear: (a, look) => { a.player.look = look; a.jelly.setLook(look); keepMine(a); renderGuests(); },
+    rename: (a, n) => { a.name = a.player.name = cleanName(n) || baseName(a.key, a.player.pad); LANG.name(a.name); keepMine(a); renderGuests(); renderKbHint(); },
+  });
+  let dressFrom = 'lobby';
+  function openDress(key) {
+    if (!actors.has(key) || !['lobby', 'setup', 'dress'].includes(screen)) return;
+    dress.open(key);
+    if (screen === 'dress') return;
+    dressFrom = screen; play('cloth'); go('dress');
+  }
+
+  function dressFirst() { const l = locals(), a = l.find((q) => q.player.pad == null) || l[0]; if (a) openDress(a.key); }   // дальше — портреты в самом гардеробе
+
   function addKeyboardPlayer(id, pad) {
     if (actors.has(id)) return actors.get(id);
     if (realPlayers().length >= 8) { toast('За столом уже восемь'); play('back', { vol: 0.5 }); return null; }
-    const look = window.WARDROBE ? WARDROBE.randomLook() : null;
-    const player = { pid: id, name: pad == null ? KB[id].name : PAD_NAMES[pad], look, local: true, online: true, pad };
+    const was = mine[id] || {};   // прошлый наряд и имя помним на этом компьютере
+    const look = !window.WARDROBE ? null : was.look ? WARDROBE.validateLook(was.look) : WARDROBE.randomLook();
+    const player = { pid: id, name: cleanName(was.name) || baseName(id, pad), look, local: true, online: true, pad };
     const a = addActor(id, { look, name: player.name, player });
     if (!a) return null;
     a.ready = true;
@@ -609,36 +636,27 @@
     return names[code] || code;
   }
 
+  // Подсказка кнопок — только во время игры. За столом она закрывала пол-экрана: там кнопки в карточке «Управление»
   function renderKbHint() {
-    const el = $('kbhint');
-    const ids = Object.keys(KB).filter((id) => actors.has(id));
-    document.body.classList.toggle('has-kb', ids.length > 0);
-    const pads = locals().filter((a) => a.player.pad != null);
-    if (!ids.length && !pads.length) { el.hidden = true; return; }
-    el.hidden = false;
-    const inGame = screen === 'game';
-    const aName = (lastPad && lastPad.a) || 'Прыжок', bName = (lastPad && lastPad.b) || 'Толчок';
+    const el = $('kbhint'), pads = locals().filter((a) => a.player.pad != null), ids = Object.keys(KB).filter((id) => actors.has(id));
+    const any = ids.length + pads.length > 0;
+    document.body.classList.toggle('has-kb', ids.length > 1);
+    $('kb-join').textContent = ids.length ? 'Второй игрок? Нажми правый Shift' : 'Нет телефона? Играй с клавиатуры';
+    $('pad-join').textContent = any ? 'Управление' : 'Джойстик PS4 или Xbox';
+    $('b-dress').hidden = !any;
+    el.hidden = !any || screen !== 'game';
+    if (el.hidden) return;
+    const aName = esc((lastPad && lastPad.a) || 'Прыжок'), bName = esc((lastPad && lastPad.b) || 'Толчок');
     const lines = ids.map((id) => {
       const k = KB[id];
-      const move = id === 'kb1' ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>' : 'стрелки';
-      return '<b>' + esc(actors.get(id).name) + ':</b> ' + move + ' — бег, <kbd>' + keyName(k.a[0]) + '</kbd> — ' + esc(inGame ? aName : 'прыжок') +
-        ', <kbd>' + keyName(k.b[0]) + '</kbd> — ' + esc(inGame ? bName : 'толчок');
+      return '<b>' + esc(actors.get(id).name) + ':</b> ' + (id === 'kb1' ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>' : 'стрелки') + ' — бег, <kbd>' + keyName(k.a[0]) + '</kbd> — ' + aName + ', <kbd>' + keyName(k.b[0]) + '</kbd> — ' + bName;
     });
-    const kinds = Object.keys(PAD_KEYS).filter((q) => pads.some((a) => (a.player.kind || 'xbox') === q));
-    if (!inGame && kinds.length > 1) {   // разные джойстики — одной строкой, чтобы не закрывать список гостей
-      const all = (n) => [...new Set(kinds.map((q) => PAD_KEYS[q][n]))].map((q) => '<kbd>' + q + '</kbd>').join(' ');
-      lines.push('<b>Джойстики:</b> ' + all('A') + ' — прыжок, ' + all('B') + ' — толчок, ' + all('S') + ' — начать');
-    } else for (const kind of kinds) {
+    for (const kind in PAD_KEYS) {
       const l = pads.filter((a) => (a.player.kind || 'xbox') === kind), k = PAD_KEYS[kind];
-      const intro = inGame && lastPad && lastPad.phase === 'intro', key = (n, l) => '<kbd>' + n + '</kbd>' + (intro ? ' («' + l + '»)' : '') + ' — ';   // правила говорят «А» и «Б»
-      if (l.length) lines.push('<b>' + (l.length > 2 ? 'Джойстики' : l.map((a) => esc(a.name)).join(', ')) + ':</b> ' + key(k.A, 'А') + esc(inGame ? aName : 'прыжок') + ', ' + key(k.B, 'Б') + esc(inGame ? bName : 'толчок') +
-        (inGame ? '' : ', <kbd>' + k.T + '</kbd> — другой наряд') + ', <kbd>' + k.S + '</kbd> — ' + (inGame ? 'пауза' : 'начать'));
+      const intro = lastPad && lastPad.phase === 'intro', key = (n, l) => '<kbd>' + n + '</kbd>' + (intro ? ' («' + l + '»)' : '') + ' — ';   // правила говорят «А» и «Б»
+      if (l.length) lines.push('<b>' + (l.length > 2 ? 'Джойстики' : l.map((a) => esc(a.name)).join(', ')) + ':</b> ' + key(k.A, 'А') + aName + ', ' + key(k.B, 'Б') + bName + ', <kbd>' + k.S + '</kbd> — пауза');
     }
-    if (!ids.length) { el.innerHTML = lines.join('<br>'); return; }
-    if (!inGame) {
-      if (!actors.has('kb2')) lines.push('Второй игрок за этой же клавиатурой — нажми <kbd>правый Shift</kbd>');
-      lines.push('<kbd>Enter</kbd> — начать вечеринку');
-    } else lines.push('<kbd>Esc</kbd> — пауза, <kbd>N</kbd> — пропустить');
+    if (ids.length) lines.push('<kbd>Esc</kbd> — пауза, <kbd>N</kbd> — пропустить');
     el.innerHTML = lines.join('<br>');
   }
 
@@ -687,7 +705,7 @@
     if (g.mapping === 'standard') {
       if (b(14) || b(15)) x = b(15) ? 1 : -1;
       if (b(12) || b(13)) y = b(13) ? 1 : -1;
-      return { x, y, A: b(0), T: b(3), B: b(1) || b(2) || b(5) || b(7), S: b(9), K: b(8) };
+      return { x, y, A: b(0), T: b(3), B: b(1) || b(2) || b(5) || b(7), C: b(1), L: b(4), R: b(5), S: b(9), K: b(8) };
     }
     // без стандартной раскладки крестовина — одна ось: 8 сторон по кругу, а в покое число за пределами −1…1
     const h = g.axes[9];
@@ -696,8 +714,8 @@
       const d = Math.round((h + 1) * 3.5) * Math.PI / 4;
       x = Math.round(Math.sin(d)); y = -Math.round(Math.cos(d));
     }
-    if (padKind(g) === 'ps') return { x, y, A: b(1), T: b(3), B: b(0) || b(2) || b(5) || b(7), S: b(9), K: b(8) };
-    return { x, y, A: b(0) || b(2), T: b(3), B: b(1) || b(5) || b(7), S: b(9), K: b(8) };
+    if (padKind(g) === 'ps') return { x, y, A: b(1), T: b(3), B: b(0) || b(2) || b(5) || b(7), C: b(2), L: b(4), R: b(5), S: b(9), K: b(8) };
+    return { x, y, A: b(0) || b(2), T: b(3), B: b(1) || b(5) || b(7), C: b(1), L: b(4), R: b(5), S: b(9), K: b(8) };
   }
   // стик и крестовина как стрелки: сразу и с повтором, пока держишь
   function padDir(n, was, t) {
@@ -731,7 +749,7 @@
       if (!padSeen[i]) { padSeen[i] = padKind(g); renderPadLive(); }
       const now = readPad(g, i), was = padWas[i] || Object.assign({}, now, { d: '' });
       padWas[i] = now;
-      const A = now.A && !was.A, B = now.B && !was.B, T = now.T && !was.T, St = now.S && !was.S, K = now.K && !was.K;
+      const A = now.A && !was.A, B = now.B && !was.B, T = now.T && !was.T, St = now.S && !was.S, K = now.K && !was.K, C = now.C && !was.C;
       const twin = padHit.i !== i && t - padHit.t < 70;   // DS4Windows и Steam показывают один джойстик дважды: нажатия приходят вместе
       if (A || St) padHit = { i, t };
       if (!a) {
@@ -751,38 +769,37 @@
       if (screen === 'lobby') {
         if (St) { startParty(); continue; }
         if (K) { menuNav('back'); continue; }
-        if (T) redress(a);
+        if (T) { openDress(id); continue; }
         a.inp.x = now.x; a.inp.y = now.y;
         if (A) a.inp.jumpPressed = true;
         a.inp.jump = now.A;
         if (B) a.inp.push = true;
         continue;
       }
-      const d = padDir(now, was, t) || (St ? 'start' : A ? 'ok' : B || K ? 'back' : '');
+      const d = padDir(now, was, t) || (St ? 'start' : A ? 'ok' : C || K ? 'back' : '');
+      if (screen === 'dress') {   // листает тот, кого одеваем; другой джойстик берёт гардероб себе кнопкой △
+        if (dress.key() !== id) { if (T) openDress(id); continue; }
+        const q = d || (T ? 'random' : now.L && !was.L ? 'prev' : now.R && !was.R ? 'next' : '');
+        if (q) dress.nav(q);
+        continue;
+      }
       if (!d) continue;
       if (paused) pauseNav(d === 'start' ? 'back' : d);
       else if (screen === 'title' && d === 'start') go('setup');
       else menuNav(d === 'start' && screen !== 'setup' ? 'back' : d);
     }
   }
-  // △ за столом: другой наряд — телефона с гардеробом у игрока нет
-  function redress(a) {
-    if (!window.WARDROBE) return;
-    const look = WARDROBE.randomLook();
-    a.player.look = look; a.jelly.setLook(look);
-    play('pop', { vol: 0.6 });
-    burst('confetti', a.body.x, a.body.y - JR, { n: 12, power: 0.6 });
-    renderGuests();
-  }
+  // DS4Windows показывает один джойстик дважды (PlayStation и Xbox), поэтому пишем кнопки всех видов: «✕ / A»
+  const joinKeys = (kinds) => Object.keys(PAD_KEYS).filter((k) => kinds.includes(k)).map((k) => PAD_KEYS[k].A).filter((v, i, l) => l.indexOf(v) === i).join(' / ');
   function renderPadLive() {
     const el = $('pad-live');
     if (!el) return;
     const kinds = Object.values(padSeen), names = { ps: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo', usb: 'USB' };
     el.classList.toggle('is-on', kinds.length > 0);
-    el.textContent = kinds.length ? 'Вижу: ' + kinds.map((k) => names[k]).join(', ') + '. Нажми ' + PAD_KEYS[kinds[kinds.length - 1]].A : 'Пока не вижу. Подключи и нажми любую кнопку';
+    el.textContent = kinds.length ? 'Вижу: ' + kinds.map((k) => names[k]).join(', ') + '. Нажми ' + joinKeys(kinds) : 'Пока не вижу. Подключи и нажми любую кнопку';
   }
   $('pad-join').addEventListener('click', () => { unlockSound(); play('select'); $('pad-join').blur(); go('pads'); });
-  window.addEventListener('gamepadconnected', (e) => toast('Джойстик на связи! Чтобы играть, нажми ' + PAD_KEYS[padKind(e.gamepad)].A));
+  window.addEventListener('gamepadconnected', (e) => toast('Джойстик на связи! Чтобы играть, нажми ' + joinKeys([...navigator.getGamepads()].filter((g) => g && g.connected).concat(e.gamepad).map(padKind))));
 
   function kbApply(id) {
     const a = actors.get(id);
@@ -824,7 +841,7 @@
 
   $('kb-join').addEventListener('click', () => {
     unlockSound();
-    addKeyboardPlayer('kb1');
+    addKeyboardPlayer(actors.has('kb1') ? 'kb2' : 'kb1');
     if (screen !== 'lobby' && screen !== 'setup') go('lobby');
     $('kb-join').blur();
   });
@@ -908,14 +925,14 @@
 
   function go(s) {
     if (s === 'cup') { mode = 'cup'; s = 'setup'; } else if ((s === 'lobby' || s === 'setup') && screen === 'title') mode = 'party';
-    if (s === 'settings' || s === 'howto' || s === 'games' || s === 'pads') back = screen === 'lobby' ? 'lobby' : 'title';
+    if (s === 'settings' || s === 'howto' || s === 'games' || s === 'pads') back = screen === 'lobby' || screen === 'dress' ? 'lobby' : 'title';
     if (screen === 'game' && s !== 'game' && party && party.active) party.stop();
     if (s !== 'game' && paused) { paused = false; renderPause(); sendPause(); }
     screen = s;
     document.body.dataset.screen = s;
     if (s === 'lobby') { allReadyShown = false; checkAllReady(); }
-    if (s === 'lobby' || s === 'setup') renderGuests();
-    if (s === 'game') { clearTimeout(toastTimer); $('toast').hidden = true; }
+    if (s === 'lobby' || s === 'setup' || s === 'dress') renderGuests();
+    if (s === 'game' || s === 'dress' || s === 'pads') { clearTimeout(toastTimer); $('toast').hidden = true; }
     for (const id in kbState) kbState[id] = { x: 0, y: 0, a: false, b: false };
     held.clear();
     // пальцы и клавиши из прошлого экрана не в счёт: иначе желе бежит само
@@ -1117,6 +1134,8 @@
       if (on) on.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } else if (screen === 'lobby') {
       if (dir === 'back') { play('back'); go('setup'); }
+    } else if (screen === 'dress') {
+      dress.nav(dir);
     } else if (screen === 'setup') {
       setup.nav(dir);
     } else if (screen === 'game') {
@@ -1151,6 +1170,12 @@
 
   window.addEventListener('keydown', (e) => {
     unlockSound();
+    if (e.target.tagName === 'INPUT') {   // пишут имя: буквы не управляют игрой
+      if (e.code === 'Enter' || e.code === 'Escape') { e.preventDefault(); e.target.blur(); }
+      return;
+    }
+    if (!e.repeat && screen === 'lobby' && e.code === 'KeyG') { e.preventDefault(); dressFirst(); return; }
+    if (screen === 'dress' && (e.code === 'KeyQ' || e.code === 'KeyE')) { e.preventDefault(); dress.nav(e.code === 'KeyQ' ? 'prev' : 'next'); return; }
     if (screen === 'game' && !paused && e.code === 'KeyN' && !e.repeat) { e.preventDefault(); skipStep(); return; }
     if (screen === 'game' && (e.code === 'Escape' || e.code === 'KeyP')) {
       e.preventDefault();
@@ -1196,13 +1221,17 @@
     if (!bar.hidden) $('b-setup').textContent = setup.summary();
   }
   $('b-play').addEventListener('click', () => { unlockSound(); $('b-play').blur(); startParty(); });
+  $('b-dress').addEventListener('click', () => { unlockSound(); $('b-dress').blur(); dressFirst(); });
   $('b-setup').addEventListener('click', () => { unlockSound(); play('select'); go('setup'); });
 
   function renderCard() {
     const card = $('card');
-    card.classList.remove('book', 'setup', 'pads');
+    card.classList.remove('book', 'setup', 'pads', 'dress');
     renderLobbyBar();
-    if (screen === 'setup') {
+    if (screen === 'dress') {
+      card.hidden = false;
+      dress.render(card);
+    } else if (screen === 'setup') {
       card.hidden = false;
       setup.render(card);
     } else if (screen === 'settings') {
@@ -1248,12 +1277,14 @@
       card.classList.add('pads');
       const kb = (t) => '<kbd>' + t + '</kbd>', btn = (x, y, c, t) => '<circle cx="' + x + '" cy="' + y + '" r="15" fill="' + c + '"/><text x="' + x + '" y="' + (y + 7) + '">' + t + '</text>';
       card.innerHTML =
-        '<h2>Играй с джойстика</h2>' +
-        '<p>Подойдёт от PS4, PS5, Xbox и обычный USB. Телефон не нужен.</p>' +
+        '<h2>Управление</h2><h3>Клавиатура</h3>' +
+        '<p>' + kb('W') + kb('A') + kb('S') + kb('D') + ' — бег, ' + kb('Пробел') + ' — прыжок, ' + kb('Shift') + ' — толчок, ' + kb('G') + ' — гардероб, ' + kb('Enter') + ' — начать</p>' +
+        '<p>Второй игрок: стрелки — бег, ' + kb('правый Shift') + ' — прыжок, ' + kb('правый Ctrl') + ' — толчок</p>' +
+        '<h3>Джойстик PS4, PS5, Xbox или USB</h3>' +
         '<div class="pad-pic"><svg viewBox="0 0 340 210" aria-hidden="true"><path d="M78 34q92-18 184 0q34 6 48 66t10 84q-8 22-34 8-22-14-40-44H94q-18 30-40 44-26 14-34-8-4-24 10-84t48-66z" fill="#4D6BFE"/>' +
           '<rect x="124" y="36" width="92" height="46" rx="9" fill="#FFF8E7"/><path d="M66 58h16v14h14v16H82v14H66V88H52V72h14z" fill="#FFF8E7"/><circle cx="122" cy="122" r="24" fill="#FFF8E7"/><circle cx="122" cy="122" r="13" fill="#FFE14D"/><circle cx="218" cy="122" r="24" fill="#FFF8E7"/>' +
           btn(268, 50, '#8EDB4F', '△') + btn(268, 110, '#5BC0EB', '✕') + btn(298, 80, '#FF7F92', '○') + btn(238, 80, '#FFB6E1', '□') + '</svg>' +
-          '<ul><li>Стик — бег</li><li>' + kb('✕') + ' — прыжок, кнопка «А» в играх</li><li>' + kb('○') + ' — толчок, кнопка «Б»</li><li>' + kb('△') + ' — другой наряд за столом</li><li>' + kb('Options') + ' — начать, а в игре пауза</li></ul></div>' +
+          '<ul><li>Стик — бег</li><li>' + kb('✕') + ' — прыжок, кнопка «А» в играх</li><li>' + kb('○') + ' — толчок, кнопка «Б»</li><li>' + kb('△') + ' — гардероб</li><li>' + kb('Options') + ' — начать, а в игре пауза</li></ul></div>' +
         '<ol><li>Подключи джойстик к компьютеру проводом USB.</li>' +
           '<li>Или без провода: зажми ' + kb('Share') + ' и ' + kb('PS') + ', пока огонёк не замигает, и найди «Wireless Controller» в Bluetooth компьютера.</li>' +
           '<li>Нажми ' + kb('✕') + ' — и твоё желе за столом. Можно прийти и посреди вечеринки.</li></ol>' +
@@ -1345,9 +1376,9 @@
       name.textContent = a.name;
       li.append(c, name);
       if (a.player.local) {
-        const kb = document.createElement('span');
-        kb.className = 'vip';
-        kb.textContent = a.player.pad == null ? 'клавиатура' : 'джойстик';
+        const kb = document.createElement('button');
+        kb.type = 'button'; kb.className = 'gdress'; kb.textContent = 'Наряд'; kb.title = 'Сменить вкус, шапку и имя';
+        kb.addEventListener('click', () => { unlockSound(); kb.blur(); openDress(a.key); });
         const out = document.createElement('button');
         out.type = 'button'; out.className = 'gout'; out.textContent = '×'; out.title = 'Убрать из-за стола';
         out.addEventListener('click', () => { play('back', { vol: 0.5 }); removeActor(a.key); syncDemos(); renderGuests(); renderKbHint(); checkAllReady(); });
@@ -1360,6 +1391,7 @@
       ul.appendChild(li);
     }
     if (screen === 'setup') setup.changed('guests');
+    if (screen === 'dress') dress.changed();
     const on = list.filter((a) => !a.offline);
     const ready = on.filter((a) => a.ready).length;
     $('guest-foot').textContent = !list.length
@@ -1872,7 +1904,7 @@
     at('join', 24, 8, -0.6);
     at('kb-join', 34, 850, -0.4);
     at('lang', 446, 851, 0.4);
-    at('pad-join', 1290, 851, 0.4);
+    at('pad-join', 1566, 851, 0.4); $('pad-join').style.transform += ' translateX(-100%)';   // по правому краю: надпись меняется
     at('lobbybar', 640, 838, 0);
   }
 

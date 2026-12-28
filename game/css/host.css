@@ -70,9 +70,11 @@ html, body { overflow: hidden; }
 
 body[data-screen="lobby"] #menu,
 body[data-screen="setup"] #menu,
+body[data-screen="dress"] #menu,
 body[data-screen="oven"] #menu { display: none; }
 body[data-screen="lobby"] #guests,
 body[data-screen="setup"] #guests,
+body[data-screen="dress"] #guests,
 body[data-screen="oven"] #guests { display: block; animation: note-stick 0.45s cubic-bezier(0.3, 1.5, 0.6, 1); }
 body[data-screen="title"] #menu .magnet { animation: magnet-snap 0.4s cubic-bezier(0.3, 1.6, 0.6, 1) backwards; }
 body[data-screen="title"] #menu .magnet:nth-child(2) { animation-delay: 0.06s; }
@@ -287,7 +289,9 @@ body[data-screen="game"] #kb-join, body[data-screen="game"] #pad-join { display:
 body[data-screen="game"] #kbhint { opacity: 0.8; font-size: 13px; bottom: auto; top: 10.5vh; left: auto; right: 1.4vw; transform: none; }
 /* на заставке — под рисунком пульта, а не поверх него */
 body[data-screen="game"][data-phase="intro"] #kbhint { opacity: 1; top: 45vh; right: 0.9vw; max-width: 17vw; padding: 7px 11px 9px; }
-body:not([data-screen="lobby"]):not([data-screen="game"]) #kbhint { display: none; }
+/* во время раунда подсказка гаснет сама: кнопки уже запомнили */
+body[data-screen="game"][data-phase="play"] #kbhint { animation: hint-out 0.6s 9s ease forwards; }
+@keyframes hint-out { to { opacity: 0; } }
 
 /* ---------- экран игры открыт с телефона ---------- */
 #phone-gate {
@@ -387,6 +391,8 @@ body.is-paused::before {
 #lobbybar[hidden] { display: none; }
 #lobbybar .magnet { padding: 7px 24px 9px; font-size: 25px; white-space: nowrap; }
 #b-play { --c: #FF4F79; }
+#b-dress { --c: #8EDB4F; }
+#b-dress[hidden] { display: none; }
 #b-setup { --c: #FFF8E7; font: 400 22px/1.2 Pangolin, cursive !important; }
 
 /* QR-код и список гостей слева остаются на виду: люди заходят, пока партия собирается */
@@ -458,8 +464,8 @@ body[data-screen="game"] #lang { display: none; }
 /* ---------- карточка «Играй с джойстика» ---------- */
 #card.pads { width: min(92vw, 820px); max-width: none; max-height: 92vh; line-height: 1.3; }
 #card.pads .actions { margin-top: 14px; }
-/* играют только с джойстиков: подсказка выше доски, клавиатура и язык остаются видны */
-body[data-screen="lobby"]:not(.has-kb) #kbhint { bottom: 9.4vh; max-width: min(660px, 44vw); }
+#card.pads h3 { margin: 8px 0 2px; font: 400 20px/1.2 "Dela Gothic One", sans-serif; }
+#card.pads p kbd + kbd { margin-left: 3px; }
 .pad-pic { display: flex; align-items: center; gap: 22px; margin: 8px 0; }
 .pad-pic svg { flex: 0 0 min(260px, 36%); stroke: var(--plum); stroke-width: 4; stroke-linejoin: round; }
 .pad-pic text { font: 20px Pangolin, sans-serif; text-anchor: middle; fill: var(--plum); stroke: none; }
@@ -467,3 +473,35 @@ body[data-screen="lobby"]:not(.has-kb) #kbhint { bottom: 9.4vh; max-width: min(6
 .pad-pic li + li { margin-top: 3px; }
 #pad-live { margin-top: 12px; padding: 8px 14px 10px; border: var(--ink); border-radius: 10px; background: #FFF; }
 #pad-live.is-on { background: var(--mint); }
+
+/* ---------- гардероб на большом экране ---------- */
+.gdress { padding: 0 9px 2px; border: 2px solid var(--plum); border-radius: 10px; background: var(--butter); color: var(--plum); font: 17px/1.35 Pangolin, cursive; cursor: pointer; }
+.gdress:hover { background: #FFE14D; }
+#card.dress { left: 26.5vw; top: 49%; width: 71.5vw; max-width: none; height: 88vh; max-height: 88vh; overflow: hidden; transform: translateY(-50%); animation: setup-in 0.3s cubic-bezier(0.3, 1.4, 0.6, 1); display: grid; grid-template-columns: minmax(230px, 31%) 1fr; gap: 26px; padding: 20px 22px 18px 62px; line-height: 1.25; }
+.dr-side { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
+#card.dress h2 { margin: 0; align-self: flex-start; }
+.dr-who { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.dr-who[hidden] { display: none; }
+.dr-p { padding: 2px; border: 2.5px solid var(--plum); border-radius: 12px; background: #FFF; cursor: pointer; }
+.dr-p canvas { display: block; width: 40px; height: 40px; }
+.dr-p.is-on { background: #FFE14D; box-shadow: 3px 3px 0 var(--plum); }
+.dr-view { flex: 1 1 auto; min-height: 0; max-width: 100%; object-fit: contain; cursor: pointer; }
+.dr-name { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 20px; }
+.dr-name input { flex: 1; min-width: 0; padding: 6px 12px 8px; border: var(--ink); border-radius: 10px; background: #FFF; color: var(--plum); font: 22px/1.2 Pangolin, cursive; }
+.dr-name input:focus { outline: 4px solid var(--mint); }
+.dr-acts { display: flex; gap: 12px; padding-bottom: 6px; }
+.dr-acts .magnet { padding: 9px 16px 12px; font-size: clamp(16px, 1.35vw, 22px); }
+.dr-ok { --c: #8EDB4F; }
+.dr-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dr-cats { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 4px 12px; }
+.dr-cat { padding: 6px 14px 8px; border: 2.5px solid var(--plum); border-radius: 12px; background: #FFF; color: var(--plum); font: 20px/1.1 Pangolin, cursive; cursor: pointer; }
+.dr-cat:hover { background: #FFF1A8; }
+.dr-cat.is-on { background: #FFE14D; box-shadow: 3px 3px 0 var(--plum); }
+.dr-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 12px; padding: 6px 10px 12px 6px; }
+.dr-item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 8px; border: 2.5px solid var(--plum); border-radius: 13px; background: #FFF; color: var(--plum); font: 16px/1.1 Pangolin, cursive; cursor: pointer; box-shadow: 3px 3px 0 var(--plum); }
+.dr-item canvas { width: 72px; height: 72px; }
+.dr-item:hover { background: #FFF1A8; }
+.dr-item.is-on { background: #FFE14D; }
+.dr-keys { margin: 8px 0 0; font-size: 17px; color: #5D4E6D; }
+#card.dress .is-nav, #card.dress button:focus-visible { outline: 4px solid var(--mint); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { #card.dress { animation: none; } }
