@@ -256,7 +256,8 @@ ZH.registerGame({
         let want = false;
         p.inp.b = false; p.inp.y = 0;
         if (ball && d.role !== 'home') {
-          const look = 0.06 + L * 0.14;
+          // дальний прогноз вредил: сильные забегали не с той стороны и забивали себе чаще слабых
+          const look = 0.06;
           const bx = ball.x + ball.vx * look, by = ball.y;
           const danger = Math.abs(bx - own) < 480;     // вишня у нашей банки
           let role = d.role;
@@ -286,8 +287,7 @@ ZH.registerGame({
                 return;
               }
             }
-            // головой: вишня над нами
-            if (by < b.y - 70 && Math.abs(bx - b.x) < 90 && ball.vy > -200) want = true;
+            // нарочно головой не играют: толпой держали вишню в воздухе, и голов почти не было
           } else if (role === 'def') {
             // своя половина — у банки; вишня у соперников — выходим к центру
             const ourHalf = (bx - 800) * atk < 0;

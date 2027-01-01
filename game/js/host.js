@@ -388,7 +388,7 @@
   function gameTune() {
     const d = party && party.def;
     if (!d) return 'game';
-    if (d.id === 'blind' || d.id === 'ghost') return 'dark';
+    if (d.id === 'blind' || d.id === 'ghost' || d.id === 'cat') return 'dark';
     if (d.team || /команд/i.test(d.goal || '')) return 'march';
     if (d.dim === '3d') return 'arena';
     return party.round % 2 ? 'hop' : 'game';
@@ -941,7 +941,7 @@
     return [...all.filter((g) => g.dim !== '3d'), ...all.filter((g) => g.dim === '3d')].filter(f);
   }
   // наклейка «новая» в книге: игры последнего раунда разработки
-  const NEW_GAMES = new Set(['blind', 'chairs', 'flag', 'cook', 'dodge', 'basket', 'waffle', 'boats']);
+  const NEW_GAMES = new Set(['cat', 'swing', 'tied', 'tray']);
   // закладки книги; «без этой игры» — список settings.skip, такие игры не попадают в вечеринку и турнир
   let bookTab = 'all';
   const skipped = (id) => Array.isArray(settings.skip) && settings.skip.includes(id);

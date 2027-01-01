@@ -19,6 +19,7 @@
     'basket',    // Ягодный баскетбол
     'waffle',    // Вафельный пол
     'boats',     // Суповой флот
+    'tray',      // Не урони торт!
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';

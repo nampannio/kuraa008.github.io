@@ -869,6 +869,8 @@
           cands.push(q);
         }
         cands.sort((a, c) => a.x0 - c.x0);
+        // прыгнули с ездящего масла — сначала ищем, куда дальше; назад на неё — только если больше некуда
+        if (!b.grounded && from && from.kind === 'mover' && cands.indexOf(from) >= 0) cands.push(cands.splice(cands.indexOf(from), 1)[0]);
         for (let ci = 0; ci < cands.length && ci < 6; ci++) {
           const q = cands[ci];
           if (q.kind === 'toast' && q.state !== 'slide') continue;

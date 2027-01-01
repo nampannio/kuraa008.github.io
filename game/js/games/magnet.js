@@ -343,6 +343,11 @@ ZH.registerGame({
     }
 
     /* ---------- боты ---------- */
+    // кактус на прямой до цели: напролом не дойти, бот так и топтался бы напротив
+    const behind = (a, b) => cacti.some((c) => {
+      const dx = b.x - a.x, dy = b.y - a.y, k = G.clamp(((c.x - a.x) * dx + (c.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      return Math.hypot(a.x + dx * k - c.x, a.y + dy * k - c.y) < c.r + R + 10;
+    });
     function botThink(p) {
       const d = p.data, L = G.level;
       let tx = CX, ty = CY, bs = -1e9, foe = null;
@@ -350,12 +355,13 @@ ZH.registerGame({
         const l = Math.hypot(it.x - d.x, it.y - d.y);
         let s = (it.val + 1) * 260 / (l + 130) + Math.random() * (1.2 - L) * 1.4;
         if (!inside(it.x, it.y, 75)) s *= 0.6;
+        if (behind(d, it)) s *= 0.25;
         for (const q of G.players) if (q !== p && q.bot && q.data.goalIt === it) s *= 0.7;
         if (s > bs) { bs = s; tx = it.x; ty = it.y; d.goalIt = it; }
       }
       for (const q of G.players) {
         const e = q.data;
-        if (q === p || e.dead > 0 || e.immune > 0.3) continue;
+        if (q === p || e.dead > 0 || e.immune > 0.3 || behind(d, e)) continue;
         const l = Math.hypot(e.x - d.x, e.y - d.y);
         const edge = Math.min(e.x - X0, X1 - e.x, e.y - Y0, Y1 - e.y);
         const s = (e.clips * 0.55 + (edge < 140 ? 5 : 0)) * L * 130 / (l + 160);

@@ -78,12 +78,14 @@
               else if (b.y < HY - 0.1 && b.y > HY - 1.6 && l < HR + BR * 0.8 && l > 0.2) { b.x = c.x + dx / l * (HR + BR * 0.8); b.z = c.z + dz / l * (HR + BR * 0.8); var vn = (b.vx * dx + b.vz * dz) / l; if (vn < 0) { b.vx -= 1.6 * vn * dx / l; b.vz -= 1.6 * vn * dz / l; } }
               else if (b.y <= HY - 1.6 && l < 0.5 + BR) { b.x = c.x + dx / l * (0.5 + BR); b.z = c.z + dz / l * (0.5 + BR); b.vx += dx / l * 2; }
             }
-            if (b.on && b.lock <= 0) for (i = 0; i < G.players.length; i++) {
-              var p = G.players[i], d = p.data, e = d.b; if (d.stun > 0 || hold(p)) continue;
-              var y = b.y - (e.y + 0.3); if (Math.hypot(b.x - e.x, b.z - e.z) > R + BR || y < -1.4 || y > 1.7) continue;
+            // дотянулись несколько — мяч у того, кто ближе, а не у первого по списку (иначе у сторон разные шансы)
+            if (b.on && b.lock <= 0) { var got = null, gd = R + BR; G.players.forEach(function (q) {
+              var e = q.data.b, y = b.y - (e.y + 0.3), l = Math.hypot(b.x - e.x, b.z - e.z);
+              if (q.data.stun > 0 || hold(q) || l > gd || y < -1.4 || y > 1.7) return; got = q; gd = l; });
+            if (got) { var p = got, d = p.data;
               if (b.shot && b.shot.p.data.team !== d.team && b.vy > 0) A.pop('Блок!', b.x, b.y + 1, b.z, '#1E9E8F');
-              b.by = p; b.shot = null; d.holdT = 0; G.sfx('grab', { vol: 0.5 }); G.buzz(p, 70); break;
-            }
+              b.by = p; b.shot = null; d.holdT = 0; G.sfx('grab', { vol: 0.5 }); G.buzz(p, 70);
+            } }
           }
           if (b.on && b.stuck > 10) { b.on = false; b.wait = 0.3; }
         }

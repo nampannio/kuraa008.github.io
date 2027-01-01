@@ -14,7 +14,7 @@
   const INK = '#2B1A3D', PAPER = '#FFF8E7', BUTTER = '#FFE9A8', MINT = '#2EC4B6', CLOTH = '#D7263D', WOOD = '#C98B55';
   const JR = 48;
   const POINTS = [5, 3, 2, 1, 0, 0, 0, 0];
-  const TEAM_POINTS = [5, 2, 0];
+  const TEAM_POINTS = [5, 2, 0], MANY_TEAM_POINTS = [5, 3, 1, 0];   // второй — когда команд три и больше
   const BOT_NAMES = ['Мармеладка', 'Пудинг', 'Зефирка', 'Кисель', 'Суфле', 'Ирис', 'Пастила', 'Щербет', 'Мусс', 'Тянучка'];
   const LEVEL = { easy: 0.35, normal: 0.65, hard: 0.92 };
   let autoLevel = 0.5;          // «подстроятся сами»: растёт, когда люди побеждают, и падает, когда они внизу; живёт между партиями
@@ -707,7 +707,7 @@
     groups.forEach((g, gi) => {
       for (const p of g) {
         p.place = team ? gi + 1 : place;
-        p.lastPoints = team ? (groups.length === 1 ? 3 : (TEAM_POINTS[gi] || 0)) : (POINTS[place - 1] || 0);
+        p.lastPoints = team ? (groups.length === 1 ? 3 : ((groups.length > 2 ? MANY_TEAM_POINTS : TEAM_POINTS)[gi] || 0)) : (POINTS[place - 1] || 0);
         p.total += p.lastPoints;
       }
       place += g.length;

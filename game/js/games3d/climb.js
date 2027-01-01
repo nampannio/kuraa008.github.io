@@ -643,6 +643,9 @@
               d.lagT = (d.lagT || 0) + dt;
               if (d.lagT > 0.8) { d.lagT = 0; b.vy = SUPER + 3; b.grounded = false; b.plat = null; d.superJ = true; d.J.squash(0.6); burst('dust', b.x, b.y - 0.8, 0.5, '#FFFFFF', 12, 0.9); popupAt('Подбросило!', b.x, b.y + 2, '#4D6BFE'); G.sfx('whoosh', { vol: 0.4, pitch: 1.2 }); }
             } else if (b.grounded) d.lagT = 0;
+            // а кто всё равно провалился ниже кадра — струя пара поднимает обратно к своим
+            d.offT = b.y < cam.y - cam.h - 1 && b.vy < 4 ? (d.offT || 0) + dt : 0;
+            if (d.offT > 1.2 && b.y < lead - 20) { d.offT = 0; b.vy = Math.sqrt(-2 * GRAV * (lead - 13 - b.y)); b.grounded = false; b.plat = null; popupAt('Подбросило!', b.x, cam.y - cam.h + 3, '#4D6BFE'); G.sfx('whoosh', { vol: 0.4, pitch: 0.9 }); }
             if (b.y - 0.25 < syrup) drownList.push(p);
           }
           if (drownList.length) {

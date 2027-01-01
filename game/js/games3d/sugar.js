@@ -587,7 +587,7 @@
         timeUp: result,
         draw: draw,
         destroy: function () {
-          G.players.forEach(function (p) { if (p.data.J) { scene.remove(p.data.J.group); p.data.J.dispose(); p.data.J = null; p.data.b = null; } });
+          G.players.forEach(function (p) { p.data.J = null; p.data.b = null; });   // желеек разбирает K.dispose(scene) вместе с их сетками
           fx.dispose();
           K.dispose(scene);
           [iCube, iEdge, iShade, iRing, iFoam].forEach(function (m) { if (m.dispose) m.dispose(); });

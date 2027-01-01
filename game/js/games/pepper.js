@@ -318,7 +318,8 @@
         if (have >= wantCookies) return;
         for (let t = 0; t < 14; t++) {
           const i = (Math.random() * N) | 0;
-          if (cellFree(i, 2)) { grow[i] = 1.2; break; }
+          // у точек появления не растёт: иначе печенье запирало желейку в углу без выхода
+          if (!nearSpawn(i % C, (i / C) | 0) && cellFree(i, 2)) { grow[i] = 1.2; break; }
         }
       }
       function cellFree(i, gap) {
@@ -599,7 +600,13 @@
               inp.a = true; d.wantBomb = false; d.goal = -1;
               calcDanger(here, rangeOf(d));
               d.path = safestPath(p, here); d.flee = true; d.thinkT = 0.2;
-            } else d.wantBomb = false;
+            } else {
+              d.wantBomb = false;
+              // заперт в кармане из печенья — выход один: рвануть и получить своё
+              calcDanger(-1, 0);
+              d.trap = bfs(here, 3.5 + d.fast * 0.5, -1) <= 5 ? (d.trap || 0) + 1 : 0;
+              if (d.trap > 5) { d.trap = 0; inp.a = true; d.goal = -1; }
+            }
           }
           if (d.kickT <= 0 && !d.flee) { d.kickT = 0.5; if (Math.random() < L * 0.7 && botKick(p)) inp.b = true; }
           const path = d.path;

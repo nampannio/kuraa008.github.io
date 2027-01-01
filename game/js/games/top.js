@@ -125,7 +125,10 @@ ZH.topdown = function (G, o) {
     }
     if ((d.sideT = (d.sideT || 0) - (dt || 0.016)) <= 0) d.side = 0;
     // упёрся в угол — полсекунды идёт вбок
-    d.slowT = Math.hypot(d.vx, d.vy) < 40 ? (d.slowT || 0) + (dt || 0.016) : 0;
+    // смотрим на настоящий сдвиг: у стены скорость остаётся, а желейка стоит на месте
+    const moved = Math.hypot(d.x - d.lx, d.y - d.ly);
+    d.lx = d.x; d.ly = d.y;
+    d.slowT = moved < 40 * (dt || 0.016) ? (d.slowT || 0) + (dt || 0.016) : 0;
     if (d.slowT > 0.45) { d.slowT = 0; d.escT = 0.45; d.escA = Math.atan2(y, x) + (Math.random() < 0.5 ? 1.7 : -1.7); }
     if ((d.escT = (d.escT || 0) - (dt || 0.016)) > 0) { x = Math.cos(d.escA); y = Math.sin(d.escA); }
     k = k == null ? 1 : k;

@@ -38,6 +38,9 @@
     'chairs',     // Музыкальные тарелки
     'flag',       // Укради вишенку
     'cook',       // Две кухни
+    'cat',        // Тише, кот спит!
+    'swing',      // Мармеладные лианы
+    'tied',       // Одной лакрицей
   ];
   var base = (document.currentScript && document.currentScript.src || '').replace(/list\.js(\?.*)?$/, '');
   var v = (document.currentScript && document.currentScript.src.split('?')[1]) || '';
